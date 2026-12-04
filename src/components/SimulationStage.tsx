@@ -6,6 +6,7 @@ interface SimulationStageProps {
   sampleIdx: number;
   params: Record<string, number>;
   showVectors: boolean;
+  showComponents?: boolean;
   showTrail: boolean;
   showGrid: boolean;
   accent: string;
@@ -36,6 +37,7 @@ export function SimulationStage({
   sampleIdx,
   params,
   showVectors,
+  showComponents = true,
   showTrail,
   showGrid,
   accent,
@@ -97,26 +99,39 @@ export function SimulationStage({
   // Specialized full-canvas scientific diagrams for Wave, Optics, Circuit, Thermo, Field
   if (visualMode === 'wave') {
     const A = Number(meta?.A ?? 0.8);
-    const lam = Number(meta?.lam ?? 4);
+    const lam = Math.max(0.2, Number(meta?.lam ?? 4));
     const f = Number(meta?.f ?? 1.5);
     const standing = meta?.mode === 'standing';
+    const showTypes = meta?.mode === 'types';
     const k = (2 * Math.PI) / lam;
     const w = 2 * Math.PI * f;
     const t = s.t;
     const pts: string[] = [];
-    const dots: { x: number; y: number }[] = [];
+    const dots: { x: number; y: number; vy: number }[] = [];
     for (let i = 0; i <= 140; i++) {
       const wx = (i / 140) * 16;
       const wy = standing
         ? A * Math.sin(k * wx) * Math.cos(w * t)
         : A * Math.cos(k * wx - w * t);
+      const vy = standing
+        ? -A * w * Math.sin(k * wx) * Math.sin(w * t)
+        : A * w * Math.sin(k * wx - w * t);
       const px = toPx(wx);
-      const py = toPy(wy);
+      const py = showTypes ? toPy(wy * 0.45 + (yMax - yMin) * 0.16) : toPy(wy);
       pts.push(`${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`);
-      if (i % 7 === 0) dots.push({ x: px, y: py });
+      if (i % 10 === 0) dots.push({ x: px, y: py, vy });
     }
+    const baseLongY = toPy(-(yMax - yMin) * 0.24);
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full select-none">
+        <defs>
+          <marker id="wave-vec-v" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#1D4ED8" />
+          </marker>
+          <marker id="wave-vec-c" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#0E7E66" />
+          </marker>
+        </defs>
         {showGrid && (
           <g>
             {xTicks.map((tVal) => (
@@ -127,12 +142,54 @@ export function SimulationStage({
             ))}
           </g>
         )}
-        <line x1={PAD.left} y1={toPy(0)} x2={W - PAD.right} y2={toPy(0)} stroke="#94A3B8" strokeWidth="1.2" />
+        <line x1={PAD.left} y1={showTypes ? toPy((yMax - yMin) * 0.16) : toPy(0)} x2={W - PAD.right} y2={showTypes ? toPy((yMax - yMin) * 0.16) : toPy(0)} stroke="#94A3B8" strokeWidth="1.2" />
         <line x1={PAD.left} y1={PAD.top} x2={PAD.left} y2={H - PAD.bottom} stroke="#94A3B8" strokeWidth="1.2" />
         <path d={pts.join(' ')} fill="none" stroke="#1D4ED8" strokeWidth="2.4" />
-        {dots.map((d, i) => (
-          <circle key={i} cx={d.x} cy={d.y} r="3.2" fill="#0F172A" />
-        ))}
+        {dots.map((d, i) => {
+          const arrowDy = showVectors ? Math.max(-28, Math.min(28, -d.vy * 4)) : 0;
+          return (
+            <g key={i}>
+              {showVectors && Math.abs(arrowDy) > 3 && (
+                <line
+                  x1={d.x}
+                  y1={d.y}
+                  x2={d.x}
+                  y2={d.y + arrowDy}
+                  stroke="#1D4ED8"
+                  strokeWidth="1.5"
+                  strokeDasharray={showComponents ? '3 2' : undefined}
+                  markerEnd="url(#wave-vec-v)"
+                />
+              )}
+              <circle cx={d.x} cy={d.y} r="3.2" fill="#0F172A" />
+            </g>
+          );
+        })}
+        {showTypes && (
+          <g>
+            <line x1={PAD.left} y1={baseLongY} x2={W - PAD.right} y2={baseLongY} stroke="#CBD5E1" strokeWidth="1" strokeDasharray="3 3" />
+            <text x={PAD.left + 8} y={PAD.top + 16} fontSize="10.5" fill="#1D4ED8" fontFamily="JetBrains Mono, monospace">
+              Sóng ngang: u ⊥ v
+            </text>
+            <text x={PAD.left + 8} y={baseLongY - 18} fontSize="10.5" fill="#B45309" fontFamily="JetBrains Mono, monospace">
+              Sóng dọc: u ∥ v (nén / giãn)
+            </text>
+            {Array.from({ length: 34 }, (_, i) => {
+              const x0 = (i / 33) * 16;
+              const disp = 0.45 * A * Math.cos(k * x0 - w * t);
+              const px = toPx(Math.max(0, Math.min(16, x0 + disp)));
+              return <circle key={`lg-${i}`} cx={px} cy={baseLongY} r="3.6" fill="#B45309" opacity="0.88" />;
+            })}
+          </g>
+        )}
+        {!standing && showVectors && (
+          <g>
+            <line x1={W - 165} y1={PAD.top + 18} x2={W - 95} y2={PAD.top + 18} stroke="#0E7E66" strokeWidth="2.2" markerEnd="url(#wave-vec-c)" />
+            <text x={W - 88} y={PAD.top + 22} fontSize="11" fill="#0E7E66" fontFamily="Fraunces, serif" fontStyle="italic">
+              v = λf
+            </text>
+          </g>
+        )}
         {xTicks.map((v) => (
           <text key={`xl-${v}`} x={toPx(v)} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="10" fill="#64748B" fontFamily="JetBrains Mono, monospace">
             {v.toFixed(1)}
@@ -170,17 +227,31 @@ export function SimulationStage({
 
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full select-none">
+        <defs>
+          <marker id="ray-inc" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#DC2626" />
+          </marker>
+          <marker id="ray-ref" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#B45309" />
+          </marker>
+          <marker id="ray-trans" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#1D4ED8" />
+          </marker>
+        </defs>
         <rect x={PAD.left} y={cy} width={innerW} height={H - PAD.bottom - cy} fill="rgba(29,78,216,0.06)" />
         <line x1={PAD.left} y1={cy} x2={W - PAD.right} y2={cy} stroke="#475569" strokeWidth="1.5" />
         <line x1={cx} y1={PAD.top} x2={cx} y2={H - PAD.bottom} stroke="#94A3B8" strokeWidth="1" strokeDasharray="4 4" />
-        <line x1={ix} y1={iy} x2={cx} y2={cy} stroke="#DC2626" strokeWidth="2.4" />
-        <line x1={cx} y1={cy} x2={rx} y2={ry} stroke="#B45309" strokeWidth={tir ? 2.4 : 1.4} strokeDasharray={tir ? undefined : '4 3'} />
-        {!tir && <line x1={cx} y1={cy} x2={tx} y2={ty} stroke="#1D4ED8" strokeWidth="2.4" />}
+        <line x1={ix} y1={iy} x2={cx} y2={cy} stroke="#DC2626" strokeWidth="2.4" markerEnd={showVectors ? 'url(#ray-inc)' : undefined} />
+        <line x1={cx} y1={cy} x2={rx} y2={ry} stroke="#B45309" strokeWidth={tir ? 2.4 : 1.4} strokeDasharray={tir ? undefined : '4 3'} markerEnd={showVectors ? 'url(#ray-ref)' : undefined} />
+        {!tir && <line x1={cx} y1={cy} x2={tx} y2={ty} stroke="#1D4ED8" strokeWidth="2.4" markerEnd={showVectors ? 'url(#ray-trans)' : undefined} />}
         <text x={PAD.left + 12} y={cy - 12} fontSize="11" fill="#475569" fontFamily="JetBrains Mono, monospace">
-          n₁ = {Number(meta?.n1 ?? 1).toFixed(2)} · θ₁ = {th1}°
+          n₁ = {Number(meta?.n1 ?? 1).toFixed(2)} · θ₁ = {th1.toFixed(1)}°
         </text>
         <text x={PAD.left + 12} y={cy + 22} fontSize="11" fill="#1D4ED8" fontFamily="JetBrains Mono, monospace">
-          n₂ = {Number(meta?.n2 ?? 1.5).toFixed(2)} · {tir ? 'TIR' : `θ₂ = ${th2.toFixed(1)}°`}
+          n₂ = {Number(meta?.n2 ?? 1.5).toFixed(2)} · {tir ? 'TIR (Phản xạ toàn phần)' : `θ₂ = ${th2.toFixed(1)}°`}
+        </text>
+        <text x={cx + 8} y={PAD.top + 14} fontSize="10" fill="#64748B" fontFamily="JetBrains Mono, monospace">
+          N (pháp tuyến)
         </text>
       </svg>
     );
@@ -211,6 +282,14 @@ export function SimulationStage({
 
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full select-none">
+        <defs>
+          <marker id="lens-ray-b" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#1D4ED8" />
+          </marker>
+          <marker id="lens-ray-r" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#DC2626" />
+          </marker>
+        </defs>
         <line x1={PAD.left} y1={cy} x2={W - PAD.right} y2={cy} stroke="#94A3B8" strokeWidth="1.2" />
         {/* Lens */}
         <line x1={cx} y1={45} x2={cx} y2={H - 45} stroke="#0E7E66" strokeWidth="2.6" />
@@ -225,13 +304,15 @@ export function SimulationStage({
         {/* Object */}
         <line x1={ox} y1={cy} x2={ox} y2={oyTop} stroke="#151A24" strokeWidth="3" />
         <circle cx={ox} cy={oyTop} r="4" fill="#151A24" />
+        <text x={ox - 6} y={oyTop - 8} textAnchor="end" fontSize="10.5" fill="#151A24" fontFamily="JetBrains Mono, monospace">AB</text>
         {/* Principal rays */}
-        <line x1={ox} y1={oyTop} x2={cx} y2={oyTop} stroke="#1D4ED8" strokeWidth="1.6" />
-        <line x1={cx} y1={oyTop} x2={ix} y2={iyTop} stroke="#1D4ED8" strokeWidth="1.6" strokeDasharray={dImg < 0 ? '4 3' : undefined} />
-        <line x1={ox} y1={oyTop} x2={ix} y2={iyTop} stroke="#DC2626" strokeWidth="1.6" strokeDasharray={dImg < 0 ? '4 3' : undefined} />
+        <line x1={ox} y1={oyTop} x2={cx} y2={oyTop} stroke="#1D4ED8" strokeWidth="1.6" markerEnd={showVectors ? 'url(#lens-ray-b)' : undefined} />
+        <line x1={cx} y1={oyTop} x2={ix} y2={iyTop} stroke="#1D4ED8" strokeWidth="1.6" strokeDasharray={dImg < 0 ? '4 3' : undefined} markerEnd={showVectors ? 'url(#lens-ray-b)' : undefined} />
+        <line x1={ox} y1={oyTop} x2={ix} y2={iyTop} stroke="#DC2626" strokeWidth="1.6" strokeDasharray={dImg < 0 ? '4 3' : undefined} markerEnd={showVectors ? 'url(#lens-ray-r)' : undefined} />
         {/* Image */}
         <line x1={ix} y1={cy} x2={ix} y2={iyTop} stroke="#B45309" strokeWidth="2.8" strokeDasharray={dImg < 0 ? '4 3' : undefined} />
         <circle cx={ix} cy={iyTop} r="4" fill="#B45309" />
+        <text x={ix + 6} y={iyTop + (hi >= 0 ? -8 : 14)} fontSize="10.5" fill="#B45309" fontFamily="JetBrains Mono, monospace">A&apos;B&apos;</text>
       </svg>
     );
   }
@@ -292,28 +373,52 @@ export function SimulationStage({
     const scale = 110 / Math.max(R, XL, XC, Z, 1);
     const cx = 190;
     const cy = H / 2;
+    const zEndX = cx + R * scale;
+    const zEndY = cy - (XL - XC) * scale;
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full select-none">
+        <defs>
+          <marker id="phasor-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#0E7E66" />
+          </marker>
+          <marker id="phasor-xl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#1D4ED8" />
+          </marker>
+          <marker id="phasor-xc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#B45309" />
+          </marker>
+          <marker id="phasor-z" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#DC2626" />
+          </marker>
+        </defs>
         {/* Impedance phasor diagram on left */}
         <line x1={50} y1={cy} x2={330} y2={cy} stroke="#CBD5E1" strokeWidth="1" />
         <line x1={cx} y1={50} x2={cx} y2={H - 50} stroke="#CBD5E1" strokeWidth="1" />
-        <line x1={cx} y1={cy} x2={cx + R * scale} y2={cy} stroke="#0E7E66" strokeWidth="2.5" />
-        <text x={cx + R * scale + 6} y={cy + 4} fontSize="11" fill="#0E7E66" fontFamily="JetBrains Mono, monospace">R</text>
-        <line x1={cx} y1={cy} x2={cx} y2={cy - XL * scale} stroke="#1D4ED8" strokeWidth="2.2" />
+        {showComponents && (
+          <>
+            <line x1={zEndX} y1={cy} x2={zEndX} y2={zEndY} stroke="#94A3B8" strokeWidth="1.2" strokeDasharray="4 3" />
+            <line x1={cx} y1={zEndY} x2={zEndX} y2={zEndY} stroke="#94A3B8" strokeWidth="1.2" strokeDasharray="4 3" />
+          </>
+        )}
+        <line x1={cx} y1={cy} x2={zEndX} y2={cy} stroke="#0E7E66" strokeWidth="2.5" markerEnd={showVectors ? 'url(#phasor-r)' : undefined} />
+        <text x={zEndX + 6} y={cy + 4} fontSize="11" fill="#0E7E66" fontFamily="JetBrains Mono, monospace">R</text>
+        <line x1={cx} y1={cy} x2={cx} y2={cy - XL * scale} stroke="#1D4ED8" strokeWidth="2.2" markerEnd={showVectors ? 'url(#phasor-xl)' : undefined} />
         <text x={cx + 6} y={cy - XL * scale} fontSize="11" fill="#1D4ED8" fontFamily="JetBrains Mono, monospace">X_L</text>
-        <line x1={cx} y1={cy} x2={cx} y2={cy + XC * scale} stroke="#B45309" strokeWidth="2.2" />
+        <line x1={cx} y1={cy} x2={cx} y2={cy + XC * scale} stroke="#B45309" strokeWidth="2.2" markerEnd={showVectors ? 'url(#phasor-xc)' : undefined} />
         <text x={cx + 6} y={cy + XC * scale} fontSize="11" fill="#B45309" fontFamily="JetBrains Mono, monospace">X_C</text>
-        <line x1={cx} y1={cy} x2={cx + R * scale} y2={cy - (XL - XC) * scale} stroke="#DC2626" strokeWidth="2.6" />
-        <text x={cx + R * scale + 6} y={cy - (XL - XC) * scale} fontSize="11" fill="#DC2626" fontFamily="JetBrains Mono, monospace">Z = {Z.toFixed(1)}Ω</text>
+        <line x1={cx} y1={cy} x2={zEndX} y2={zEndY} stroke="#DC2626" strokeWidth="2.6" markerEnd={showVectors ? 'url(#phasor-z)' : undefined} />
+        <text x={zEndX + 6} y={zEndY} fontSize="11" fill="#DC2626" fontFamily="JetBrains Mono, monospace">Z = {Z.toFixed(1)}Ω</text>
 
         {/* Oscilloscope waveform on right */}
         <rect x={355} y={60} width={295} height={310} rx="12" fill="#FFFFFF" stroke="#E2E8F0" />
         <line x1={370} y1={cy} x2={635} y2={cy} stroke="#CBD5E1" strokeWidth="1" />
+        <text x={372} y={80} fontSize="10" fill="#DC2626" fontFamily="JetBrains Mono, monospace">— u(t) / V</text>
+        <text x={455} y={80} fontSize="10" fill="#1D4ED8" fontFamily="JetBrains Mono, monospace">— i(t) / Q</text>
         <path
           d={samples
             .map((pt, idx) => {
               const px = 370 + (idx / Math.max(1, samples.length - 1)) * 265;
-              const py = cy - (pt.y / 110) * 110;
+              const py = cy - Math.max(-120, Math.min(120, (pt.y / 110) * 110));
               return `${idx === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
             })
             .join(' ')}
@@ -325,7 +430,7 @@ export function SimulationStage({
           d={samples
             .map((pt, idx) => {
               const px = 370 + (idx / Math.max(1, samples.length - 1)) * 265;
-              const py = cy - ((pt.y2 ?? 0) / 110) * 110;
+              const py = cy - Math.max(-120, Math.min(120, ((pt.y2 ?? 0) / 110) * 110));
               return `${idx === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
             })
             .join(' ')}
@@ -333,7 +438,7 @@ export function SimulationStage({
           stroke="#1D4ED8"
           strokeWidth="2"
         />
-        <circle cx={370 + (sampleIdx / Math.max(1, samples.length - 1)) * 265} cy={cy - (s.y / 110) * 110} r="4.5" fill="#DC2626" />
+        <circle cx={370 + (sampleIdx / Math.max(1, samples.length - 1)) * 265} cy={cy - Math.max(-120, Math.min(120, (s.y / 110) * 110))} r="4.5" fill="#DC2626" />
       </svg>
     );
   }
@@ -344,12 +449,34 @@ export function SimulationStage({
     const V = Number.isFinite(rawV) ? rawV : 15;
     const P = Number.isFinite(rawP) ? rawP : 150;
     const pistonX = 110 + Math.max(0, Math.min(200, (V / 60) * 200));
+    const forceLen = Math.max(18, Math.min(72, P * 0.25));
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full select-none">
+        <defs>
+          <marker id="thermo-f" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#B45309" />
+          </marker>
+        </defs>
         {/* Cylinder + Piston */}
         <rect x={70} y={130} width={270} height={150} fill="rgba(29,78,216,0.06)" stroke="#334155" strokeWidth="2.5" />
         <rect x={pistonX} y={132} width={16} height={146} fill="#334155" />
         <line x1={pistonX + 16} y1={205} x2={360} y2={205} stroke="#334155" strokeWidth="5" />
+        {showVectors && (
+          <g>
+            <line
+              x1={pistonX}
+              y1={170}
+              x2={pistonX + forceLen}
+              y2={170}
+              stroke="#B45309"
+              strokeWidth="2.2"
+              markerEnd="url(#thermo-f)"
+            />
+            <text x={pistonX + forceLen + 6} y={174} fontSize="11" fill="#B45309" fontFamily="Fraunces, serif" fontStyle="italic">
+              F_p = P·S
+            </text>
+          </g>
+        )}
         <text x={85} y={115} fontSize="11" fill="#475569" fontFamily="JetBrains Mono, monospace">
           V = {V.toFixed(1)} L · P = {P.toFixed(1)} kPa
         </text>
@@ -358,8 +485,8 @@ export function SimulationStage({
         <path
           d={samples
             .map((pt, idx) => {
-              const px = 405 + ((pt.x - xMin) / Math.max(1, xMax - xMin)) * 225;
-              const py = 320 - ((pt.y - yMin) / Math.max(1, yMax - yMin)) * 230;
+              const px = 405 + ((pt.x - xMin) / Math.max(1e-6, xMax - xMin)) * 225;
+              const py = 320 - ((pt.y - yMin) / Math.max(1e-6, yMax - yMin)) * 230;
               return `${idx === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
             })
             .join(' ')}
@@ -368,8 +495,8 @@ export function SimulationStage({
           strokeWidth="2.2"
         />
         <circle
-          cx={405 + ((s.x - xMin) / Math.max(1, xMax - xMin)) * 225}
-          cy={320 - ((s.y - yMin) / Math.max(1, yMax - yMin)) * 230}
+          cx={405 + ((s.x - xMin) / Math.max(1e-6, xMax - xMin)) * 225}
+          cy={320 - ((s.y - yMin) / Math.max(1e-6, yMax - yMin)) * 230}
           r="5"
           fill="#0F172A"
         />
@@ -386,12 +513,20 @@ export function SimulationStage({
     .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${toPx(pt.x).toFixed(1)} ${toPy(pt.y).toFixed(1)}`)
     .join(' ');
 
-  const vectors: VectorArrow[] = showVectors ? output.vectorsAt(sampleIdx, params) : [];
+  const vectors: VectorArrow[] = showVectors
+    ? output.vectorsAt(sampleIdx, params).filter((v) => showComponents || !v.isComponent)
+    : [];
   const pxSpan = xMax - xMin;
   const pySpan = yMax - yMin;
-  const vecScaleX = innerW / Math.max(1, pxSpan);
-  const vecScaleY = innerH / Math.max(1, pySpan);
+  const vecScaleX = innerW / Math.max(1e-6, pxSpan);
+  const vecScaleY = innerH / Math.max(1e-6, pySpan);
   const commonScale = Math.min(vecScaleX, vecScaleY) * 0.72;
+  const baseVecScale = Number.isFinite(commonScale) ? Math.min(22, Math.max(4, commonScale * 0.45)) : 8;
+  const maxRawPx = vectors.reduce((mx, v) => {
+    const len = Math.hypot(v.dx, v.dy) * baseVecScale;
+    return Number.isFinite(len) ? Math.max(mx, len) : mx;
+  }, 0);
+  const vecScale = maxRawPx > 140 ? baseVecScale * (140 / maxRawPx) : baseVecScale;
 
   const curPx = toPx(s.x);
   const curPy = toPy(s.y);
@@ -560,7 +695,7 @@ export function SimulationStage({
         </>
       )}
 
-      {/* Vectors */}
+      {/* Vectors (primary solid, component projections dashed) */}
       {vectors.map((v, i) => {
         if (
           !Number.isFinite(v.originX) ||
@@ -572,7 +707,6 @@ export function SimulationStage({
         }
         const ox = toPx(v.originX);
         const oy = toPy(v.originY);
-        const vecScale = Number.isFinite(commonScale) ? Math.min(22, Math.max(4, commonScale * 0.45)) : 8;
         const tx = ox + v.dx * vecScale;
         const ty = oy - v.dy * vecScale;
         if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(tx) || !Number.isFinite(ty)) {
@@ -580,20 +714,21 @@ export function SimulationStage({
         }
         if (Math.hypot(tx - ox, ty - oy) < 3) return null;
         return (
-          <g key={`${v.label}-${i}`}>
+          <g key={`${v.label}-${i}`} opacity={v.isComponent ? 0.85 : 1}>
             <line
               x1={ox}
               y1={oy}
               x2={tx}
               y2={ty}
               stroke={v.color}
-              strokeWidth="2"
+              strokeWidth={v.isComponent ? '1.6' : '2.1'}
+              strokeDasharray={v.isComponent ? '4 3' : undefined}
               markerEnd={`url(#vec-${v.kind})`}
             />
             <text
               x={tx + 6}
               y={ty + 4}
-              fontSize="13"
+              fontSize={v.isComponent ? '11.5' : '13'}
               fontStyle="italic"
               fontFamily="Fraunces, serif"
               fill={v.color}

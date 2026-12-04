@@ -146,6 +146,14 @@ export function getSampleValue(s: SimSample, key: string): number {
   }
 }
 
+export function trapz(xs: number[], ys: number[]): number {
+  let sum = 0;
+  for (let i = 1; i < Math.min(xs.length, ys.length); i++) {
+    sum += 0.5 * (ys[i] + ys[i - 1]) * (xs[i] - xs[i - 1]);
+  }
+  return sum;
+}
+
 export function wavelengthToHex(nm: number): string {
   if (nm < 440) return '#6D28D9';
   if (nm < 490) return '#2563EB';

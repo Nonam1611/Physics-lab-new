@@ -1,6 +1,6 @@
 {
   "name": "Physics Lab — Phòng thí nghiệm cơ học 2D",
-  "description": "132 mô hình vật lý phổ thông trên một hệ toạ độ Descartes: hoạt ảnh, vectơ lực, phương trình, bảng dữ liệu và đồ thị đồng bộ.",
+  "description": "121 mô hình vật lý phổ thông trên một hệ toạ độ Descartes: hoạt ảnh, vectơ lực, thành phần lực, phương trình, bảng dữ liệu và đồ thị đồng bộ.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,16 +1,16 @@
 # Physics Lab 2D — Phòng Thí Nghiệm Cơ Học & Vật Lý Tương Tác
 
-Ứng dụng mô phỏng vật lý 2D song ngữ (**Tiếng Việt / English**) chạy hoàn toàn phía trình duyệt (client-side), cung cấp **132 mô hình thí nghiệm tương tác**, **14 công cụ vector**, **10 công cụ phân tích đồ thị**, bộ kiểm định tự động **132/132 mô hình**, và **Sổ tay thí nghiệm** lưu cục bộ trên `localStorage`.
+Ứng dụng mô phỏng vật lý 2D song ngữ (**Tiếng Việt / English**) chạy hoàn toàn phía trình duyệt (client-side), cung cấp **121 mô hình thí nghiệm tương tác**, **14 công cụ vector**, **10 công cụ phân tích đồ thị**, bộ kiểm định tự động **121/121 mô hình**, và **Sổ tay thí nghiệm** lưu cục bộ trên `localStorage`.
 
 ---
 
 ## Tính năng chính
 
-- **132 mô hình mô phỏng (12 chủ đề)**: Động học 1D/2D, Chuyển động ném & quỹ đạo, Định luật Newton & Động lực học, Công & Bảo toàn năng lượng, Va chạm & Động lượng, Dao động & Sóng cơ, Chất lưu, Nhiệt động lực học, Điện từ học, Mạch điện xoay chiều RLC, Quang hình & Giao thoa sóng, và Thiên văn / Quỹ đạo hấp dẫn.
-- **Bộ giải số RK4 & Kiểm định giải tích**: Tích phân số Runge-Kutta bậc 4 theo bước thời gian, vẽ quỹ đạo, hiển thị đồng thời vector vận tốc / gia tốc / lực / phản lực, và bảng đối chiếu sai số giữa giá trị số và công thức giải tích.
+- **121 mô hình mô phỏng (12 chủ đề)**: Động học 1D/2D, Chuyển động ném & quỹ đạo, Định luật Newton & Động lực học, Công & Bảo toàn năng lượng, Va chạm & Động lượng, Dao động & Sóng cơ, Chất lưu, Nhiệt động lực học, Điện từ học, Mạch điện xoay chiều RLC, Quang hình & Giao thoa sóng, và Thiên văn / Quỹ đạo hấp dẫn.
+- **Bộ giải số RK4 & Kiểm định giải tích**: Tích phân số Runge-Kutta bậc 4 theo bước thời gian, vẽ quỹ đạo, hiển thị đồng thời vector vận tốc / gia tốc / lực / phản lực **kèm vector thành phần nét đứt** (`vₓ, vᵧ, Pₓ, Pᵧ, F_dh, ...`), nhập trực tiếp tham số đầu vào tuỳ chọn, chú thích đại lượng SI & bảng đối chiếu sai số giải tích.
 - **14 Công cụ Vector (`#/vectors`)**: Tổng hợp, phân tích thành phần, tích vô hướng, tích có hướng 2D, động lượng, hợp lực trên mặt phẳng nghiêng, v.v.
 - **10 Công cụ Đồ thị (`#/graphs`)**: Độ dốc cát tuyến, diện tích dưới đường cong (tích phân số), đồ thị pha, phân tích hồi quy và dao động.
-- **Kiểm định toàn bộ 132 mô hình (`#/validation`)**: Chạy kiểm tra tính hữu hạn, biên tọa độ và sai số giải tích cho toàn bộ thư viện mô hình.
+- **Kiểm định toàn bộ 121 mô hình (`#/validation`)**: Chạy kiểm tra tính hữu hạn, biên tọa độ, độ nhạy tham số và sai số giải tích cho toàn bộ thư viện mô hình.
 - **Sổ tay thí nghiệm (`#/notebook`) & Xuất CSV**: Lưu bộ tham số, kết quả tóm tắt và xuất dữ liệu mẫu `.csv` trực tiếp trên trình duyệt.
 - **Song ngữ VI / EN**: Chuyển đổi ngôn ngữ tức thì trên toàn bộ giao diện và tài liệu công thức.
 

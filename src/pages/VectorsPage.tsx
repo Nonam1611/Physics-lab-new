@@ -179,22 +179,47 @@ export function VectorsPage({ toolId, onNavigate }: VectorsPageProps) {
               <div className="mt-4 space-y-3">
                 {activeTool.params.map((pm) => {
                   const val = effectiveParams[pm.key] ?? pm.default;
+                  const customLo = pm.min < 0 ? -1e4 : 0;
+                  const customHi = Math.max(pm.max * 5, pm.max + 100);
                   return (
                     <div key={pm.key}>
-                      <div className="flex justify-between text-xs">
+                      <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-medium text-foreground">
                           {lang === 'en' ? pm.labelEn : pm.label}
                         </span>
-                        <span className="font-mono tabular">
-                          {val} {pm.unit}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={customLo}
+                            max={customHi}
+                            step={pm.step}
+                            value={val}
+                            onChange={(e) => {
+                              const parsed = Number(e.target.value);
+                              if (!Number.isFinite(parsed)) return;
+                              const nextVal = Math.max(customLo, Math.min(customHi, parsed));
+                              setParamsState((prev) => ({
+                                toolId: activeTool.id,
+                                values: {
+                                  ...(prev.toolId === activeTool.id
+                                    ? prev.values
+                                    : getDefaults(activeTool)),
+                                  [pm.key]: nextVal,
+                                },
+                              }));
+                            }}
+                            aria-label={`${lang === 'en' ? pm.labelEn : pm.label} numeric input`}
+                            className="w-20 rounded-lg border border-border bg-lab-paper px-2 py-0.5 text-right font-mono text-xs tabular text-foreground focus:border-foreground focus:outline-none"
+                          />
+                          <span className="font-mono text-[11px] text-muted-foreground">{pm.unit}</span>
+                        </div>
                       </div>
                       <input
                         type="range"
                         min={pm.min}
                         max={pm.max}
                         step={pm.step}
-                        value={val}
+                        value={Math.max(pm.min, Math.min(pm.max, val))}
                         onChange={(e) => {
                           const nextVal = Number(e.target.value);
                           setParamsState((prev) => ({

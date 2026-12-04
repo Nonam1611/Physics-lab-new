@@ -10,8 +10,9 @@ import {
 } from 'lucide-react';
 import { MODELS_CATALOG } from '../data/catalog';
 import { useI18n } from '../i18n/translations';
-import { getDefaultParams, getSimDefinition } from '../physics/models';
+import { clampCustomParamValue, getDefaultParams, getSimDefinition, resolveModelId } from '../physics/models';
 import { getSampleValue } from '../physics/solvers';
+import { QuantityItem } from '../physics/types';
 import { recordRecentModel, saveNotebookEntry } from '../store/notebookStore';
 import { SimulationStage } from '../components/SimulationStage';
 import { SynchronizedChart } from '../components/SynchronizedChart';
@@ -25,8 +26,9 @@ type InspectorTab = 'equations' | 'checks' | 'graphs' | 'table';
 
 export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProps) {
   const { lang, t } = useI18n();
+  const canonicalId = resolveModelId(modelId);
   const catalogItem =
-    MODELS_CATALOG.find((m) => m.id === modelId) || MODELS_CATALOG[0];
+    MODELS_CATALOG.find((m) => m.id === canonicalId) || MODELS_CATALOG[0];
   const simDef = useMemo(() => getSimDefinition(catalogItem.id), [catalogItem.id]);
 
   const [paramsState, setParamsState] = useState<{
@@ -36,10 +38,12 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     modelId: catalogItem.id,
     values: getDefaultParams(simDef),
   }));
+  const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [sampleIdx, setSampleIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speedMul, setSpeedMul] = useState(1);
   const [showVectors, setShowVectors] = useState(true);
+  const [showComponents, setShowComponents] = useState(true);
   const [showTrail, setShowTrail] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
   const [activeTab, setActiveTab] = useState<InspectorTab>('equations');
@@ -61,6 +65,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
       modelId: catalogItem.id,
       values: getDefaultParams(simDef),
     });
+    setDraftInputs({});
     setSampleIdx(0);
     setPlaying(true);
     setSavedToast(false);
@@ -225,6 +230,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                 sampleIdx={effectiveSampleIdx}
                 params={effectiveParams}
                 showVectors={showVectors}
+                showComponents={showComponents}
                 showTrail={showTrail}
                 showGrid={showGrid}
                 accent={catalogItem.accent}
@@ -293,6 +299,18 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                 </button>
                 <button
                   type="button"
+                  disabled={!showVectors}
+                  onClick={() => setShowComponents((v) => !v)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap disabled:opacity-45 ${
+                    showVectors && showComponents
+                      ? 'border-foreground bg-foreground text-background'
+                      : 'border-border bg-card text-muted-foreground'
+                  }`}
+                >
+                  {t('sim.components')}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowTrail((v) => !v)}
                   className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
                     showTrail
@@ -315,6 +333,12 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                 </button>
               </div>
             </div>
+
+            {showVectors && (
+              <div className="mt-2 px-1 font-mono text-[10.5px] text-muted-foreground">
+                {t('sim.vectorLegend')}
+              </div>
+            )}
 
             {/* Timeline scrub bar */}
             <div className="mt-2 flex items-center gap-3 px-1">
@@ -403,17 +427,21 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
               </h2>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setDraftInputs({});
                   setParamsState({
                     modelId: catalogItem.id,
                     values: getDefaultParams(simDef),
-                  })
-                }
+                  });
+                }}
                 className="text-xs text-muted-foreground hover:text-foreground"
               >
                 {t('sim.reset')}
               </button>
             </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t('sim.customInputHint')}
+            </p>
 
             {simDef.presets.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -422,6 +450,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                     key={pr.name}
                     type="button"
                     onClick={() => {
+                      setDraftInputs({});
                       setParamsState({
                         modelId: catalogItem.id,
                         values: { ...effectiveParams, ...pr.params },
@@ -439,16 +468,75 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
             <div className="mt-4 space-y-4">
               {simDef.params.map((pm) => {
                 const val = effectiveParams[pm.key] ?? pm.default;
+                const sliderVal = Math.max(pm.min, Math.min(pm.max, val));
+                const draftStr = draftInputs[pm.key];
+                const customLo = pm.customMin ?? (pm.min > 0 ? Math.min(pm.min, 0.01) : -1e5);
+                const customHi = pm.customMax ?? Math.max(pm.max * 5, pm.max + 100);
                 return (
                   <div key={pm.key}>
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <label htmlFor={`param-${pm.key}`} className="font-medium text-foreground">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <label htmlFor={`param-num-${pm.key}`} className="font-medium text-foreground">
                         {lang === 'en' ? pm.labelEn : pm.label}{' '}
                         <span className="font-mono text-muted-foreground">({pm.symbol})</span>
                       </label>
-                      <span className="font-mono tabular text-foreground">
-                        {val} {pm.unit}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          id={`param-num-${pm.key}`}
+                          type="number"
+                          min={customLo}
+                          max={customHi}
+                          step={pm.step}
+                          value={draftStr !== undefined ? draftStr : String(val)}
+                          onChange={(e) => {
+                            const rawText = e.target.value;
+                            setDraftInputs((d) => ({ ...d, [pm.key]: rawText }));
+                            if (rawText.trim() === '' || rawText === '-' || rawText === '.') return;
+                            const parsed = Number(rawText);
+                            if (Number.isFinite(parsed)) {
+                              const clamped = clampCustomParamValue(pm, parsed);
+                              setParamsState((prev) => ({
+                                modelId: catalogItem.id,
+                                values: {
+                                  ...(prev.modelId === catalogItem.id
+                                    ? prev.values
+                                    : getDefaultParams(simDef)),
+                                  [pm.key]: clamped,
+                                },
+                              }));
+                            }
+                          }}
+                          onBlur={() => {
+                            const rawText = draftInputs[pm.key];
+                            if (rawText !== undefined) {
+                              const parsed = Number(rawText);
+                              const clamped = Number.isFinite(parsed)
+                                ? clampCustomParamValue(pm, parsed)
+                                : val;
+                              setParamsState((prev) => ({
+                                modelId: catalogItem.id,
+                                values: {
+                                  ...(prev.modelId === catalogItem.id
+                                    ? prev.values
+                                    : getDefaultParams(simDef)),
+                                  [pm.key]: clamped,
+                                },
+                              }));
+                              setDraftInputs((d) => {
+                                const next = { ...d };
+                                delete next[pm.key];
+                                return next;
+                              });
+                            }
+                          }}
+                          aria-label={`${lang === 'en' ? pm.labelEn : pm.label} numeric input`}
+                          className="w-20 rounded-lg border border-border bg-lab-paper px-2 py-1 text-right font-mono text-xs tabular text-foreground focus:border-foreground focus:outline-none"
+                        />
+                        {pm.unit && (
+                          <span className="min-w-[2.2rem] font-mono text-[11px] text-muted-foreground">
+                            {pm.unit}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <input
                       id={`param-${pm.key}`}
@@ -456,9 +544,15 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                       min={pm.min}
                       max={pm.max}
                       step={pm.step}
-                      value={val}
+                      value={sliderVal}
                       onChange={(e) => {
                         const nextVal = Number(e.target.value);
+                        setDraftInputs((d) => {
+                          if (!(pm.key in d)) return d;
+                          const next = { ...d };
+                          delete next[pm.key];
+                          return next;
+                        });
                         setParamsState((prev) => ({
                           modelId: catalogItem.id,
                           values: {
@@ -469,8 +563,13 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                           },
                         }));
                       }}
-                      className="lab-range mt-1"
+                      className="lab-range mt-1.5"
                     />
+                    {(pm.desc || pm.descEn) && (
+                      <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+                        {lang === 'en' ? pm.descEn || pm.desc : pm.desc}
+                      </p>
+                    )}
                   </div>
                 );
               })}
@@ -503,51 +602,103 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
               ))}
             </div>
 
-            {activeTab === 'equations' && (
-              <div className="mt-4 space-y-5">
-                <div>
-                  <h3 className="text-xs font-medium text-muted-foreground">
-                    {t('sim.formulas')}
-                  </h3>
-                  <div className="mt-2.5 space-y-2.5">
-                    {simDef.formulas.map((f, i) => (
-                      <div key={i} className="rounded-xl border border-border bg-lab-paper p-3">
-                        <div className="font-mono text-xs font-medium text-foreground">
-                          {f.expr}
+            {activeTab === 'equations' && (() => {
+              const qtyMap = new Map<string, QuantityItem>();
+              for (const q of simDef.quantities ?? []) {
+                qtyMap.set(q.symbol, q);
+              }
+              for (const pm of simDef.params) {
+                if (!qtyMap.has(pm.symbol)) {
+                  qtyMap.set(pm.symbol, {
+                    symbol: pm.symbol,
+                    name: pm.label,
+                    nameEn: pm.labelEn,
+                    unit: pm.unit || '—',
+                    desc: pm.desc || 'Tham số đầu vào của mô hình',
+                    descEn: pm.descEn || 'Model input parameter',
+                  });
+                }
+              }
+              const quantityList = Array.from(qtyMap.values());
+              return (
+                <div className="mt-4 space-y-5">
+                  <div>
+                    <h3 className="text-xs font-medium text-muted-foreground">
+                      {t('sim.formulas')}
+                    </h3>
+                    <div className="mt-2.5 space-y-2.5">
+                      {simDef.formulas.map((f, i) => (
+                        <div key={i} className="rounded-xl border border-border bg-lab-paper p-3">
+                          <div className="font-mono text-xs font-medium text-foreground">
+                            {f.expr}
+                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {lang === 'en' ? f.descEn : f.desc}
+                          </p>
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {lang === 'en' ? f.descEn : f.desc}
-                        </p>
+                      ))}
+                    </div>
+                  </div>
+
+                  {quantityList.length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-medium text-muted-foreground">
+                        {t('sim.quantities')}
+                      </h3>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {quantityList.map((q) => (
+                          <div
+                            key={`${q.symbol}-${q.name}`}
+                            className="rounded-xl border border-border/80 bg-secondary/25 px-3 py-2 text-xs"
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-mono font-medium text-foreground">
+                                {q.symbol}
+                              </span>
+                              <span className="font-mono text-[10.5px] text-muted-foreground">
+                                [{q.unit || '—'}]
+                              </span>
+                            </div>
+                            <div className="mt-0.5 font-medium text-foreground">
+                              {lang === 'en' ? q.nameEn : q.name}
+                            </div>
+                            {(q.desc || q.descEn) && (
+                              <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                                {lang === 'en' ? q.descEn || q.desc : q.desc}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <h3 className="text-xs font-medium text-muted-foreground">
+                      {t('sim.assumptions')}
+                    </h3>
+                    <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
+                      {(lang === 'en' ? simDef.assumptionsEn : simDef.assumptions).map((a, i) => (
+                        <li key={i}>· {a}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 border-t border-border pt-3">
+                    {output.summary.map((s) => (
+                      <div key={s.label}>
+                        <div className="text-[11px] text-muted-foreground">
+                          {lang === 'en' ? s.labelEn : s.label}
+                        </div>
+                        <div className="font-mono text-sm font-medium tabular text-foreground">
+                          {s.value.toFixed(s.digits ?? 2)} {s.unit}
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
-
-                <div>
-                  <h3 className="text-xs font-medium text-muted-foreground">
-                    {t('sim.assumptions')}
-                  </h3>
-                  <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
-                    {(lang === 'en' ? simDef.assumptionsEn : simDef.assumptions).map((a, i) => (
-                      <li key={i}>· {a}</li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 border-t border-border pt-3">
-                  {output.summary.map((s) => (
-                    <div key={s.label}>
-                      <div className="text-[11px] text-muted-foreground">
-                        {lang === 'en' ? s.labelEn : s.label}
-                      </div>
-                      <div className="font-mono text-sm font-medium tabular text-foreground">
-                        {s.value.toFixed(s.digits ?? 2)} {s.unit}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {activeTab === 'checks' && (
               <div className="mt-4 overflow-x-auto">
@@ -557,6 +708,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                       <th className="py-2 pr-2 font-medium">{t('sim.formulas')}</th>
                       <th className="py-2 px-2 font-medium text-right">{t('sim.analytical')}</th>
                       <th className="py-2 px-2 font-medium text-right">{t('sim.numerical')}</th>
+                      <th className="py-2 px-2 font-medium text-right">{t('sim.relError')}</th>
                       <th className="py-2 pl-2 font-medium text-right">{t('sim.status')}</th>
                     </tr>
                   </thead>
@@ -576,6 +728,9 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono tabular">
                           {c.numeric.toFixed(3)} {c.unit}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono tabular text-muted-foreground">
+                          {(c.relError * 100).toFixed(2)}%
                         </td>
                         <td
                           className={`py-2.5 pl-2 text-right font-mono font-medium ${

@@ -1406,54 +1406,8 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
     ]
   },
   {
-    "id": "e02_work_force",
-    "index": "59",
-    "category": "Năng lượng & công",
-    "categoryEn": "Energy & work",
-    "name": "Công của lực không đổi",
-    "nameEn": "Work by a constant force",
-    "tagline": "W = F·s = ΔWđ: công biến thành động năng.",
-    "taglineEn": "W = F·s = ΔK: work turns into kinetic energy.",
-    "blurb": "Lực không đổi kéo vật từ trạng thái nghỉ trên mặt nhẵn: kiểm tra định lý động năng, hệ thức v² = v₀² + 2as và công suất tức thời P = F·v.",
-    "blurbEn": "Lực không đổi kéo vật từ trạng thái nghỉ trên mặt nhẵn: kiểm tra định lý động năng, hệ thức v² = v₀² + 2as và công suất tức thời P = F·v.",
-    "accent": "#0F766E",
-    "tags": [
-      "Định lý động năng",
-      "Lực không đổi",
-      "Công suất"
-    ],
-    "tagsEn": [
-      "Work–energy theorem",
-      "Constant force",
-      "Power"
-    ]
-  },
-  {
-    "id": "e03_work_angle",
-    "index": "60",
-    "category": "Năng lượng & công",
-    "categoryEn": "Energy & work",
-    "name": "Công và góc của lực",
-    "nameEn": "Work and the force angle",
-    "tagline": "Cùng một lực, góc khác nhau: công dương, bằng 0 hay âm.",
-    "taglineEn": "Same force, different angle: positive, zero or negative work.",
-    "blurb": "Quét góc của lực từ 0° tới 180° để thấy công tỉ lệ với cosα, triệt tiêu khi lực vuông góc và đổi dấu khi lực cản chuyển động.",
-    "blurbEn": "Quét góc của lực từ 0° tới 180° để thấy công tỉ lệ với cosα, triệt tiêu khi lực vuông góc và đổi dấu khi lực cản chuyển động.",
-    "accent": "#C2410C",
-    "tags": [
-      "Góc của lực",
-      "Công âm",
-      "cosα"
-    ],
-    "tagsEn": [
-      "Force angle",
-      "Negative work",
-      "cosα"
-    ]
-  },
-  {
     "id": "e04_power",
-    "index": "61",
+    "index": "59",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Công suất cơ học",
@@ -1476,7 +1430,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "e05_kinetic",
-    "index": "62",
+    "index": "60",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Động năng",
@@ -1499,7 +1453,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "e06_potential",
-    "index": "63",
+    "index": "61",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Thế năng trọng trường",
@@ -1522,7 +1476,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "e07_mechanical",
-    "index": "64",
+    "index": "62",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Cơ năng",
@@ -1545,7 +1499,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "e08_conservation",
-    "index": "65",
+    "index": "63",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Bảo toàn cơ năng",
@@ -1568,7 +1522,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "e09_transformation",
-    "index": "66",
+    "index": "64",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Chuyển hoá động năng – thế năng",
@@ -1591,7 +1545,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "e10_efficiency",
-    "index": "67",
+    "index": "65",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Hiệu suất",
@@ -1614,7 +1568,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "e11_multi_force",
-    "index": "68",
+    "index": "66",
     "category": "Năng lượng & công",
     "categoryEn": "Energy & work",
     "name": "Công của nhiều lực",
@@ -1637,7 +1591,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "m01_momentum",
-    "index": "69",
+    "index": "67",
     "category": "Động lượng và xung lượng",
     "categoryEn": "Momentum & impulse",
     "name": "Động lượng",
@@ -1659,54 +1613,8 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
     ]
   },
   {
-    "id": "m02_impulse",
-    "index": "70",
-    "category": "Động lượng và xung lượng",
-    "categoryEn": "Momentum & impulse",
-    "name": "Xung lượng",
-    "nameEn": "Impulse",
-    "tagline": "J = ∫F dt: diện tích dưới đường F–t quyết định, không phải hình dạng.",
-    "taglineEn": "J = ∫F dt: the area under F–t decides, not the shape.",
-    "blurb": "Ba dạng xung (chữ nhật, tam giác, sin) cùng diện tích: cùng xung lượng nhưng lực trung bình khác nhau khi thời gian tác dụng khác nhau.",
-    "blurbEn": "Ba dạng xung (chữ nhật, tam giác, sin) cùng diện tích: cùng xung lượng nhưng lực trung bình khác nhau khi thời gian tác dụng khác nhau.",
-    "accent": "#B45309",
-    "tags": [
-      "Xung lượng",
-      "Diện tích F–t",
-      "Lực trung bình"
-    ],
-    "tagsEn": [
-      "Impulse",
-      "F–t area",
-      "Average force"
-    ]
-  },
-  {
-    "id": "m03_impulse_theorem",
-    "index": "71",
-    "category": "Động lượng và xung lượng",
-    "categoryEn": "Momentum & impulse",
-    "name": "Định lý xung lượng – động lượng",
-    "nameEn": "Impulse–momentum theorem",
-    "tagline": "J = Δp: bắt bóng cần một xung, nảy lại cần gấp đôi.",
-    "taglineEn": "J = Δp: catching a ball takes one impulse, bouncing it back two.",
-    "blurb": "Bóng đập vào tường: tường tác dụng xung lực làm đổi động lượng của bóng, và ngoại lực đó được hạch toán đúng qua J = Δp.",
-    "blurbEn": "Bóng đập vào tường: tường tác dụng xung lực làm đổi động lượng của bóng, và ngoại lực đó được hạch toán đúng qua J = Δp.",
-    "accent": "#C2410C",
-    "tags": [
-      "J = Δp",
-      "Ngoại lực",
-      "Nảy lại"
-    ],
-    "tagsEn": [
-      "J = Δp",
-      "External force",
-      "Rebound"
-    ]
-  },
-  {
     "id": "m04_conservation",
-    "index": "72",
+    "index": "68",
     "category": "Động lượng và xung lượng",
     "categoryEn": "Momentum & impulse",
     "name": "Bảo toàn động lượng",
@@ -1728,77 +1636,8 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
     ]
   },
   {
-    "id": "m05_elastic",
-    "index": "73",
-    "category": "Động lượng và xung lượng",
-    "categoryEn": "Momentum & impulse",
-    "name": "Va chạm đàn hồi",
-    "nameEn": "Elastic collision",
-    "tagline": "e = 1: động lượng và động năng cùng bảo toàn.",
-    "taglineEn": "e = 1: momentum and kinetic energy are both conserved.",
-    "blurb": "Va chạm xuyên tâm hoàn toàn đàn hồi: hai vật bằng nhau đổi vận tốc cho nhau, vật nhẹ bật ngược, vật nặng gần như đi thẳng.",
-    "blurbEn": "Va chạm xuyên tâm hoàn toàn đàn hồi: hai vật bằng nhau đổi vận tốc cho nhau, vật nhẹ bật ngược, vật nặng gần như đi thẳng.",
-    "accent": "#0F766E",
-    "tags": [
-      "e = 1",
-      "Bảo toàn động năng",
-      "Đổi vận tốc"
-    ],
-    "tagsEn": [
-      "e = 1",
-      "Energy conserved",
-      "Velocity exchange"
-    ]
-  },
-  {
-    "id": "m06_inelastic",
-    "index": "74",
-    "category": "Động lượng và xung lượng",
-    "categoryEn": "Momentum & impulse",
-    "name": "Va chạm không đàn hồi",
-    "nameEn": "Inelastic collision",
-    "tagline": "e < 1: động lượng bảo toàn, động năng mất một phần.",
-    "taglineEn": "e < 1: momentum conserved, kinetic energy partly lost.",
-    "blurb": "Va chạm xuyên tâm với hệ số phục hồi tuỳ chọn: đo lại e từ dữ liệu và đối chiếu lượng động năng mất với công thức −(1 − e²)·½μ·v_rel².",
-    "blurbEn": "Va chạm xuyên tâm với hệ số phục hồi tuỳ chọn: đo lại e từ dữ liệu và đối chiếu lượng động năng mất với công thức −(1 − e²)·½μ·v_rel².",
-    "accent": "#7C3AED",
-    "tags": [
-      "e < 1",
-      "Mất động năng",
-      "Nhiệt"
-    ],
-    "tagsEn": [
-      "e < 1",
-      "Energy loss",
-      "Heat"
-    ]
-  },
-  {
-    "id": "m07_perfectly_inelastic",
-    "index": "75",
-    "category": "Động lượng và xung lượng",
-    "categoryEn": "Momentum & impulse",
-    "name": "Va chạm mềm",
-    "nameEn": "Perfectly inelastic collision",
-    "tagline": "Dính vào nhau: động năng mất nhiều nhất có thể.",
-    "taglineEn": "Sticking together loses the most kinetic energy possible.",
-    "blurb": "Hai vật dính chặt sau va chạm rồi trượt trên mặt có ma sát: vận tốc chung, phần động năng mất và quãng đường trượt đều kiểm chứng được.",
-    "blurbEn": "Hai vật dính chặt sau va chạm rồi trượt trên mặt có ma sát: vận tốc chung, phần động năng mất và quãng đường trượt đều kiểm chứng được.",
-    "accent": "#BE123C",
-    "tags": [
-      "e = 0",
-      "Dính nhau",
-      "Ma sát"
-    ],
-    "tagsEn": [
-      "e = 0",
-      "Sticking",
-      "Friction"
-    ]
-  },
-  {
     "id": "m08_center_of_mass",
-    "index": "76",
+    "index": "69",
     "category": "Động lượng và xung lượng",
     "categoryEn": "Momentum & impulse",
     "name": "Va chạm trong hệ khối tâm",
@@ -1821,7 +1660,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "m09_multi_body",
-    "index": "77",
+    "index": "70",
     "category": "Động lượng và xung lượng",
     "categoryEn": "Momentum & impulse",
     "name": "Va chạm nhiều vật",
@@ -1844,7 +1683,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "m10_recoil",
-    "index": "78",
+    "index": "71",
     "category": "Động lượng và xung lượng",
     "categoryEn": "Momentum & impulse",
     "name": "Thí nghiệm bảo toàn động lượng",
@@ -1866,31 +1705,8 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
     ]
   },
   {
-    "id": "p41_uniform_circular",
-    "index": "79",
-    "category": "Động học",
-    "categoryEn": "Kinematics",
-    "name": "Tròn đều: quỹ đạo và vectơ",
-    "nameEn": "Uniform circular motion: path and vectors",
-    "tagline": "ω có dấu chọn chiều quay; a_ht = ω²R.",
-    "taglineEn": "Signed ω sets the direction; a_ht = ω²R.",
-    "blurb": "Khảo sát trọn hai vòng quay của một chất điểm: toạ độ, vận tốc tiếp tuyến và gia tốc hướng tâm, kèm trường hợp ω = 0 và chiều quay âm.",
-    "blurbEn": "Khảo sát trọn hai vòng quay của một chất điểm: toạ độ, vận tốc tiếp tuyến và gia tốc hướng tâm, kèm trường hợp ω = 0 và chiều quay âm.",
-    "accent": "#BE123C",
-    "tags": [
-      "P4.1",
-      "Chiều quay",
-      "Gia tốc hướng tâm"
-    ],
-    "tagsEn": [
-      "P4.1",
-      "Direction of rotation",
-      "Centripetal acceleration"
-    ]
-  },
-  {
     "id": "p42_angular_linear",
-    "index": "80",
+    "index": "72",
     "category": "Động học",
     "categoryEn": "Kinematics",
     "name": "Tốc độ góc và tốc độ dài",
@@ -1913,7 +1729,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p43_centripetal_accel",
-    "index": "81",
+    "index": "73",
     "category": "Động học",
     "categoryEn": "Kinematics",
     "name": "Gia tốc hướng tâm",
@@ -1935,31 +1751,8 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
     ]
   },
   {
-    "id": "p44_centripetal_force",
-    "index": "82",
-    "category": "Động lực học",
-    "categoryEn": "Dynamics",
-    "name": "Lực hướng tâm và ma sát",
-    "nameEn": "Centripetal force and friction",
-    "tagline": "F = mω²R phải được ma sát μmg cung cấp.",
-    "taglineEn": "F = mω²R must be supplied by friction μmg.",
-    "blurb": "So sánh lực hướng tâm cần thiết với ma sát nghỉ cực đại để tìm tốc độ góc tới hạn ω_c = √(μg/R) và trạng thái bám hay trượt.",
-    "blurbEn": "So sánh lực hướng tâm cần thiết với ma sát nghỉ cực đại để tìm tốc độ góc tới hạn ω_c = √(μg/R) và trạng thái bám hay trượt.",
-    "accent": "#B45309",
-    "tags": [
-      "P4.4",
-      "Lực hướng tâm",
-      "Giới hạn trượt"
-    ],
-    "tagsEn": [
-      "P4.4",
-      "Centripetal force",
-      "Slip limit"
-    ]
-  },
-  {
     "id": "p45_period_frequency",
-    "index": "83",
+    "index": "74",
     "category": "Động học",
     "categoryEn": "Kinematics",
     "name": "Chu kỳ và tần số",
@@ -1982,7 +1775,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p46_circular_linear",
-    "index": "84",
+    "index": "75",
     "category": "Động học",
     "categoryEn": "Kinematics",
     "name": "Tròn và thẳng: s = R·Δθ",
@@ -2004,31 +1797,8 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
     ]
   },
   {
-    "id": "p47_nonuniform_circular",
-    "index": "85",
-    "category": "Động học",
-    "categoryEn": "Kinematics",
-    "name": "Tròn biến đổi: a_t và a_n",
-    "nameEn": "Non-uniform circular motion",
-    "tagline": "Ba thành phần gia tốc, ba chế độ quay.",
-    "taglineEn": "Three acceleration components, three regimes.",
-    "blurb": "Gia tốc góc không đổi: tách rõ gia tốc tiếp tuyến αR, gia tốc hướng tâm ω²R và gia tốc toàn phần, kèm mốc đổi chiều khi ω đi qua 0.",
-    "blurbEn": "Gia tốc góc không đổi: tách rõ gia tốc tiếp tuyến αR, gia tốc hướng tâm ω²R và gia tốc toàn phần, kèm mốc đổi chiều khi ω đi qua 0.",
-    "accent": "#9333EA",
-    "tags": [
-      "P4.7",
-      "Gia tốc góc",
-      "Đổi chiều"
-    ],
-    "tagsEn": [
-      "P4.7",
-      "Angular acceleration",
-      "Reversal"
-    ]
-  },
-  {
     "id": "p48_rotating_drum",
-    "index": "86",
+    "index": "76",
     "category": "Động lực học",
     "categoryEn": "Dynamics",
     "name": "Máy ly tâm: bám thành trống",
@@ -2051,7 +1821,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p51_tensile_strain",
-    "index": "87",
+    "index": "77",
     "category": "Vật liệu & chất lưu",
     "categoryEn": "Materials & fluids",
     "name": "Biến dạng kéo – nén",
@@ -2074,7 +1844,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p52_hooke_law",
-    "index": "88",
+    "index": "78",
     "category": "Vật liệu & chất lưu",
     "categoryEn": "Materials & fluids",
     "name": "Định luật Hooke và lò xo",
@@ -2097,7 +1867,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p53_density_volume",
-    "index": "89",
+    "index": "79",
     "category": "Vật liệu & chất lưu",
     "categoryEn": "Materials & fluids",
     "name": "Khối lượng riêng và thể tích",
@@ -2120,7 +1890,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p54_solid_pressure",
-    "index": "90",
+    "index": "80",
     "category": "Vật liệu & chất lưu",
     "categoryEn": "Materials & fluids",
     "name": "Áp suất của vật rắn",
@@ -2143,7 +1913,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p55_hydrostatic_pressure",
-    "index": "91",
+    "index": "81",
     "category": "Vật liệu & chất lưu",
     "categoryEn": "Materials & fluids",
     "name": "Áp suất chất lỏng",
@@ -2165,31 +1935,8 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
     ]
   },
   {
-    "id": "p56_archimedes",
-    "index": "92",
-    "category": "Vật liệu & chất lưu",
-    "categoryEn": "Materials & fluids",
-    "name": "Lực đẩy Ác-si-mét",
-    "nameEn": "Archimedes' buoyant force",
-    "tagline": "F_A = ρ_l·g·V_chìm: nổi, chìm hay lơ lửng.",
-    "taglineEn": "F_A = ρ_f·g·V_displaced: float, sink or hover.",
-    "blurb": "Khối hộp thả vào chất lỏng: lực đẩy tính theo thể tích chiếm chỗ, phân biệt vật chìm hoàn toàn, chìm một phần, cân bằng nổi, vật chìm xuống đáy và vật nổi lên.",
-    "blurbEn": "Khối hộp thả vào chất lỏng: lực đẩy tính theo thể tích chiếm chỗ, phân biệt vật chìm hoàn toàn, chìm một phần, cân bằng nổi, vật chìm xuống đáy và vật nổi lên.",
-    "accent": "#0F766E",
-    "tags": [
-      "P5.6",
-      "Nổi – chìm",
-      "Thể tích chiếm chỗ"
-    ],
-    "tagsEn": [
-      "P5.6",
-      "Floating and sinking",
-      "Displaced volume"
-    ]
-  },
-  {
     "id": "p61_thermal_equilibrium",
-    "index": "93",
+    "index": "82",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Cân bằng nhiệt và nhiệt độ",
@@ -2212,7 +1959,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p62_thermal_expansion",
-    "index": "94",
+    "index": "83",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Sự nở vì nhiệt của vật rắn",
@@ -2235,7 +1982,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p63_specific_heat",
-    "index": "95",
+    "index": "84",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Nhiệt dung riêng và truyền nhiệt",
@@ -2258,7 +2005,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p64_calorimetry",
-    "index": "96",
+    "index": "85",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Phương trình cân bằng nhiệt",
@@ -2281,7 +2028,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p65_latent_fusion",
-    "index": "97",
+    "index": "86",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Nóng chảy và đông đặc",
@@ -2304,7 +2051,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p66_latent_vaporization",
-    "index": "98",
+    "index": "87",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Hoá hơi và ngưng tụ",
@@ -2327,7 +2074,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p67_ideal_gas",
-    "index": "99",
+    "index": "88",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Phương trình trạng thái khí lý tưởng",
@@ -2350,7 +2097,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p68_gas_processes",
-    "index": "100",
+    "index": "89",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Đẳng nhiệt – đẳng áp – đẳng tích",
@@ -2373,7 +2120,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p69_gas_work",
-    "index": "101",
+    "index": "90",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Công do khí thực hiện",
@@ -2396,7 +2143,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p610_first_law",
-    "index": "102",
+    "index": "91",
     "category": "Nhiệt học",
     "categoryEn": "Thermodynamics",
     "name": "Nguyên lí I nhiệt động lực học",
@@ -2419,7 +2166,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p77_forced",
-    "index": "103",
+    "index": "92",
     "category": "Dao động",
     "categoryEn": "Oscillations",
     "name": "Dao động cưỡng bức và cộng hưởng",
@@ -2442,7 +2189,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p78_wave",
-    "index": "104",
+    "index": "93",
     "category": "Sóng & âm",
     "categoryEn": "Waves & sound",
     "name": "Sự truyền sóng cơ",
@@ -2465,7 +2212,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p79_wave_types",
-    "index": "105",
+    "index": "94",
     "category": "Sóng & âm",
     "categoryEn": "Waves & sound",
     "name": "Sóng ngang và sóng dọc",
@@ -2488,7 +2235,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p710_interference",
-    "index": "106",
+    "index": "95",
     "category": "Sóng & âm",
     "categoryEn": "Waves & sound",
     "name": "Giao thoa hai sóng kết hợp",
@@ -2511,7 +2258,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p711_standing",
-    "index": "107",
+    "index": "96",
     "category": "Sóng & âm",
     "categoryEn": "Waves & sound",
     "name": "Sóng dừng trên dây",
@@ -2534,7 +2281,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p712_sound",
-    "index": "108",
+    "index": "97",
     "category": "Sóng & âm",
     "categoryEn": "Waves & sound",
     "name": "Sóng âm: cường độ và mức cường độ",
@@ -2557,7 +2304,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p81_coulomb",
-    "index": "109",
+    "index": "98",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Điện tích và định luật Cu-lông",
@@ -2580,7 +2327,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p82_field",
-    "index": "110",
+    "index": "99",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Điện trường của các điện tích điểm",
@@ -2603,7 +2350,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p83_potential",
-    "index": "111",
+    "index": "100",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Điện thế và hiệu điện thế",
@@ -2626,7 +2373,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p84_capacitor",
-    "index": "112",
+    "index": "101",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Tụ điện phẳng và điện dung",
@@ -2649,7 +2396,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p85_current",
-    "index": "113",
+    "index": "102",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Cường độ dòng điện",
@@ -2672,7 +2419,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p86_ohm",
-    "index": "114",
+    "index": "103",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Định luật Ôm",
@@ -2695,7 +2442,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p87_circuits",
-    "index": "115",
+    "index": "104",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Mạch nối tiếp và song song",
@@ -2718,7 +2465,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p88_power",
-    "index": "116",
+    "index": "105",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Công suất và điện năng tiêu thụ",
@@ -2741,7 +2488,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p89_magnetic",
-    "index": "117",
+    "index": "106",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Từ trường và lực từ",
@@ -2764,7 +2511,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p810_faraday",
-    "index": "118",
+    "index": "107",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Cảm ứng điện từ — định luật Faraday",
@@ -2787,7 +2534,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p811_lenz",
-    "index": "119",
+    "index": "108",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Định luật Len-xơ",
@@ -2810,7 +2557,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p812_ac",
-    "index": "120",
+    "index": "109",
     "category": "Điện & từ",
     "categoryEn": "Electricity & magnetism",
     "name": "Mạch xoay chiều R–L–C",
@@ -2833,7 +2580,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p91_rays",
-    "index": "121",
+    "index": "110",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Truyền thẳng ánh sáng — bóng và nửa tối",
@@ -2856,7 +2603,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p92_reflection",
-    "index": "122",
+    "index": "111",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Định luật phản xạ ánh sáng",
@@ -2879,7 +2626,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p93_plane_mirror",
-    "index": "123",
+    "index": "112",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Gương phẳng",
@@ -2902,7 +2649,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p94_spherical_mirror",
-    "index": "124",
+    "index": "113",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Gương cầu lõm và gương cầu lồi",
@@ -2925,7 +2672,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p95_snell",
-    "index": "125",
+    "index": "114",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Khúc xạ ánh sáng — định luật Snell",
@@ -2948,7 +2695,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p96_tir",
-    "index": "126",
+    "index": "115",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Phản xạ toàn phần",
@@ -2971,7 +2718,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p97_convex_lens",
-    "index": "127",
+    "index": "116",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Thấu kính hội tụ",
@@ -2994,7 +2741,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p98_concave_lens",
-    "index": "128",
+    "index": "117",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Thấu kính phân kỳ",
@@ -3017,7 +2764,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p99_lens_system",
-    "index": "129",
+    "index": "118",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Hệ hai thấu kính",
@@ -3040,7 +2787,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p910_interference",
-    "index": "130",
+    "index": "119",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Giao thoa ánh sáng — hai khe Young",
@@ -3063,7 +2810,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p911_diffraction",
-    "index": "131",
+    "index": "120",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Nhiễu xạ ánh sáng qua một khe",
@@ -3086,7 +2833,7 @@ export const MODELS_CATALOG: ModelCatalogItem[] = [
   },
   {
     "id": "p912_dispersion",
-    "index": "132",
+    "index": "121",
     "category": "Quang học",
     "categoryEn": "Optics",
     "name": "Tán sắc và quang phổ",

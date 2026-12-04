@@ -39,7 +39,7 @@ export function ValidationPage({ onNavigate }: ValidationPageProps) {
             {t('validation.eyebrow')}
           </p>
           <h1 className="mt-2 font-display text-[clamp(1.9rem,4vw,2.8rem)] font-medium leading-tight text-foreground">
-            {t('validation.title')}
+            {t('validation.title', { count: MODELS_CATALOG.length })}
           </h1>
           <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-muted-foreground">
             {t('validation.lead')}

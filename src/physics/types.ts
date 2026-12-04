@@ -8,6 +8,19 @@ export interface ParamSpec {
   max: number;
   step: number;
   default: number;
+  desc?: string;
+  descEn?: string;
+  customMin?: number;
+  customMax?: number;
+}
+
+export interface QuantityItem {
+  symbol: string;
+  name: string;
+  nameEn: string;
+  unit: string;
+  desc?: string;
+  descEn?: string;
 }
 
 export interface PresetSpec {
@@ -61,6 +74,7 @@ export interface VectorArrow {
   label: string;
   color: string;
   kind: 'velocity' | 'accel' | 'force' | 'normal';
+  isComponent?: boolean;
 }
 
 export interface GraphLine {
@@ -135,6 +149,7 @@ export interface SimDefinition {
   params: ParamSpec[];
   presets: PresetSpec[];
   formulas: FormulaItem[];
+  quantities?: QuantityItem[];
   assumptions: string[];
   assumptionsEn: string[];
   graphs: GraphDef[];
