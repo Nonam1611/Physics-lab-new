@@ -1,5 +1,5 @@
-import { computeBounds, makeCheck, trapz } from '../solvers';
-import { SimDefinition, SimSample } from '../types';
+import { computeBounds, makeCheck, trapz } from '../solvers.ts';
+import type { SimDefinition, SimSample } from '../types.ts';
 
 export const FLUIDS_THERMO_WAVES_MODELS: Record<string, SimDefinition> = {
   p51_tensile_strain: {

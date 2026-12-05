@@ -1,0 +1,179 @@
+import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
+import type { NextFunction, Request, Response } from 'express';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import path from 'path';
+
+interface AuthCredentialsFile {
+  salt: string;
+  hash: string;
+  createdAt: string;
+}
+
+interface TokenClaims {
+  sub: string;
+  jti: string;
+  iat: number;
+  exp: number;
+}
+
+interface RateBucket {
+  count: number;
+  resetAt: number;
+}
+
+export class AlphaAuthManager {
+  private authFilePath: string;
+  private signingKey: Buffer;
+  private revokedJtis = new Set<string>();
+  private rateLimits = new Map<string, RateBucket>();
+
+  constructor(dataDir = path.resolve(process.cwd(), 'data')) {
+    if (!existsSync(dataDir)) {
+      mkdirSync(dataDir, { recursive: true });
+    }
+    this.authFilePath = path.join(dataDir, 'alpha-auth.json');
+    const envSecret = process.env.ALPHA_SESSION_SECRET;
+    this.signingKey =
+      envSecret && envSecret.length >= 16
+        ? Buffer.from(envSecret, 'utf8')
+        : randomBytes(32);
+  }
+
+  isEnvManaged(): boolean {
+    const p = process.env.ALPHA_ADMIN_PASSCODE;
+    return typeof p === 'string' && p.trim().length >= 6;
+  }
+
+  isConfigured(): boolean {
+    return this.isEnvManaged() || existsSync(this.authFilePath);
+  }
+
+  setupInitialPasscode(passcode: string): { ok: boolean; error?: string } {
+    if (this.isConfigured()) {
+      return { ok: false, error: 'Admin access is already configured.' };
+    }
+    const clean = passcode.trim();
+    if (clean.length < 8) {
+      return { ok: false, error: 'Passcode must be at least 8 characters.' };
+    }
+    const salt = randomBytes(16).toString('hex');
+    const hash = scryptSync(clean, salt, 64).toString('hex');
+    const payload: AuthCredentialsFile = {
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+    };
+    const tmp = `${this.authFilePath}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmp, this.authFilePath);
+    return { ok: true };
+  }
+
+  checkRateLimit(clientKey: string): boolean {
+    const now = Date.now();
+    const bucket = this.rateLimits.get(clientKey);
+    if (!bucket || now > bucket.resetAt) {
+      this.rateLimits.set(clientKey, { count: 1, resetAt: now + 15 * 60_000 });
+      return true;
+    }
+    if (bucket.count >= 10) {
+      return false;
+    }
+    bucket.count++;
+    return true;
+  }
+
+  resetRateLimit(clientKey: string) {
+    this.rateLimits.delete(clientKey);
+  }
+
+  verifyPasscode(candidate: string): boolean {
+    if (!candidate || typeof candidate !== 'string') return false;
+    const trimmed = candidate.trim();
+
+    if (this.isEnvManaged()) {
+      const target = (process.env.ALPHA_ADMIN_PASSCODE ?? '').trim();
+      const a = createHmac('sha256', this.signingKey).update(trimmed).digest();
+      const b = createHmac('sha256', this.signingKey).update(target).digest();
+      return timingSafeEqual(a, b);
+    }
+
+    if (!existsSync(this.authFilePath)) return false;
+    try {
+      const creds = JSON.parse(readFileSync(this.authFilePath, 'utf8')) as AuthCredentialsFile;
+      if (!creds.salt || !creds.hash) return false;
+      const derived = scryptSync(trimmed, creds.salt, 64);
+      const expected = Buffer.from(creds.hash, 'hex');
+      if (derived.length !== expected.length) return false;
+      return timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+
+  issueToken(actor = 'alpha-admin'): { token: string; expiresAt: string } {
+    const now = Math.floor(Date.now() / 1000);
+    const exp = now + 8 * 3600;
+    const claims: TokenClaims = {
+      sub: actor,
+      jti: randomUUID(),
+      iat: now,
+      exp,
+    };
+    const payloadB64 = Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url');
+    const sig = createHmac('sha256', this.signingKey).update(payloadB64).digest('base64url');
+    return {
+      token: `${payloadB64}.${sig}`,
+      expiresAt: new Date(exp * 1000).toISOString(),
+    };
+  }
+
+  verifyToken(token: string | undefined): TokenClaims | null {
+    if (!token || typeof token !== 'string') return null;
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payloadB64, sigB64] = parts;
+    const expectedSig = createHmac('sha256', this.signingKey).update(payloadB64).digest('base64url');
+    const sigBuf = Buffer.from(sigB64, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    try {
+      const claims = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as TokenClaims;
+      if (!claims.jti || !claims.exp || !claims.sub) return null;
+      if (this.revokedJtis.has(claims.jti)) return null;
+      if (Math.floor(Date.now() / 1000) >= claims.exp) return null;
+      return claims;
+    } catch {
+      return null;
+    }
+  }
+
+  revokeToken(token: string | undefined): void {
+    const claims = this.verifyToken(token);
+    if (claims) {
+      this.revokedJtis.add(claims.jti);
+    }
+  }
+
+  extractBearer(req: Request): string | undefined {
+    const header = req.headers.authorization;
+    if (!header || !header.startsWith('Bearer ')) return undefined;
+    return header.slice(7).trim();
+  }
+
+  middleware(onDenied?: (path: string) => void) {
+    return (req: Request, res: Response, next: NextFunction) => {
+      const token = this.extractBearer(req);
+      const claims = this.verifyToken(token);
+      if (!claims) {
+        onDenied?.(req.path);
+        res.status(401).json({ error: 'Unauthorized: valid Alpha admin Bearer token required.' });
+        return;
+      }
+      (req as Request & { alphaAdmin?: TokenClaims }).alphaAdmin = claims;
+      next();
+    };
+  }
+}

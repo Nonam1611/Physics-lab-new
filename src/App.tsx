@@ -9,8 +9,12 @@ import { VectorsPage } from './pages/VectorsPage';
 import { GraphsPage } from './pages/GraphsPage';
 import { ValidationPage } from './pages/ValidationPage';
 import { NotebookPage } from './pages/NotebookPage';
+import { AlphaConsolePage } from './pages/AlphaConsolePage';
 
 function readHashPath(): string {
+  if (typeof window !== 'undefined' && window.location.pathname === '/alpha') {
+    return '/alpha';
+  }
   const raw = window.location.hash.replace(/^#/, '');
   return raw || '/';
 }
@@ -23,6 +27,10 @@ function AppShell() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  if (route.startsWith('/alpha')) {
+    return <AlphaConsolePage />;
+  }
 
   const navigate = (path: string) => {
     if (path.startsWith('/#')) {

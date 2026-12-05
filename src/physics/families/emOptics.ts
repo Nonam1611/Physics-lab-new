@@ -1,5 +1,5 @@
-import { DEG_TO_RAD, computeBounds, makeCheck, trapz, wavelengthToHex } from '../solvers';
-import { SimDefinition, SimSample } from '../types';
+import { DEG_TO_RAD, computeBounds, makeCheck, trapz, wavelengthToHex } from '../solvers.ts';
+import type { SimDefinition, SimSample } from '../types.ts';
 
 export const EM_OPTICS_MODELS: Record<string, SimDefinition> = {
   p81_coulomb: {

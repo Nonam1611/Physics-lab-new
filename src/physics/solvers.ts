@@ -1,4 +1,4 @@
-import { CheckItem, SimSample } from './types';
+import type { CheckItem, SimSample } from './types.ts';
 
 export const DEG_TO_RAD = Math.PI / 180;
 

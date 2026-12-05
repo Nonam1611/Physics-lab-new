@@ -1,5 +1,5 @@
-import { DEG_TO_RAD, computeBounds, makeCheck, trapz } from '../solvers';
-import { SimDefinition, SimSample } from '../types';
+import { DEG_TO_RAD, computeBounds, makeCheck, trapz } from '../solvers.ts';
+import type { SimDefinition, SimSample } from '../types.ts';
 
 export const CONSERVATION_ENERGY_MODELS: Record<string, SimDefinition> = {
   collision: {

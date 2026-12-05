@@ -1,11 +1,11 @@
-import { MODELS_CATALOG } from '../data/catalog';
-import { CONSERVATION_ENERGY_MODELS } from './families/conservationEnergy';
-import { DYNAMICS_MODELS } from './families/dynamics';
-import { EM_OPTICS_MODELS } from './families/emOptics';
-import { FLUIDS_THERMO_WAVES_MODELS } from './families/fluidsThermoWaves';
-import { KINEMATICS_1D_MODELS } from './families/kinematics1d';
-import { MECHANICS_2D_MODELS } from './families/mechanics2d';
-import { ParamSpec, SimDefinition } from './types';
+import { MODELS_CATALOG } from '../data/catalog.ts';
+import { CONSERVATION_ENERGY_MODELS } from './families/conservationEnergy.ts';
+import { DYNAMICS_MODELS } from './families/dynamics.ts';
+import { EM_OPTICS_MODELS } from './families/emOptics.ts';
+import { FLUIDS_THERMO_WAVES_MODELS } from './families/fluidsThermoWaves.ts';
+import { KINEMATICS_1D_MODELS } from './families/kinematics1d.ts';
+import { MECHANICS_2D_MODELS } from './families/mechanics2d.ts';
+import type { ParamSpec, SimDefinition } from './types.ts';
 
 export const LEGACY_MODEL_ALIASES: Record<string, string> = {
   p41_uniform_circular: 'circular',

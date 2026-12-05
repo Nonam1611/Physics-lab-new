@@ -1,5 +1,5 @@
-import { DEG_TO_RAD, computeBounds, integrateRK4, makeCheck, trapz } from '../solvers';
-import { SimDefinition, SimSample } from '../types';
+import { DEG_TO_RAD, computeBounds, integrateRK4, makeCheck, trapz } from '../solvers.ts';
+import type { SimDefinition, SimSample } from '../types.ts';
 
 export const MECHANICS_2D_MODELS: Record<string, SimDefinition> = {
   projectile: {

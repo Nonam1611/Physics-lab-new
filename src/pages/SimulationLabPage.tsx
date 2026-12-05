@@ -14,6 +14,7 @@ import { clampCustomParamValue, getDefaultParams, getSimDefinition, resolveModel
 import { getSampleValue } from '../physics/solvers';
 import { QuantityItem } from '../physics/types';
 import { recordRecentModel, saveNotebookEntry } from '../store/notebookStore';
+import { reportSimulationTelemetry } from '../alpha/telemetryClient';
 import { SimulationStage } from '../components/SimulationStage';
 import { SynchronizedChart } from '../components/SynchronizedChart';
 
@@ -72,10 +73,25 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     recordRecentModel(catalogItem.id);
   }, [catalogItem.id, simDef]);
 
-  const output = useMemo(
-    () => simDef.compute(effectiveParams),
-    [simDef, effectiveParams]
-  );
+  const { output, computeMs } = useMemo(() => {
+    const t0 = performance.now();
+    const out = simDef.compute(effectiveParams);
+    return { output: out, computeMs: performance.now() - t0 };
+  }, [simDef, effectiveParams]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      reportSimulationTelemetry({
+        modelId: catalogItem.id,
+        params: effectiveParams,
+        durationMs: computeMs,
+        output,
+        lang,
+      });
+    }, 850);
+    return () => window.clearTimeout(timer);
+  }, [catalogItem.id, effectiveParams, computeMs, output, lang]);
+
   const totalSamples = output.samples.length;
   const effectiveSampleIdx =
     paramsState.modelId === catalogItem.id

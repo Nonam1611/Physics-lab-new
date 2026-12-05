@@ -1,5 +1,5 @@
-import { DEG_TO_RAD, computeBounds, integrateRK4, makeCheck, trapz } from '../solvers';
-import { SimDefinition, SimSample, VectorArrow } from '../types';
+import { DEG_TO_RAD, computeBounds, integrateRK4, makeCheck, trapz } from '../solvers.ts';
+import type { SimDefinition, SimSample, VectorArrow } from '../types.ts';
 
 export const DYNAMICS_MODELS: Record<string, SimDefinition> = {
   incline: {
