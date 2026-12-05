@@ -39,9 +39,20 @@ export class AlphaAuthManager {
         : randomBytes(32);
   }
 
+  private getEnvAdminSecret(): string {
+    const primary = process.env.ALPHA_ADMIN_CODE;
+    if (typeof primary === 'string' && primary.trim().length > 0) {
+      return primary.trim();
+    }
+    const fallback = process.env.ALPHA_ADMIN_PASSCODE;
+    if (typeof fallback === 'string' && fallback.trim().length > 0) {
+      return fallback.trim();
+    }
+    return '';
+  }
+
   isEnvManaged(): boolean {
-    const p = process.env.ALPHA_ADMIN_PASSCODE;
-    return typeof p === 'string' && p.trim().length >= 6;
+    return this.getEnvAdminSecret().length >= 6;
   }
 
   isConfigured(): boolean {
@@ -92,7 +103,7 @@ export class AlphaAuthManager {
     const trimmed = candidate.trim();
 
     if (this.isEnvManaged()) {
-      const target = (process.env.ALPHA_ADMIN_PASSCODE ?? '').trim();
+      const target = this.getEnvAdminSecret();
       const a = createHmac('sha256', this.signingKey).update(trimmed).digest();
       const b = createHmac('sha256', this.signingKey).update(target).digest();
       return timingSafeEqual(a, b);

@@ -290,7 +290,15 @@ async function startServer() {
 
   adminRouter.post('/verify/:id', async (req, res) => {
     try {
-      const result = await pipeline.runSingleModel(req.params.id, 'manual', 'alpha-admin');
+      const body = req.body ?? {};
+      const runOptions = {
+        enableBeta: typeof body.enableBeta === 'boolean' ? body.enableBeta : undefined,
+        repeatRuns:
+          typeof body.repeatRuns === 'number' && Number.isFinite(body.repeatRuns)
+            ? Math.max(2, Math.min(30, Math.floor(body.repeatRuns)))
+            : undefined,
+      };
+      const result = await pipeline.runSingleModel(req.params.id, 'manual', 'alpha-admin', runOptions);
       if (result.deduplicated) {
         res.status(409).json({ error: 'Verification already running for this model.' });
         return;
@@ -302,9 +310,17 @@ async function startServer() {
   });
 
   adminRouter.post('/verify-batch', (req, res) => {
-    const kind = req.body?.kind === 'changed' ? 'changed' : 'batch';
-    const modelIds = Array.isArray(req.body?.modelIds) ? (req.body.modelIds as string[]) : undefined;
-    const jobRes = pipeline.startBatchJob(kind, modelIds, 'alpha-admin');
+    const body = req.body ?? {};
+    const kind = body.kind === 'changed' ? 'changed' : 'batch';
+    const modelIds = Array.isArray(body.modelIds) ? (body.modelIds as string[]) : undefined;
+    const runOptions = {
+      enableBeta: typeof body.enableBeta === 'boolean' ? body.enableBeta : undefined,
+      repeatRuns:
+        typeof body.repeatRuns === 'number' && Number.isFinite(body.repeatRuns)
+          ? Math.max(2, Math.min(30, Math.floor(body.repeatRuns)))
+          : undefined,
+    };
+    const jobRes = pipeline.startBatchJob(kind, modelIds, 'alpha-admin', runOptions);
     res.json(jobRes);
   });
 

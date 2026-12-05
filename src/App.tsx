@@ -16,20 +16,76 @@ function readHashPath(): string {
     return '/alpha';
   }
   const raw = window.location.hash.replace(/^#/, '');
+  if (raw === 'alpha' || raw === '/alpha') return '/alpha';
   return raw || '/';
 }
 
 function AppShell() {
   const [route, setRoute] = useState<string>(() => readHashPath());
+  const [lastPublicRoute, setLastPublicRoute] = useState<string>('/');
+
+  const openAlpha = () => {
+    if (!route.startsWith('/alpha')) {
+      setLastPublicRoute(route || '/');
+    }
+    window.location.hash = '#/alpha';
+    setRoute('/alpha');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const exitAlpha = () => {
+    const target = lastPublicRoute && !lastPublicRoute.startsWith('/alpha') ? lastPublicRoute : '/';
+    if (window.location.pathname === '/alpha') {
+      window.history.replaceState(null, '', '/');
+    }
+    window.location.hash = `#${target}`;
+    setRoute(target);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
 
   useEffect(() => {
-    const onHash = () => setRoute(readHashPath());
+    const onHash = () => {
+      const next = readHashPath();
+      setRoute((prev) => {
+        if (!prev.startsWith('/alpha') && next.startsWith('/alpha')) {
+          setLastPublicRoute(prev || '/');
+        }
+        return next;
+      });
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // Hidden global keyboard shortcut (Ctrl+Shift+A / Cmd+Shift+A) to enter/leave Alpha Physics
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a')) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (inEditable && !route.startsWith('/alpha')) {
+        return;
+      }
+      e.preventDefault();
+      if (route.startsWith('/alpha')) {
+        exitAlpha();
+      } else {
+        openAlpha();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   if (route.startsWith('/alpha')) {
-    return <AlphaConsolePage />;
+    return <AlphaConsolePage onExit={exitAlpha} />;
   }
 
   const navigate = (path: string) => {

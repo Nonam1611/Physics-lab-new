@@ -391,19 +391,22 @@ export function runA3BetaComparison(
   const beta = BETA_SOLVERS[modelId];
 
   if (!beta || overrideEnabled === false) {
+    const disabledByToggle = Boolean(beta) && overrideEnabled === false;
     return {
       comparisons: [],
       moduleResult: {
         moduleId: 'A3',
         name: 'Independent Solver (BETA)',
-        status: 'UNAVAILABLE',
+        status: disabledByToggle ? 'SKIPPED' : 'UNAVAILABLE',
         durationMs: Number((performance.now() - tStart).toFixed(3)),
-        summary: overrideEnabled === false
-          ? 'Beta independent comparison disabled by admin configuration.'
+        summary: disabledByToggle
+          ? 'Beta deep cross-check disabled for this run (pass --beta or enable Beta toggle).'
           : 'No independent Beta solver registered yet — unverified by secondary algorithm.',
         details: {
-          available: false,
-          betaLabel: 'UNVERIFIED',
+          available: Boolean(beta),
+          skipped: disabledByToggle,
+          algorithmName: beta?.algorithmName ?? null,
+          betaLabel: disabledByToggle ? 'SKIPPED' : 'UNVERIFIED',
         },
         issues: [],
       },

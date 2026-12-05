@@ -301,7 +301,8 @@ export class AlphaVerificationPipeline {
   async runSingleModel(
     modelId: string,
     trigger: AlphaVerificationRun['trigger'] = 'manual',
-    actor = 'admin'
+    actor = 'admin',
+    runOptions?: { enableBeta?: boolean; repeatRuns?: number }
   ): Promise<{ deduplicated: boolean; run?: AlphaVerificationRun; jobId?: string }> {
     if (this.activeModels.has(modelId)) {
       return { deduplicated: true };
@@ -316,6 +317,17 @@ export class AlphaVerificationPipeline {
         throw new Error(`Unknown registered modelId: ${modelId}`);
       }
       const prevRun = this.store.getLatestRunForModel(modelId);
+      const effectiveConfig: AlphaModelVerificationConfig = {
+        ...rec.config,
+        repeatRuns:
+          typeof runOptions?.repeatRuns === 'number'
+            ? Math.max(2, Math.min(30, Math.floor(runOptions.repeatRuns)))
+            : rec.config.repeatRuns,
+        customBetaEnabled:
+          typeof runOptions?.enableBeta === 'boolean'
+            ? runOptions.enableBeta
+            : rec.config.customBetaEnabled,
+      };
 
       // Retry transient infrastructure error once without concealing physics failures
       let run: AlphaVerificationRun | null = null;
@@ -324,7 +336,7 @@ export class AlphaVerificationPipeline {
         try {
           run = await verifySingleModelDirect(modelId, {
             trigger,
-            configOverride: rec.config,
+            configOverride: effectiveConfig,
             previousRun: prevRun,
             timeoutMs: pipelineCfg.timeoutMs,
           });
@@ -356,7 +368,8 @@ export class AlphaVerificationPipeline {
   startBatchJob(
     kind: 'batch' | 'changed' | 'scheduled',
     modelIds?: string[],
-    actor = 'admin'
+    actor = 'admin',
+    runOptions?: { enableBeta?: boolean; repeatRuns?: number }
   ): { deduplicated: boolean; job: AlphaJobStatus } {
     if (this.activeBatchJobId) {
       const active = this.jobs.get(this.activeBatchJobId);
@@ -407,7 +420,7 @@ export class AlphaVerificationPipeline {
     const trigger: AlphaVerificationRun['trigger'] =
       kind === 'scheduled' ? 'scheduled' : kind === 'changed' ? 'auto_change' : 'batch';
 
-    void this.executeBatch(job, targets, trigger, actor);
+    void this.executeBatch(job, targets, trigger, actor, runOptions);
     return { deduplicated: false, job };
   }
 
@@ -415,7 +428,8 @@ export class AlphaVerificationPipeline {
     job: AlphaJobStatus,
     targets: string[],
     trigger: AlphaVerificationRun['trigger'],
-    actor: string
+    actor: string,
+    runOptions?: { enableBeta?: boolean; repeatRuns?: number }
   ) {
     const pipelineCfg = this.store.getPipelineConfig();
     const concurrency = Math.max(1, Math.min(8, pipelineCfg.concurrency));
@@ -427,7 +441,7 @@ export class AlphaVerificationPipeline {
         const modelId = targets[idx];
         job.currentModelId = modelId;
         try {
-          const res = await this.runSingleModel(modelId, trigger, actor);
+          const res = await this.runSingleModel(modelId, trigger, actor, runOptions);
           const verdict = res.run?.finalVerdict;
           if (verdict === 'PASSED') job.passed++;
           else if (verdict === 'FAILED') job.failed++;
