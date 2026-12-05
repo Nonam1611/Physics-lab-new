@@ -35,6 +35,11 @@ import type {
   AlphaTelemetryAggregate,
   AlphaVerificationRun,
 } from '../alpha/types';
+import type {
+  CoreAuditSummary,
+  EngineLanguage,
+  EngineRuntimeStatus,
+} from '../physics/polyglot/contract';
 
 interface AlphaConsolePageProps {
   onExit?: () => void;
@@ -94,6 +99,52 @@ interface AcceptanceReport {
   results: { id: string; name: string; passed: boolean; durationMs: number; detail: string }[];
 }
 
+interface PolyglotOverviewResponse {
+  engines: EngineRuntimeStatus[];
+  audit: CoreAuditSummary;
+}
+
+interface CrossEngineParityReport {
+  modelId: string;
+  primaryEngine: 'typescript';
+  secondaryEngine: EngineLanguage;
+  contractValidated: boolean;
+  passed: boolean;
+  tsLatencyMs: number;
+  secondaryLatencyMs: number;
+  speedupVsTs: number;
+  sampleCountMatch: boolean;
+  maxPositionDiff: number;
+  maxEnergyDiff: number;
+  summaryComparisons: Array<{
+    labelEn: string;
+    tsValue: number;
+    secondaryValue: number;
+    absDiff: number;
+    relDiff: number;
+    unit: string;
+  }>;
+  extraMeta?: Record<string, number | string | boolean>;
+  error?: string;
+}
+
+interface PolyglotBenchmarkReport {
+  modelId: string;
+  iterations: number;
+  timestamp: string;
+  results: Array<{
+    engine: EngineLanguage;
+    available: boolean;
+    statusLabel: 'READY' | 'UNAVAILABLE' | 'DEGRADED';
+    avgSolveMs: number | null;
+    maxPosDivergenceVsTs: number | null;
+    maxEnergyDivergenceVsTs: number | null;
+    steps: number | null;
+    verdict: string;
+  }>;
+  rule5Verdict: string;
+}
+
 function statusToneDark(status: AlphaStatus | string) {
   if (status === 'PASSED') return 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300';
   if (status === 'FAILED') return 'border-red-500/40 bg-red-500/10 text-red-300';
@@ -143,6 +194,11 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
   const [auditLogs, setAuditLogs] = useState<AlphaAuditEntry[]>([]);
   const [pipelineCfg, setPipelineCfg] = useState<AlphaPipelineConfig | null>(null);
   const [acceptanceReport, setAcceptanceReport] = useState<AcceptanceReport | null>(null);
+  const [polyglotOverview, setPolyglotOverview] = useState<PolyglotOverviewResponse | null>(null);
+  const [polyglotParity, setPolyglotParity] = useState<CrossEngineParityReport | null>(null);
+  const [polyglotBench, setPolyglotBench] = useState<PolyglotBenchmarkReport | null>(null);
+  const [polyglotScope, setPolyglotScope] = useState<'priority' | 'all'>('priority');
+  const [polyglotSearch, setPolyglotSearch] = useState<string>('');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AlphaStatus | 'RETEST'>('ALL');
@@ -236,21 +292,25 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
   const loadConsoleData = useCallback(async () => {
     if (!token) return;
     try {
-      const [ovRes, modRes, telRes, regRes, audRes, cfgRes] = await Promise.all([
+      const [ovRes, modRes, telRes, regRes, audRes, cfgRes, polyRes] = await Promise.all([
         authFetch('/api/alpha/overview'),
         authFetch('/api/alpha/models'),
         authFetch('/api/alpha/telemetry'),
         authFetch('/api/alpha/regressions'),
         authFetch('/api/alpha/audit'),
         authFetch('/api/alpha/config'),
+        authFetch('/api/alpha/polyglot/overview'),
       ]);
-      const [ov, mod, tel, reg, aud, cfg] = await Promise.all([
+      const [ov, mod, tel, reg, aud, cfg, poly] = await Promise.all([
         ovRes.json() as Promise<OverviewResponse>,
         modRes.json() as Promise<{ items: ModelListItem[] }>,
         telRes.json() as Promise<{ aggregates: AlphaTelemetryAggregate[] }>,
         regRes.json() as Promise<{ items: AlphaVerificationRun[] }>,
         audRes.json() as Promise<{ entries: AlphaAuditEntry[] }>,
         cfgRes.json() as Promise<{ config: AlphaPipelineConfig }>,
+        polyRes.ok
+          ? (polyRes.json() as Promise<PolyglotOverviewResponse>)
+          : Promise.resolve(null),
       ]);
       setOverview(ov);
       setModels(mod.items);
@@ -258,7 +318,8 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
       setRegressions(reg.items);
       setAuditLogs(aud.entries);
       setPipelineCfg(cfg.config);
-      return { ov, mod: mod.items, tel: tel.aggregates, reg: reg.items, aud: aud.entries };
+      if (poly) setPolyglotOverview(poly);
+      return { ov, mod: mod.items, tel: tel.aggregates, reg: reg.items, aud: aud.entries, poly };
     } catch (err) {
       setBannerMsg(err instanceof Error ? err.message : 'Failed to load Alpha telemetry');
       return undefined;
@@ -585,6 +646,93 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
     }
   };
 
+  const handlePythonCrossCheck = useCallback(
+    async (id: string): Promise<CrossEngineParityReport | null> => {
+      setBusyAction(`py_${id}`);
+      setBannerMsg(null);
+      try {
+        const res = await authFetch(`/api/alpha/polyglot/pycheck/${encodeURIComponent(id)}`, {
+          method: 'POST',
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const errMsg = data.error || `Python verification failed for ${id}`;
+          setBannerMsg(errMsg);
+          appendLog('fail', `ERR pycheck ${id}: ${errMsg}`);
+          return null;
+        }
+        const report = data.report as CrossEngineParityReport;
+        setPolyglotParity(report);
+        setSelectedModelId(id);
+        setBannerMsg(
+          `Python 3.11 parity (${id}): ${report.passed ? 'PASSED' : 'DIVERGED'} · maxPosDiff=${report.maxPositionDiff.toExponential(2)} · py=${report.secondaryLatencyMs.toFixed(2)}ms`
+        );
+        appendBatchLog([
+          {
+            kind: report.passed ? 'pass' : 'fail',
+            text: `pycheck ${id} -> ${report.passed ? 'PASSED' : 'DIVERGED'} · TS=${report.tsLatencyMs.toFixed(2)}ms · Python=${report.secondaryLatencyMs.toFixed(2)}ms · maxPosDiff=${report.maxPositionDiff.toExponential(2)} · maxEnergyDiff=${report.maxEnergyDiff.toExponential(2)}`,
+          },
+          ...(report.extraMeta?.lyapunovDivCount !== undefined
+            ? [
+                {
+                  kind: 'dim' as TerminalLineKind,
+                  text: `  [Monte Carlo] trials=${report.extraMeta.mcTrials} · spreadMax=${Number(report.extraMeta.mcSpreadMaxRad ?? 0).toFixed(4)} rad · diverge>=0.1rad=${report.extraMeta.lyapunovDivCount}`,
+                },
+              ]
+            : []),
+        ]);
+        await loadConsoleData();
+        return report;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [authFetch, appendBatchLog, appendLog, loadConsoleData]
+  );
+
+  const handlePolyglotBenchmark = useCallback(
+    async (id: string, iterations = 20): Promise<PolyglotBenchmarkReport | null> => {
+      setBusyAction(`bench_${id}`);
+      setBannerMsg(null);
+      try {
+        const res = await authFetch(`/api/alpha/polyglot/benchmark/${encodeURIComponent(id)}`, {
+          method: 'POST',
+          body: JSON.stringify({ iterations }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const errMsg = data.error || `Benchmark failed for ${id}`;
+          setBannerMsg(errMsg);
+          appendLog('fail', `ERR bench ${id}: ${errMsg}`);
+          return null;
+        }
+        const report = data.report as PolyglotBenchmarkReport;
+        setPolyglotBench(report);
+        setSelectedModelId(id);
+        const readySummary = report.results
+          .filter((r) => r.available && r.avgSolveMs !== null)
+          .map((r) => `${r.engine}=${r.avgSolveMs?.toFixed(3)}ms`)
+          .join(' · ');
+        setBannerMsg(`Benchmark (${id}, N=${report.iterations}): ${readySummary}`);
+        appendBatchLog([
+          {
+            kind: 'info',
+            text: `Benchmark ${id} (N=${report.iterations}) -> ${readySummary}`,
+          },
+          ...report.results.map((r) => ({
+            kind: (r.statusLabel === 'READY' ? 'pass' : 'dim') as TerminalLineKind,
+            text: `  [${r.engine.padEnd(9, ' ')}] ${r.statusLabel.padEnd(11, ' ')} avg=${r.avgSolveMs === null ? '—' : `${r.avgSolveMs.toFixed(3)}ms`} verdict=${r.verdict}`,
+          })),
+        ]);
+        await loadConsoleData();
+        return report;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [authFetch, appendBatchLog, appendLog, loadConsoleData]
+  );
+
   // CLI Command Execution Dispatcher
   const executeCliCommand = useCallback(
     async (rawInput: string) => {
@@ -769,6 +917,34 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
           return;
         }
 
+        case 'engines': {
+          const snap = await loadConsoleData();
+          const poly = snap?.poly ?? polyglotOverview;
+          if (!poly) {
+            appendLog('warn', 'Polyglot runtime summary unavailable.');
+            return;
+          }
+          appendBatchLog([
+            {
+              kind: 'info',
+              text: `Polyglot Audit: ${poly.audit.totalModels} models · closed_form=${poly.audit.closedFormCount} · rk4=${poly.audit.rk4OdeCount} · nonlinear=${poly.audit.nonlinearCount} · multi_body=${poly.audit.multiBodyCount} · avgTS=${poly.audit.avgTsLatencyMs}ms`,
+            },
+            ...poly.engines.map((eng) => ({
+              kind: (eng.available ? 'pass' : 'dim') as TerminalLineKind,
+              text: `  [${eng.language.padEnd(9, ' ')}] ${eng.statusLabel.padEnd(11, ' ')} ${eng.toolchainVersion ?? 'no toolchain'} · models=${eng.supportedModels.length}`,
+            })),
+          ]);
+          return;
+        }
+
+        case 'pycheck':
+          await handlePythonCrossCheck(parsed.modelId);
+          return;
+
+        case 'bench':
+          await handlePolyglotBenchmark(parsed.modelId, parsed.iterations ?? 20);
+          return;
+
         case 'verify':
           if (parsed.mode === 'all') {
             await handleStartBatch('batch', {
@@ -799,12 +975,15 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
       handleLogout,
       loadConsoleData,
       overview,
+      polyglotOverview,
       deepBetaDefault,
       models,
       loadModelDetail,
       authFetch,
       telemetry,
       handleRunAcceptance,
+      handlePythonCrossCheck,
+      handlePolyglotBenchmark,
       auditLogs,
       handleStartBatch,
       handleVerifySingle,
@@ -1006,6 +1185,7 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
                 ['terminal', 'Terminal'],
                 ['matrix', `Matrix (${models.length})`],
                 ['inspector', 'Inspector'],
+                ['polyglot', 'Polyglot'],
                 ['telemetry', `Telemetry (${telemetry.length})`],
                 ['audit', 'Audit'],
                 ['suite', 'Suite'],
@@ -1815,6 +1995,399 @@ export function AlphaConsolePage({ onExit }: AlphaConsolePageProps) {
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {/* VIEW 3B: POLYGLOT ENGINE WORKBENCH */}
+        {view === 'polyglot' && polyglotOverview && (
+          <div className="space-y-5">
+            {/* 4-Engine Runtime Matrix */}
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+              {polyglotOverview.engines.map((eng) => (
+                <div key={eng.language} className="rounded-lg border border-slate-800 bg-[#0D121B] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-slate-100">
+                      {eng.displayName}
+                    </span>
+                    <span
+                      className={`font-mono text-[11px] font-medium ${
+                        eng.statusLabel === 'READY'
+                          ? 'text-emerald-400'
+                          : eng.statusLabel === 'DEGRADED'
+                            ? 'text-amber-400'
+                            : 'text-slate-500'
+                      }`}
+                    >
+                      {eng.statusLabel}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 font-mono text-[11px] text-slate-400">
+                    {eng.toolchainVersion ?? 'Toolchain not installed'}
+                    {' · '}
+                    <span className="tabular text-slate-300">{eng.supportedModels.length}</span> models
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-slate-300">{eng.role}</p>
+                  <p className="mt-2 font-mono text-[11px] leading-relaxed text-slate-500">
+                    {eng.diagnostics}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* Interactive Python Parity & C++ Benchmark Workbench */}
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div className="rounded-lg border border-slate-800 bg-[#0D121B] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-mono text-sm font-semibold text-slate-100">
+                      Cross-Language Parity & Benchmark Runner
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Run independent Python 3.11 JSON stdio checks or native C++17 benchmarks against TypeScript Core.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={selectedModelId}
+                      onChange={(e) => setSelectedModelId(e.target.value)}
+                      className="rounded border border-slate-700 bg-[#07090E] px-2.5 py-1.5 font-mono text-xs text-slate-200"
+                    >
+                      {models.map((m) => (
+                        <option key={m.catalog.id} value={m.catalog.id}>
+                          {m.catalog.index}. {m.catalog.id}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void handlePythonCrossCheck(selectedModelId)}
+                      disabled={busyAction !== null}
+                      className="rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 font-mono text-xs text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+                    >
+                      {busyAction === `py_${selectedModelId}` ? 'Running...' : 'Py 3.11 Check'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handlePolyglotBenchmark(selectedModelId, 20)}
+                      disabled={busyAction !== null}
+                      className="rounded bg-amber-500 px-3 py-1.5 font-mono text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+                    >
+                      {busyAction === `bench_${selectedModelId}` ? 'Timing...' : 'Bench N=20'}
+                    </button>
+                  </div>
+                </div>
+
+                {polyglotParity ? (
+                  <div className="mt-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                      <span className="text-slate-200">
+                        Python Cross-Check · {polyglotParity.modelId}
+                      </span>
+                      <span className={polyglotParity.passed ? 'text-emerald-400' : 'text-red-400'}>
+                        {polyglotParity.passed ? 'PARITY PASSED' : 'PARITY DIVERGED'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono text-xs tabular">
+                      <div className="rounded border border-slate-800 bg-[#07090E] p-2.5">
+                        <div className="text-[11px] text-slate-500">TS Core</div>
+                        <div className="mt-0.5 text-slate-100">
+                          {polyglotParity.tsLatencyMs.toFixed(3)} ms
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-[#07090E] p-2.5">
+                        <div className="text-[11px] text-slate-500">Python 3.11</div>
+                        <div className="mt-0.5 text-cyan-300">
+                          {polyglotParity.secondaryLatencyMs.toFixed(3)} ms
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-[#07090E] p-2.5">
+                        <div className="text-[11px] text-slate-500">Max Pos Diff</div>
+                        <div className="mt-0.5 text-slate-100">
+                          {polyglotParity.maxPositionDiff.toExponential(2)}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-[#07090E] p-2.5">
+                        <div className="text-[11px] text-slate-500">Max Energy Diff</div>
+                        <div className="mt-0.5 text-slate-100">
+                          {polyglotParity.maxEnergyDiff.toExponential(2)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {polyglotParity.extraMeta?.mcTrials !== undefined && (
+                      <div className="rounded border border-slate-800 bg-[#07090E] px-3 py-2 font-mono text-[11px] text-slate-300 tabular">
+                        Monte Carlo Perturbation ({String(polyglotParity.extraMeta.mcTrials)} trials): final separation max ={' '}
+                        {Number(polyglotParity.extraMeta.mcSpreadMaxRad ?? 0).toFixed(4)} rad · mean ={' '}
+                        {Number(polyglotParity.extraMeta.mcSpreadMeanRad ?? 0).toFixed(4)} rad · diverging (≥0.1 rad) ={' '}
+                        {String(polyglotParity.extraMeta.lyapunovDivCount)}
+                      </div>
+                    )}
+
+                    {polyglotParity.summaryComparisons.length > 0 && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left font-mono text-[11px] tabular">
+                          <thead>
+                            <tr className="border-b border-slate-800 text-slate-500">
+                              <th className="pb-1.5 font-medium">Observable</th>
+                              <th className="pb-1.5 text-right font-medium">TS Primary</th>
+                              <th className="pb-1.5 text-right font-medium">Python Ref</th>
+                              <th className="pb-1.5 text-right font-medium">Rel Diff</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/70">
+                            {polyglotParity.summaryComparisons.map((c) => (
+                              <tr key={c.labelEn}>
+                                <td className="py-1.5 font-sans text-slate-300">
+                                  {c.labelEn} ({c.unit})
+                                </td>
+                                <td className="py-1.5 text-right text-slate-200">
+                                  {c.tsValue.toFixed(4)}
+                                </td>
+                                <td className="py-1.5 text-right text-cyan-300">
+                                  {c.secondaryValue.toFixed(4)}
+                                </td>
+                                <td className="py-1.5 text-right text-emerald-400">
+                                  {(c.relDiff * 100).toFixed(5)}%
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-4 font-mono text-xs text-slate-500">
+                    Select any supported model (e.g. double_pendulum, t02_carnot_second_law, a02_nbody_three_body) and click Py 3.11 Check.
+                  </p>
+                )}
+
+                {polyglotBench && (
+                  <div className="mt-5 border-t border-slate-800 pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                      <span className="text-slate-200">
+                        Multi-Language Benchmark · {polyglotBench.modelId} (N={polyglotBench.iterations})
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">{polyglotBench.rule5Verdict}</p>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full text-left font-mono text-[11px] tabular">
+                        <thead>
+                          <tr className="border-b border-slate-800 text-slate-500">
+                            <th className="pb-1.5 font-medium">Engine</th>
+                            <th className="pb-1.5 font-medium">Status</th>
+                            <th className="pb-1.5 text-right font-medium">Avg Solve</th>
+                            <th className="pb-1.5 text-right font-medium">Pos Diff</th>
+                            <th className="pb-1.5 text-right font-medium">Verdict</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70">
+                          {polyglotBench.results.map((r) => (
+                            <tr key={r.engine}>
+                              <td className="py-1.5 text-slate-200">{r.engine}</td>
+                              <td
+                                className={`py-1.5 ${
+                                  r.statusLabel === 'READY' ? 'text-emerald-400' : 'text-slate-500'
+                                }`}
+                              >
+                                {r.statusLabel}
+                              </td>
+                              <td className="py-1.5 text-right text-slate-100">
+                                {r.avgSolveMs === null ? '—' : `${r.avgSolveMs.toFixed(3)} ms`}
+                              </td>
+                              <td className="py-1.5 text-right text-slate-300">
+                                {r.maxPosDivergenceVsTs === null
+                                  ? '—'
+                                  : r.maxPosDivergenceVsTs.toExponential(1)}
+                              </td>
+                              <td className="py-1.5 text-right text-amber-300">{r.verdict}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* T1 Workload Audit Summary & 5 Governance Rules */}
+              <div className="rounded-lg border border-slate-800 bg-[#0D121B] p-5">
+                <h2 className="font-mono text-sm font-semibold text-slate-100">
+                  T1 TypeScript Core Workload Audit ({polyglotOverview.audit.totalModels} Models)
+                </h2>
+                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono tabular">
+                  <div className="rounded border border-slate-800 bg-[#07090E] p-3">
+                    <div className="text-[11px] text-slate-400">Closed Form</div>
+                    <div className="mt-1 text-lg font-semibold text-slate-100">
+                      {polyglotOverview.audit.closedFormCount}
+                    </div>
+                  </div>
+                  <div className="rounded border border-slate-800 bg-[#07090E] p-3">
+                    <div className="text-[11px] text-slate-400">RK4 / Nonlinear</div>
+                    <div className="mt-1 text-lg font-semibold text-amber-300">
+                      {polyglotOverview.audit.rk4OdeCount + polyglotOverview.audit.nonlinearCount}
+                    </div>
+                  </div>
+                  <div className="rounded border border-slate-800 bg-[#07090E] p-3">
+                    <div className="text-[11px] text-slate-400">Multi-Body</div>
+                    <div className="mt-1 text-lg font-semibold text-cyan-300">
+                      {polyglotOverview.audit.multiBodyCount}
+                    </div>
+                  </div>
+                  <div className="rounded border border-slate-800 bg-[#07090E] p-3">
+                    <div className="text-[11px] text-slate-400">Avg / Max TS</div>
+                    <div className="mt-1 text-sm font-semibold text-emerald-400">
+                      {polyglotOverview.audit.avgTsLatencyMs} / {polyglotOverview.audit.maxTsLatencyMs} ms
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 border-t border-slate-800 pt-3">
+                  <div className="font-mono text-xs font-medium text-slate-300">
+                    Enforced Polyglot Architecture Rules (T1–T7)
+                  </div>
+                  <ul className="mt-2 space-y-1.5 text-xs text-slate-400">
+                    {polyglotOverview.audit.rulesEnforced.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-800 pt-3">
+                  <span className="font-mono text-[11px] text-slate-500">Quick benchmarks:</span>
+                  {['double_pendulum', 'orbit', 'a02_nbody_three_body', 't02_carnot_second_law'].map(
+                    (id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => void handlePolyglotBenchmark(id, 20)}
+                        disabled={busyAction !== null}
+                        className="rounded border border-slate-700 bg-[#07090E] px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:border-amber-400 hover:text-amber-300"
+                      >
+                        {id}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* T7 Model-Level Engine Assignment Table */}
+            <div className="rounded-lg border border-slate-800 bg-[#0D121B] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPolyglotScope('priority')}
+                    className={`rounded px-3 py-1.5 font-mono text-xs ${
+                      polyglotScope === 'priority'
+                        ? 'bg-slate-800 text-amber-300'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    Priority & Polyglot Models
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPolyglotScope('all')}
+                    className={`rounded px-3 py-1.5 font-mono text-xs ${
+                      polyglotScope === 'all'
+                        ? 'bg-slate-800 text-amber-300'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    All {polyglotOverview.audit.totalModels} Models
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={polyglotSearch}
+                  onChange={(e) => setPolyglotSearch(e.target.value)}
+                  placeholder="Filter model ID or workload..."
+                  className="w-64 rounded border border-slate-700 bg-[#07090E] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-800 font-mono text-[11px] text-slate-400">
+                    <tr>
+                      <th className="pb-2 font-medium">Model</th>
+                      <th className="pb-2 font-medium">Workload</th>
+                      <th className="pb-2 text-right font-medium">TS Time</th>
+                      <th className="pb-2 font-medium pl-4">Verdict</th>
+                      <th className="pb-2 font-medium">T7 Rationale</th>
+                      <th className="pb-2 text-right font-medium">Cross-Check</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {polyglotOverview.audit.entries
+                      .filter((entry) => {
+                        if (polyglotScope === 'priority' && entry.recommendation === 'TS_SUFFICIENT') {
+                          return false;
+                        }
+                        const q = polyglotSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return `${entry.modelId} ${entry.nameEn} ${entry.workloadClass} ${entry.recommendation}`
+                          .toLowerCase()
+                          .includes(q);
+                      })
+                      .map((entry) => (
+                        <tr key={entry.modelId}>
+                          <td className="py-2">
+                            <span className="font-mono text-slate-200">{entry.modelId}</span>
+                            <div className="text-[11px] text-slate-500">{entry.nameEn}</div>
+                          </td>
+                          <td className="py-2 font-mono text-[11px] text-slate-300">
+                            {entry.workloadClass}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular text-slate-200">
+                            {entry.tsLatencyMs.toFixed(3)} ms
+                          </td>
+                          <td className="py-2 pl-4 font-mono text-[11px]">
+                            <span
+                              className={
+                                entry.recommendation === 'CANDIDATE_NATIVE'
+                                  ? 'text-amber-300'
+                                  : entry.recommendation === 'VERIFY_PYTHON'
+                                    ? 'text-cyan-300'
+                                    : 'text-emerald-400'
+                              }
+                            >
+                              {entry.recommendation}
+                            </span>
+                          </td>
+                          <td className="py-2 max-w-md text-[11px] text-slate-400">
+                            {entry.rule5Rationale}
+                          </td>
+                          <td className="py-2 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {entry.recommendedVerification === 'python' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handlePythonCrossCheck(entry.modelId)}
+                                  disabled={busyAction !== null}
+                                  className="rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 font-mono text-[11px] text-cyan-300 hover:bg-cyan-500/20"
+                                >
+                                  Py Check
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handlePolyglotBenchmark(entry.modelId, 20)}
+                                disabled={busyAction !== null}
+                                className="rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-200 hover:border-amber-400"
+                              >
+                                Bench
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
 

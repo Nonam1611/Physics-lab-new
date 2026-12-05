@@ -13,6 +13,7 @@ import { ALPHA_SOLVER_VERSION } from './src/alpha/verificationRegistry.ts';
 import { getSimDefinition } from './src/physics/models.ts';
 import { AlphaAuthManager } from './server/alphaAuth.ts';
 import { JsonAlphaStore } from './server/alphaStore.ts';
+import { PolyglotManager } from './server/polyglot/polyglotManager.ts';
 
 async function startServer() {
   const app = express();
@@ -21,6 +22,7 @@ async function startServer() {
   const store = new JsonAlphaStore();
   const auth = new AlphaAuthManager();
   const pipeline = new AlphaVerificationPipeline(store);
+  const polyglot = new PolyglotManager();
 
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
@@ -409,6 +411,62 @@ async function startServer() {
       detail: `${report.passed}/${report.total} acceptance tests passed`,
     });
     res.json(report);
+  });
+
+  adminRouter.get('/polyglot/overview', async (_req, res) => {
+    try {
+      const [engines, audit] = await Promise.all([
+        polyglot.getEngineStatuses(),
+        Promise.resolve(polyglot.getWorkloadAudit()),
+      ]);
+      res.json({ engines, audit });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  adminRouter.post('/polyglot/pycheck/:id', async (req, res) => {
+    try {
+      const report = await polyglot.runPythonCrossCheck(req.params.id, 1);
+      store.appendAudit({
+        id: `aud_${randomUUID().slice(0, 8)}`,
+        timestamp: new Date().toISOString(),
+        actor: 'alpha-admin',
+        action: 'polyglot_python_crosscheck',
+        target: req.params.id,
+        outcome: report.passed ? 'success' : 'error',
+        detail: `Python parity ${report.passed ? 'PASSED' : 'DIVERGED'} · maxPosDiff=${report.maxPositionDiff.toExponential(2)} · py=${report.secondaryLatencyMs.toFixed(2)}ms`,
+      });
+      res.json({ report });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  adminRouter.post('/polyglot/benchmark/:id', async (req, res) => {
+    try {
+      const rawIters = req.body?.iterations;
+      const iterations =
+        typeof rawIters === 'number' && Number.isFinite(rawIters)
+          ? Math.max(3, Math.min(60, Math.floor(rawIters)))
+          : 20;
+      const report = await polyglot.runBenchmark(req.params.id, iterations);
+      store.appendAudit({
+        id: `aud_${randomUUID().slice(0, 8)}`,
+        timestamp: new Date().toISOString(),
+        actor: 'alpha-admin',
+        action: 'polyglot_benchmark',
+        target: req.params.id,
+        outcome: 'success',
+        detail: `Benchmarked ${req.params.id} (N=${iterations}): ${report.results
+          .filter((r) => r.available && r.avgSolveMs !== null)
+          .map((r) => `${r.engine}=${r.avgSolveMs?.toFixed(3)}ms`)
+          .join(', ')}`,
+      });
+      res.json({ report });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.use('/api/alpha', adminRouter);

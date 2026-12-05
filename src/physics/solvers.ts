@@ -88,6 +88,14 @@ export function computeBounds(samples: SimSample[], padFrac = 0.14) {
       if (s.y2 < yMin) yMin = s.y2;
       if (s.y2 > yMax) yMax = s.y2;
     }
+    if (s.x3 !== undefined && Number.isFinite(s.x3)) {
+      if (s.x3 < xMin) xMin = s.x3;
+      if (s.x3 > xMax) xMax = s.x3;
+    }
+    if (s.y3 !== undefined && Number.isFinite(s.y3)) {
+      if (s.y3 < yMin) yMin = s.y3;
+      if (s.y3 > yMax) yMax = s.y3;
+    }
   }
 
   if (!Number.isFinite(xMin)) {
@@ -141,6 +149,10 @@ export function getSampleValue(s: SimSample, key: string): number {
       return s.vx2 ?? 0;
     case 'vy2':
       return s.vy2 ?? 0;
+    case 'x3':
+      return s.x3 ?? 0;
+    case 'y3':
+      return s.y3 ?? 0;
     default:
       return s.extra?.[key] ?? 0;
   }

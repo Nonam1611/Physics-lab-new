@@ -35,11 +35,11 @@ function lineColor(kind: TerminalLineKind): string {
 const QUICK_COMMANDS = [
   'help',
   'status',
+  'engines',
+  'pycheck double_pendulum',
+  'bench a02_nbody_three_body',
   'verify --changed',
-  'verify --all',
-  'verify projectile --beta',
   'acceptance',
-  'telemetry',
   'clear',
 ];
 

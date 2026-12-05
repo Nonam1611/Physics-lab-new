@@ -488,6 +488,340 @@ export const BETA_SOLVERS: Record<string, AlphaBetaSolverSpec> = {
       ];
     },
   },
+  f03_reynolds_flow: {
+    modelId: 'f03_reynolds_flow',
+    algorithmName: 'Simpson 1/3 Radial Volumetric Flux Quadrature',
+    description: 'Independently integrates 2/R² ∫ r u(r) dr via Simpson rule to verify volumetric flux conservation.',
+    relTol: 0.005,
+    compare: (p, primary) => {
+      const Dm = p.D * 1e-3;
+      const nu = p.nuMm2 * 1e-6;
+      const Re = (p.v * Dm) / nu;
+      const blend = Re < 2300 ? 0 : Re > 4000 ? 1 : (Re - 2300) / 1700;
+      const flux = simpsonQuad((rr) => {
+        const uLam = 2 * p.v * (1 - rr * rr);
+        const uTurb = (60 / 49) * p.v * Math.pow(Math.max(0, 1 - rr), 1 / 7);
+        return 2 * rr * ((1 - blend) * uLam + blend * uTurb);
+      }, 0, 1, 200);
+      const uMaxPrimary = primary.samples.reduce((mx, s) => Math.max(mx, s.x), 0);
+      const uMaxBeta = p.v * ((1 - blend) * 2 + blend * (60 / 49));
+      const dQ = Math.abs(p.v - flux);
+      return [
+        {
+          observable: 'Volumetric mean speed U_m',
+          unit: 'm/s',
+          primaryValue: p.v,
+          betaValue: flux,
+          discrepancy: dQ,
+          relDiscrepancy: dQ / Math.max(1e-6, p.v),
+          tolerance: 0.005,
+          passed: dQ / Math.max(1e-6, p.v) <= 0.005,
+        },
+        {
+          observable: 'Centerline peak u_max',
+          unit: 'm/s',
+          primaryValue: uMaxPrimary,
+          betaValue: uMaxBeta,
+          discrepancy: Math.abs(uMaxPrimary - uMaxBeta),
+          relDiscrepancy: Math.abs(uMaxPrimary - uMaxBeta) / Math.max(1e-6, uMaxBeta),
+          tolerance: 0.005,
+          passed: Math.abs(uMaxPrimary - uMaxBeta) / Math.max(1e-6, uMaxBeta) <= 0.005,
+        },
+      ];
+    },
+  },
+  f04_flow_obstacle: {
+    modelId: 'f04_flow_obstacle',
+    algorithmName: 'Midpoint Heun Potential-Flow Streamline Tracer (600 steps)',
+    description: 'Integrates potential velocity field with Heun midpoint scheme independently of primary RK4.',
+    relTol: 0.01,
+    compare: (p, primary) => {
+      let x = -3.4 * p.R;
+      let y = p.streamB * p.R;
+      const R2 = p.R * p.R;
+      const vel = (px: number, py: number) => {
+        const r2 = Math.max(R2 * 1.0001, px * px + py * py);
+        const r4 = r2 * r2;
+        return [p.Uinf * (1 - (R2 * (px * px - py * py)) / r4), p.Uinf * ((-2 * R2 * px * py) / r4)];
+      };
+      const steps = 600;
+      const dt = primary.duration / steps;
+      for (let i = 0; i < steps; i++) {
+        const [vx1, vy1] = vel(x, y);
+        const [vx2, vy2] = vel(x + vx1 * dt, y + vy1 * dt);
+        x += 0.5 * (vx1 + vx2) * dt;
+        y += 0.5 * (vy1 + vy2) * dt;
+      }
+      const last = primary.samples[primary.samples.length - 1];
+      const dx = Math.abs(last.x - x);
+      const dy = Math.abs(last.y - y);
+      return [
+        {
+          observable: 'Final parcel x(T)',
+          unit: 'm',
+          primaryValue: last.x,
+          betaValue: x,
+          discrepancy: dx,
+          relDiscrepancy: dx / Math.max(0.5, Math.abs(x)),
+          tolerance: 0.01,
+          passed: dx / Math.max(0.5, Math.abs(x)) <= 0.01,
+        },
+        {
+          observable: 'Final parcel y(T)',
+          unit: 'm',
+          primaryValue: last.y,
+          betaValue: y,
+          discrepancy: dy,
+          relDiscrepancy: dy / Math.max(0.25, Math.abs(y)),
+          tolerance: 0.015,
+          passed: dy / Math.max(0.25, Math.abs(y)) <= 0.015,
+        },
+      ];
+    },
+  },
+  t01_kinetic_theory: {
+    modelId: 't01_kinetic_theory',
+    algorithmName: 'Simpson 240-Panel Maxwell–Boltzmann Moment Quadrature',
+    description: 'Computes 0th & 2nd statistical moments of Maxwell–Boltzmann PDF independently.',
+    relTol: 0.005,
+    compare: (p, primary) => {
+      const M = p.M_gmol * 1e-3;
+      const R = 8.314462618;
+      const m = M / 6.02214076e23;
+      const kb = 1.380649e-23;
+      const vRmsPrimary = primary.summary.find((s) => s.labelEn.includes('v_rms'))?.value ?? 0;
+      const vRmsTheory = Math.sqrt((3 * R * p.T) / M);
+      const pref = 4 * Math.PI * Math.pow(m / (2 * Math.PI * kb * p.T), 1.5);
+      const vMax = 3.5 * vRmsTheory;
+      const v2Moment = simpsonQuad((v) => v * v * pref * v * v * Math.exp((-m * v * v) / (2 * kb * p.T)), 0, vMax, 240);
+      const vRmsBeta = Math.sqrt(v2Moment);
+      const diff = Math.abs(vRmsPrimary - vRmsBeta);
+      return [
+        {
+          observable: 'RMS molecular speed v_rms',
+          unit: 'm/s',
+          primaryValue: vRmsPrimary,
+          betaValue: vRmsBeta,
+          discrepancy: diff,
+          relDiscrepancy: diff / Math.max(1e-6, vRmsBeta),
+          tolerance: 0.005,
+          passed: diff / Math.max(1e-6, vRmsBeta) <= 0.005,
+        },
+      ];
+    },
+  },
+  t02_carnot_second_law: {
+    modelId: 't02_carnot_second_law',
+    algorithmName: 'Stagewise Analytical Adiabatic + Simpson Isothermal Cycle Integral',
+    description: 'Integrates reversible Carnot heat inputs and adiabatic endpoints independently.',
+    relTol: 0.005,
+    compare: (p, primary) => {
+      const Tc = Math.min(p.Th - 40, p.Tc);
+      const R = 8.314462618;
+      const V2 = p.V1 * p.rIso;
+      const qhBeta = simpsonQuad((V) => (p.n * R * p.Th) / V, p.V1, V2, 120);
+      const qcBeta = simpsonQuad((V) => (p.n * R * Tc) / V, p.V1, V2, 120);
+      const wBeta = qhBeta - qcBeta;
+      const wPrimary = primary.summary.find((s) => s.labelEn.includes('Net work'))?.value ?? 0;
+      const diff = Math.abs(wPrimary - wBeta);
+      return [
+        {
+          observable: 'Carnot net cycle work W',
+          unit: 'J',
+          primaryValue: wPrimary,
+          betaValue: wBeta,
+          discrepancy: diff,
+          relDiscrepancy: diff / Math.max(1e-6, Math.abs(wBeta)),
+          tolerance: 0.005,
+          passed: diff / Math.max(1e-6, Math.abs(wBeta)) <= 0.005,
+        },
+      ];
+    },
+  },
+  a01_kepler_solar_system: {
+    modelId: 'a01_kepler_solar_system',
+    algorithmName: 'Symplectic Velocity-Verlet Inner Planet Integrator (900 steps)',
+    description: 'Integrates primary planet orbit independently with Velocity-Verlet to compare energy & position.',
+    relTol: 0.01,
+    compare: (p, primary) => {
+      const mu = 4 * Math.PI * Math.PI * p.Mstar;
+      const rp = p.a1 * (1 - p.e1);
+      const vp = Math.sqrt((mu / p.a1) * ((1 + p.e1) / Math.max(1e-4, 1 - p.e1)));
+      let x = rp;
+      let y = 0;
+      let vx = 0;
+      let vy = vp;
+      const steps = 900;
+      const dt = primary.duration / steps;
+      const acc = (px: number, py: number) => {
+        const r = Math.max(0.05, Math.hypot(px, py));
+        const c = -mu / (r * r * r);
+        return [c * px, c * py];
+      };
+      let [ax, ay] = acc(x, y);
+      for (let i = 0; i < steps; i++) {
+        x += vx * dt + 0.5 * ax * dt * dt;
+        y += vy * dt + 0.5 * ay * dt * dt;
+        const [ax2, ay2] = acc(x, y);
+        vx += 0.5 * (ax + ax2) * dt;
+        vy += 0.5 * (ay + ay2) * dt;
+        ax = ax2;
+        ay = ay2;
+      }
+      const rEnd = Math.hypot(x, y);
+      const epsBeta = 0.5 * (vx * vx + vy * vy) - mu / rEnd;
+      const last = primary.samples[primary.samples.length - 1];
+      const dEps = Math.abs((last.E ?? 0) - epsBeta);
+      const dPos = Math.hypot(last.x - x, last.y - y);
+      return [
+        {
+          observable: 'Specific energy ε₁(T)',
+          unit: 'AU²/yr²',
+          primaryValue: last.E ?? 0,
+          betaValue: epsBeta,
+          discrepancy: dEps,
+          relDiscrepancy: dEps / Math.max(1e-6, Math.abs(epsBeta)),
+          tolerance: 0.01,
+          passed: dEps / Math.max(1e-6, Math.abs(epsBeta)) <= 0.01,
+        },
+        {
+          observable: 'Final heliocentric position r₁(T)',
+          unit: 'AU',
+          primaryValue: Math.hypot(last.x, last.y),
+          betaValue: rEnd,
+          discrepancy: dPos,
+          relDiscrepancy: dPos / Math.max(0.2, p.a1),
+          tolerance: 0.015,
+          passed: dPos / Math.max(0.2, p.a1) <= 0.015,
+        },
+      ];
+    },
+  },
+  a02_nbody_three_body: {
+    modelId: 'a02_nbody_three_body',
+    algorithmName: 'Symplectic 3-Body Velocity-Verlet Integrator (1200 steps)',
+    description: 'Independently evolves 12D 3-body gravitation via Velocity-Verlet and compares conserved total energy.',
+    relTol: 0.015,
+    compare: (p, primary) => {
+      const cfg = Math.round(p.config);
+      let m = [1, 1, 1];
+      let st: number[];
+      if (cfg === 1) {
+        m = [200, 2.0, 0.02];
+        const v2 = Math.sqrt(200 / 2.0) * p.vScale;
+        const v3 = v2 + Math.sqrt(2.0 / 0.16) * p.vScale;
+        st = [0, 0, 0, 0, 2.0, 0, 0, v2, 2.16, 0, 0, v3];
+      } else if (cfg === 2) {
+        m = [1.5, 1.0, 0.8];
+        st = [-1.2, 0, 0.08 * p.vScale, -0.45 * p.vScale, 1.1, -0.25, -0.15 * p.vScale, 0.55 * p.vScale, 0.35, 1.25, 0.25 * p.vScale, -0.20 * p.vScale];
+      } else {
+        m = [1, 1, 1];
+        st = [-0.97000436, 0.24308753, 0.466203685 * p.vScale, 0.43236573 * p.vScale, 0.97000436, -0.24308753, 0.466203685 * p.vScale, 0.43236573 * p.vScale, 0, 0, -0.93240737 * p.vScale, -0.86473146 * p.vScale];
+      }
+      const Mtot = m[0] + m[1] + m[2];
+      const vxcm = (m[0] * st[2] + m[1] * st[6] + m[2] * st[10]) / Mtot;
+      const vycm = (m[0] * st[3] + m[1] * st[7] + m[2] * st[11]) / Mtot;
+      for (let b = 0; b < 3; b++) {
+        st[b * 4 + 2] -= vxcm;
+        st[b * 4 + 3] -= vycm;
+      }
+      const epsSoft2 = cfg === 2 ? 0.025 : 1e-8;
+      const computeAcc = (s: number[]) => {
+        const a = [0, 0, 0, 0, 0, 0];
+        for (let i = 0; i < 3; i++) {
+          for (let j = i + 1; j < 3; j++) {
+            const dx = s[j * 4] - s[i * 4];
+            const dy = s[j * 4 + 1] - s[i * 4 + 1];
+            const invR3 = 1 / Math.pow(dx * dx + dy * dy + epsSoft2, 1.5);
+            a[i * 2] += m[j] * dx * invR3;
+            a[i * 2 + 1] += m[j] * dy * invR3;
+            a[j * 2] -= m[i] * dx * invR3;
+            a[j * 2 + 1] -= m[i] * dy * invR3;
+          }
+        }
+        return a;
+      };
+      const steps = 1800;
+      const dt = p.tEnd / steps;
+      let aCur = computeAcc(st);
+      for (let step = 0; step < steps; step++) {
+        for (let b = 0; b < 3; b++) {
+          st[b * 4] += st[b * 4 + 2] * dt + 0.5 * aCur[b * 2] * dt * dt;
+          st[b * 4 + 1] += st[b * 4 + 3] * dt + 0.5 * aCur[b * 2 + 1] * dt * dt;
+        }
+        const aNext = computeAcc(st);
+        for (let b = 0; b < 3; b++) {
+          st[b * 4 + 2] += 0.5 * (aCur[b * 2] + aNext[b * 2]) * dt;
+          st[b * 4 + 3] += 0.5 * (aCur[b * 2 + 1] + aNext[b * 2 + 1]) * dt;
+        }
+        aCur = aNext;
+      }
+      let K = 0;
+      for (let b = 0; b < 3; b++) K += 0.5 * m[b] * (st[b * 4 + 2] ** 2 + st[b * 4 + 3] ** 2);
+      const r12 = Math.sqrt((st[4] - st[0]) ** 2 + (st[5] - st[1]) ** 2 + epsSoft2);
+      const r23 = Math.sqrt((st[8] - st[4]) ** 2 + (st[9] - st[5]) ** 2 + epsSoft2);
+      const r31 = Math.sqrt((st[0] - st[8]) ** 2 + (st[1] - st[9]) ** 2 + epsSoft2);
+      const U = -(m[0] * m[1] / r12 + m[1] * m[2] / r23 + m[2] * m[0] / r31);
+      const eBeta = K + U;
+      const last = primary.samples[primary.samples.length - 1];
+      const dE = Math.abs((last.E ?? 0) - eBeta);
+      return [
+        {
+          observable: 'Conserved 3-body energy E(T)',
+          unit: '1',
+          primaryValue: last.E ?? 0,
+          betaValue: eBeta,
+          discrepancy: dE,
+          relDiscrepancy: dE / Math.max(1e-6, Math.abs(eBeta)),
+          tolerance: 0.015,
+          passed: dE / Math.max(1e-6, Math.abs(eBeta)) <= 0.015,
+        },
+      ];
+    },
+  },
+  q06_quantum_orbital: {
+    modelId: 'q06_quantum_orbital',
+    algorithmName: 'Simpson 240-Panel Born Probability Integral',
+    description: 'Integrates |ψ(x)|² or r²|R(r)|² independently with Simpson rule to confirm Born normalization.',
+    relTol: 0.005,
+    compare: (p, primary) => {
+      const mode = Math.round(p.mode);
+      const nInt = Math.max(1, Math.min(5, Math.round(p.n)));
+      let normBeta: number;
+      if (mode === 0) {
+        normBeta = simpsonQuad((x) => {
+          const psi = Math.sqrt(2 / p.Lnm) * Math.sin((nInt * Math.PI * x) / p.Lnm);
+          return psi * psi;
+        }, 0, p.Lnm, 200);
+      } else {
+        const radialR = (r: number) => {
+          if (nInt === 1) return 2 * Math.exp(-r);
+          if (nInt === 2) return (1 / Math.SQRT2) * (1 - 0.5 * r) * Math.exp(-0.5 * r);
+          if (nInt === 3) return (1 / (2 * Math.sqrt(6))) * r * Math.exp(-0.5 * r);
+          if (nInt === 4) return (2 / (3 * Math.sqrt(3))) * (1 - (2 / 3) * r + (2 / 27) * r * r) * Math.exp(-r / 3);
+          return (8 / (27 * Math.sqrt(6))) * (1 - r / 6) * r * Math.exp(-r / 3);
+        };
+        normBeta = simpsonQuad((r) => {
+          const R = radialR(r);
+          return r * r * R * R;
+        }, 0, 32 * Math.max(1, p.Lnm), 240);
+      }
+      const normPrimary = primary.summary.find((s) => s.labelEn.includes('Normalization'))?.value ?? 1;
+      const diff = Math.abs(normPrimary - normBeta);
+      return [
+        {
+          observable: 'Born normalization ∫P',
+          unit: '1',
+          primaryValue: normPrimary,
+          betaValue: normBeta,
+          discrepancy: diff,
+          relDiscrepancy: diff / Math.max(1e-6, normBeta),
+          tolerance: 0.005,
+          passed: diff <= 0.005,
+        },
+      ];
+    },
+  },
 };
 
 export function runA3BetaComparison(

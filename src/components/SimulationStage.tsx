@@ -663,9 +663,21 @@ export function SimulationStage({
         />
       )}
 
-      {/* Orbit central planet */}
-      {visualMode === 'orbit' && (
+      {/* Orbit central planet (hidden for free 3-body ZMF systems) */}
+      {visualMode === 'orbit' && !meta?.hideCentralBody && (
         <circle cx={toPx(0)} cy={toPy(0)} r="14" fill="#1D4ED8" opacity="0.85" />
+      )}
+
+      {/* Optional cylindrical flow obstacle around origin */}
+      {meta?.obstacleRadius !== undefined && Number(meta.obstacleRadius) > 0 && (
+        <circle
+          cx={toPx(0)}
+          cy={toPy(0)}
+          r={Math.max(8, Math.abs(toPx(Number(meta.obstacleRadius)) - toPx(0)))}
+          fill="rgba(51, 65, 85, 0.16)"
+          stroke="#334155"
+          strokeWidth="2"
+        />
       )}
 
       {/* Incline ramp wedge */}
@@ -695,11 +707,37 @@ export function SimulationStage({
         </>
       )}
 
-      {/* Trajectory trail (Scenario A solid) */}
+      {/* Trajectory trail (Scenario A solid + secondary/tertiary body trails for orbit) */}
       {showTrail && visualMode !== 'pendulum' && visualMode !== 'double_pendulum' && (
         <>
           <path d={pathAll} fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="4 5" />
           <path d={pathSwept} fill="none" stroke={accent} strokeWidth="2.1" opacity="0.85" />
+          {visualMode === 'orbit' && s.x2 !== undefined && s.y2 !== undefined && (
+            <path
+              d={samples
+                .slice(0, sampleIdx + 1)
+                .filter((pt) => pt.x2 !== undefined && pt.y2 !== undefined)
+                .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${toPx(pt.x2 ?? 0).toFixed(1)} ${toPy(pt.y2 ?? 0).toFixed(1)}`)
+                .join(' ')}
+              fill="none"
+              stroke="#B45309"
+              strokeWidth="1.6"
+              opacity="0.75"
+            />
+          )}
+          {visualMode === 'orbit' && s.x3 !== undefined && s.y3 !== undefined && (
+            <path
+              d={samples
+                .slice(0, sampleIdx + 1)
+                .filter((pt) => pt.x3 !== undefined && pt.y3 !== undefined)
+                .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${toPx(pt.x3 ?? 0).toFixed(1)} ${toPy(pt.y3 ?? 0).toFixed(1)}`)
+                .join(' ')}
+              fill="none"
+              stroke="#0E7E66"
+              strokeWidth="1.6"
+              opacity="0.75"
+            />
+          )}
         </>
       )}
 
@@ -810,6 +848,10 @@ export function SimulationStage({
             ) : (
               <circle cx={toPx(s.x2)} cy={toPy(s.y2)} r="6.5" fill="#B45309" />
             )
+          )}
+
+          {s.x3 !== undefined && s.y3 !== undefined && Number.isFinite(s.x3) && Number.isFinite(s.y3) && (
+            <circle cx={toPx(s.x3)} cy={toPy(s.y3)} r="6" fill="#0E7E66" />
           )}
         </>
       )}

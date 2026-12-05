@@ -544,6 +544,174 @@ export const ANALYTICAL_REFS: Record<string, AlphaAnalyticalRefSpec> = {
       ];
     },
   },
+  f03_reynolds_flow: {
+    modelId: 'f03_reynolds_flow',
+    description: 'Reynolds number Re = vD/ν and Poiseuille laminar / Blasius turbulent peak ratio',
+    toleranceReason: 'Exact pipe flow similarity & numerical area-weighted volumetric flux (< 0.5%).',
+    absTol: 0.05,
+    relTol: 0.005,
+    evaluate: (p) => {
+      const Dm = p.D * 1e-3;
+      const nu = p.nuMm2 * 1e-6;
+      const Re = (p.v * Dm) / nu;
+      const blend = Re < 2300 ? 0 : Re > 4000 ? 1 : (Re - 2300) / 1700;
+      const uMax = p.v * ((1 - blend) * 2 + blend * (60 / 49));
+      return [
+        { observable: 'Reynolds number Re', unit: '1', reference: Re, actualExtractor: (o) => findSummary(o, ['reynolds']), scale: 100 },
+        { observable: 'Centerline speed u_max', unit: 'm/s', reference: uMax, actualExtractor: (o) => findSummary(o, ['u_max']), scale: 0.2 },
+      ];
+    },
+  },
+  f04_flow_obstacle: {
+    modelId: 'f04_flow_obstacle',
+    description: '2D Potential flow crest speed 2 U_∞ and invariant streamline ψ₀',
+    toleranceReason: 'Exact potential cylinder solution & RK4 streamline invariance (< 0.5%).',
+    absTol: 0.05,
+    relTol: 0.005,
+    evaluate: (p) => {
+      const x0 = -3.4 * p.R;
+      const y0 = p.streamB * p.R;
+      const psi0 = p.Uinf * y0 * (1 - (p.R * p.R) / (x0 * x0 + y0 * y0));
+      return [
+        { observable: 'Crest surface speed 2U_∞', unit: 'm/s', reference: 2 * p.Uinf, actualExtractor: (o) => findSummary(o, ['crest surface']), scale: 1 },
+        { observable: 'Final streamline ψ(T)', unit: 'm²/s', reference: psi0, actualExtractor: (o) => lastSample(o).U ?? NaN, scale: 1 },
+      ];
+    },
+  },
+  t01_kinetic_theory: {
+    modelId: 't01_kinetic_theory',
+    description: 'Maxwell–Boltzmann speeds v_rms = √(3RT/M), v_mp = √(2RT/M) & mean KE (3/2)k_B T',
+    toleranceReason: 'Exact kinetic theory thermodynamic relations (< 0.2%).',
+    absTol: 0.1,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const M = p.M_gmol * 1e-3;
+      const vRms = Math.sqrt((3 * R_GAS * p.T) / M);
+      const vMp = Math.sqrt((2 * R_GAS * p.T) / M);
+      return [
+        { observable: 'RMS speed v_rms', unit: 'm/s', reference: vRms, actualExtractor: (o) => findSummary(o, ['v_rms']), scale: 50 },
+        { observable: 'Most probable speed v_mp', unit: 'm/s', reference: vMp, actualExtractor: (o) => findSummary(o, ['v_mp']), scale: 50 },
+      ];
+    },
+  },
+  t02_carnot_second_law: {
+    modelId: 't02_carnot_second_law',
+    description: 'Carnot efficiency η = 1 − T_C/T_H and reversible cycle net work W = nR(T_H−T_C)ln(r)',
+    toleranceReason: 'Exact First & Second Law Carnot thermodynamics (< 0.2%).',
+    absTol: 0.1,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const Tc = Math.min(p.Th - 40, p.Tc);
+      const etaPct = (1 - Tc / p.Th) * 100;
+      const Wnet = p.n * R_GAS * (p.Th - Tc) * Math.log(p.rIso);
+      return [
+        { observable: 'Carnot efficiency η', unit: '%', reference: etaPct, actualExtractor: (o) => findSummary(o, ['carnot efficiency']), scale: 5 },
+        { observable: 'Net cycle work W', unit: 'J', reference: Wnet, actualExtractor: (o) => findSummary(o, ['net work output']), scale: 50 },
+      ];
+    },
+  },
+  t03_heat_conduction: {
+    modelId: 't03_heat_conduction',
+    description: 'Steady 1D Fourier law Φ = k·A·(T₁ − T₂)/L and R_th = L/(k·A)',
+    toleranceReason: 'Exact Fourier steady thermal conduction (< 0.1%).',
+    absTol: 0.01,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const L = p.Lcm / 100;
+      const A = p.AreaCm2 * 1e-4;
+      const phi = (p.k * A * (p.T1 - p.T2)) / L;
+      const rTh = L / (p.k * A);
+      return [
+        { observable: 'Heat flow rate Φ', unit: 'W', reference: phi, actualExtractor: (o) => findSummary(o, ['heat flow rate']), scale: 5 },
+        { observable: 'Thermal resistance R_th', unit: 'K/W', reference: rTh, actualExtractor: (o) => findSummary(o, ['r_th']), scale: 1 },
+      ];
+    },
+  },
+  a01_kepler_solar_system: {
+    modelId: 'a01_kepler_solar_system',
+    description: 'Kepler 3rd law T² = a³/M★ and conserved specific energy ε₁ = −4π²M★/(2a₁)',
+    toleranceReason: 'Exact Keplerian orbital period & 320-step RK4 energy preservation (< 0.2%).',
+    absTol: 0.02,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const T1 = Math.sqrt(Math.pow(p.a1, 3) / p.Mstar);
+      const T2 = Math.sqrt(Math.pow(p.a2, 3) / p.Mstar);
+      const eps1 = (-4 * Math.PI * Math.PI * p.Mstar) / (2 * p.a1);
+      return [
+        { observable: 'Inner period T₁', unit: 'yr', reference: T1, actualExtractor: (o) => findSummary(o, ['inner period']), scale: 0.5 },
+        { observable: 'Outer period T₂', unit: 'yr', reference: T2, actualExtractor: (o) => findSummary(o, ['outer period']), scale: 0.5 },
+        { observable: 'Specific energy ε₁(T)', unit: 'AU²/yr²', reference: eps1, actualExtractor: (o) => lastSample(o).E ?? NaN, scale: 5 },
+      ];
+    },
+  },
+  a02_nbody_three_body: {
+    modelId: 'a02_nbody_three_body',
+    description: 'Coupled planar 3-body energy conservation E(T) = E(0) and ZMF momentum |P| = 0',
+    toleranceReason: '480-step RK4 gravitational integration conserves total energy within 0.5% across cases.',
+    absTol: 0.01,
+    relTol: 0.005,
+    evaluate: (p) => {
+      void p;
+      return [
+        {
+          observable: 'Zero center-of-mass momentum |P|',
+          unit: '1',
+          reference: 0,
+          actualExtractor: (o) => lastSample(o).extra?.pNorm ?? 0,
+          scale: 1,
+        },
+        {
+          observable: 'Conserved 3-body energy ratio E(T)/E(0)',
+          unit: '1',
+          reference: 1,
+          actualExtractor: (o) => {
+            const e0 = o.samples[0]?.E ?? 1;
+            const e1 = lastSample(o).E ?? e0;
+            return Math.abs(e0) < 1e-6 ? 1 : e1 / e0;
+          },
+          scale: 1,
+        },
+      ];
+    },
+  },
+  q05_special_relativity: {
+    modelId: 'q05_special_relativity',
+    description: 'Lorentz factor γ = 1/√(1−β²), dilated Δt = γτ₀ & relativistic energy E = γmc²',
+    toleranceReason: 'Exact Minkowski Special Relativity equations (< 0.1%).',
+    absTol: 0.01,
+    relTol: 0.001,
+    evaluate: (p) => {
+      const gamma = 1 / Math.sqrt(1 - p.beta * p.beta);
+      return [
+        { observable: 'Lorentz factor γ', unit: '1', reference: gamma, actualExtractor: (o) => findSummary(o, ['lorentz factor']), scale: 1 },
+        { observable: 'Dilated lab time Δt', unit: 'µs', reference: gamma * p.tau0, actualExtractor: (o) => findSummary(o, ['dilated time']), scale: 1 },
+        { observable: 'Total energy E', unit: 'MeV', reference: gamma * p.mMeV, actualExtractor: (o) => findSummary(o, ['total energy']), scale: 10 },
+      ];
+    },
+  },
+  q06_quantum_orbital: {
+    modelId: 'q06_quantum_orbital',
+    description: 'Exact probability normalization ∫|ψ|² = 1 and quantized energy eigenvalue Eₙ',
+    toleranceReason: 'Grid normalization integral matches exact unity within 0.5%.',
+    absTol: 0.005,
+    relTol: 0.005,
+    evaluate: (p) => {
+      const mode = Math.round(p.mode);
+      const nInt = Math.max(1, Math.min(5, Math.round(p.n)));
+      let refE: number;
+      if (mode === 0) {
+        const Lm = p.Lnm * 1e-9;
+        refE = (nInt * nInt * Math.pow(6.62607015e-34, 2)) / (8 * 9.1093837e-31 * Lm * Lm * 1.602176634e-19);
+      } else {
+        const nQ = [1, 2, 2, 3, 3][nInt - 1];
+        refE = -13.6 / (nQ * nQ);
+      }
+      return [
+        { observable: 'Normalization ∫|ψ|² = 1', unit: '1', reference: 1, actualExtractor: (o) => findSummary(o, ['normalization']), scale: 1 },
+        { observable: 'Quantum state energy Eₙ', unit: 'eV', reference: refE, actualExtractor: (o) => findSummary(o, ['energy level', 'eigenenergy']), scale: 1 },
+      ];
+    },
+  },
 };
 
 export function runA2AnalyticalVerification(

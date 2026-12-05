@@ -63,6 +63,8 @@ export interface SimSample {
   y2?: number;
   vx2?: number;
   vy2?: number;
+  x3?: number;
+  y3?: number;
   extra?: Record<string, number>;
 }
 

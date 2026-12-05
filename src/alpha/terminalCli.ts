@@ -11,6 +11,7 @@ export type AlphaTerminalView =
   | 'terminal'
   | 'matrix'
   | 'inspector'
+  | 'polyglot'
   | 'telemetry'
   | 'audit'
   | 'suite';
@@ -24,6 +25,9 @@ export type ParsedCliCommand =
   | { type: 'status' }
   | { type: 'acceptance' }
   | { type: 'audit' }
+  | { type: 'engines' }
+  | { type: 'pycheck'; modelId: string }
+  | { type: 'bench'; modelId: string; iterations?: number }
   | { type: 'view'; target: AlphaTerminalView }
   | { type: 'list'; filter?: string }
   | { type: 'inspect'; modelId: string }
@@ -45,6 +49,10 @@ const KNOWN_COMMANDS = [
   'verify',
   'inspect',
   'beta',
+  'engines',
+  'polyglot',
+  'pycheck',
+  'bench',
   'telemetry',
   'acceptance',
   'audit',
@@ -58,6 +66,7 @@ const KNOWN_VIEWS: AlphaTerminalView[] = [
   'terminal',
   'matrix',
   'inspector',
+  'polyglot',
   'telemetry',
   'audit',
   'suite',
@@ -85,6 +94,32 @@ export function parseCliInput(rawInput: string): ParsedCliCommand {
   if (cmd === 'status' || cmd === 'stats') return { type: 'status' };
   if (cmd === 'acceptance' || cmd === 'test') return { type: 'acceptance' };
   if (cmd === 'audit') return { type: 'audit' };
+  if (cmd === 'engines' || cmd === 'polyglot') return { type: 'engines' };
+
+  if (cmd === 'pycheck') {
+    if (!rest[0]) {
+      return { type: 'unknown', raw: trimmed, error: 'Usage: pycheck <modelId>' };
+    }
+    return { type: 'pycheck', modelId: rest[0] };
+  }
+
+  if (cmd === 'bench' || cmd === 'benchmark') {
+    const modelId = rest.find((t) => !t.startsWith('-'));
+    if (!modelId) {
+      return { type: 'unknown', raw: trimmed, error: 'Usage: bench <modelId> [--n=20]' };
+    }
+    let iterations: number | undefined;
+    for (const tok of rest) {
+      if (tok.startsWith('--n=')) {
+        const parsed = Number(tok.slice(4));
+        if (!Number.isFinite(parsed) || parsed < 3 || parsed > 60) {
+          return { type: 'unknown', raw: trimmed, error: 'Invalid iterations: --n=<3..60>' };
+        }
+        iterations = Math.floor(parsed);
+      }
+    }
+    return { type: 'bench', modelId, iterations };
+  }
 
   if (cmd === 'view') {
     const t = rest[0]?.toLowerCase() as AlphaTerminalView | undefined;
@@ -206,9 +241,12 @@ export function autocompleteCliInput(
     return { completed: rawInput, suggestions: matches };
   }
 
-  if (cmd === 'verify' || cmd === 'inspect' || cmd === 'beta') {
+  if (cmd === 'verify' || cmd === 'inspect' || cmd === 'beta' || cmd === 'pycheck' || cmd === 'bench') {
     if (argPrefix.startsWith('--')) {
-      const flags = ['--all', '--changed', '--beta', '--no-beta', '--n=10'];
+      const flags =
+        cmd === 'bench'
+          ? ['--n=20', '--n=40']
+          : ['--all', '--changed', '--beta', '--no-beta', '--n=10'];
       const matches = flags.filter((f) => f.startsWith(argPrefix));
       if (matches.length === 1) {
         const prefixSlice = hasTrailingSpace ? parts : parts.slice(0, -1);
@@ -233,15 +271,18 @@ export function autocompleteCliInput(
 export const CLI_HELP_LINES: string[] = [
   'Alpha Physics Verification CLI — Commands:',
   '  status                               Show catalog summary & web telemetry totals',
-  '  list [passed|failed|warn|retest|beta|<q>]  Filter 130 registered physics models',
+  '  list [passed|failed|warn|retest|beta|<q>]  Filter 139 registered physics models',
   '  verify <modelId> [--beta] [--n=N]    Run A1..A6 verification on a single model',
   '  verify --changed [--beta] [--n=N]    Verify models modified or pending retest',
-  '  verify --all [--beta] [--n=N]        Queue full verification across all 130 models',
+  '  verify --all [--beta] [--n=N]        Queue full verification across all 139 models',
   '  inspect <modelId>                    Print module verdicts, formulas & focus panel',
   '  beta <modelId> <on|off>              Persist deep Beta solver toggle for model',
+  '  engines                              Inspect TS / Python 3.11 / C++17 / Rust runtimes',
+  '  pycheck <modelId>                    Cross-check TypeScript vs Python 3.11 contract',
+  '  bench <modelId> [--n=20]             Benchmark TS vs Python vs Native C++ latency',
   '  telemetry [--clear]                  Show or reset anonymized web user telemetry',
   '  acceptance                           Execute all 12 automated acceptance checks',
   '  audit                                Display recent admin & pipeline audit entries',
-  '  view <terminal|matrix|inspector|telemetry|audit|suite>  Switch inspection view',
+  '  view <terminal|matrix|inspector|polyglot|telemetry|audit|suite>  Switch view',
   '  clear | logout | exit                Clear scrollback, lock session, or return to lab',
 ];
