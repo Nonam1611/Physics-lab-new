@@ -1,8 +1,8 @@
 node_modules/
-build/
-dist/
-coverage/
-.vite/
+/build/
+/dist/
+/coverage/
+/.vite/
 .vercel
 .DS_Store
 Thumbs.db
@@ -12,5 +12,5 @@ Thumbs.db
 !.env.example
 .vscode/
 .idea/
-public/assets/aistudio/
-data/
+/public/assets/aistudio/
+/data/

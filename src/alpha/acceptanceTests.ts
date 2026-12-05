@@ -40,16 +40,32 @@ export async function runAlphaAcceptanceSuite(
     }
   };
 
-  // T1: Single shared model registry (100% catalog sync, zero duplicate registry)
-  await runTest('T1', 'Direct single-source catalog discovery', () => {
+  // T1: Single shared model registry (100% catalog sync + runtime self-checks across all models)
+  await runTest('T1', 'Direct single-source catalog discovery & physics self-checks', () => {
+    let totalChecks = 0;
     for (const item of MODELS_CATALOG) {
       const canonical = resolveModelId(item.id);
       const def = getSimDefinition(canonical);
       if (!def || def.id !== canonical) {
         throw new Error(`Model ${item.id} (canonical ${canonical}) failed direct registry lookup`);
       }
+      const out = def.compute(getDefaultParams(def));
+      if (!out.samples.length) {
+        throw new Error(`Model ${item.id} returned 0 simulation samples`);
+      }
+      const s0 = out.samples[0];
+      const sLast = out.samples[out.samples.length - 1];
+      if (!Number.isFinite(s0.x) || !Number.isFinite(s0.y) || !Number.isFinite(sLast.x) || !Number.isFinite(sLast.y)) {
+        throw new Error(`Model ${item.id} produced non-finite coordinates`);
+      }
+      for (const chk of out.checks) {
+        totalChecks++;
+        if (!chk.passed) {
+          throw new Error(`Model ${item.id} failed physics check "${chk.labelEn}" (relErr=${chk.relError})`);
+        }
+      }
     }
-    return `Verified ${MODELS_CATALOG.length}/${MODELS_CATALOG.length} registered models directly without duplicate registry.`;
+    return `Verified ${MODELS_CATALOG.length}/${MODELS_CATALOG.length} models & ${totalChecks} built-in physics checks without duplicate registry.`;
   });
 
   // T2: Version fingerprint detects code/param changes & triggers retest
