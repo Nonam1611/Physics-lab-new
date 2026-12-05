@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, Search, X } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
 
 interface SiteHeaderProps {
   currentPath: string;
   onNavigate: (path: string) => void;
+  onOpenSearch?: () => void;
 }
 
-export function SiteHeader({ currentPath, onNavigate }: SiteHeaderProps) {
+export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeaderProps) {
   const { lang, setLang, t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -67,8 +68,22 @@ export function SiteHeader({ currentPath, onNavigate }: SiteHeaderProps) {
           })}
         </nav>
 
-        {/* Zone 3: Language switch + Primary CTA */}
-        <div className="flex shrink-0 items-center gap-3">
+        {/* Zone 3: Search trigger + Language switch + Primary CTA */}
+        <div className="flex shrink-0 items-center gap-2.5">
+          {onOpenSearch && (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              aria-label={t('search.trigger')}
+              className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground whitespace-nowrap shrink-0"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">{t('search.trigger')}</span>
+              <kbd className="hidden xl:inline font-mono text-[10px] text-muted-foreground/80">
+                Ctrl+K
+              </kbd>
+            </button>
+          )}
           <div
             role="group"
             aria-label={t('lang.label')}

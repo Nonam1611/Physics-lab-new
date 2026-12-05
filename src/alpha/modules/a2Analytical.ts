@@ -399,6 +399,151 @@ export const ANALYTICAL_REFS: Record<string, AlphaAnalyticalRefSpec> = {
       ];
     },
   },
+  q01_photoelectric: {
+    modelId: 'q01_photoelectric',
+    description: 'Einstein photoelectric law hc/λ = K_max + Φ and cutoff wavelength λ₀ = hc/Φ',
+    toleranceReason: 'Exact CODATA SI Planck-light-charge constant relation (< 0.1%).',
+    absTol: 0.01,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const hcEvNm = (6.62607015e-34 * 2.99792458e8 / 1.602176634e-19) * 1e9;
+      const photonEv = hcEvNm / p.lambdaNm;
+      const kMax = photonEv > p.workFnEv ? photonEv - p.workFnEv : 0;
+      return [
+        { observable: 'Photon energy ε', unit: 'eV', reference: photonEv, actualExtractor: (o) => findSummary(o, ['photon']), scale: 1 },
+        { observable: 'Max electron KE K_max', unit: 'eV', reference: kMax, actualExtractor: (o) => findSummary(o, ['k_max']), scale: 1 },
+        { observable: 'Cutoff wavelength λ₀', unit: 'nm', reference: hcEvNm / p.workFnEv, actualExtractor: (o) => findSummary(o, ['λ₀', 'threshold']), scale: 10 },
+      ];
+    },
+  },
+  q02_bohr_hydrogen: {
+    modelId: 'q02_bohr_hydrogen',
+    description: 'Bohr stationary transitions ΔE = 13.6(1/n₁² − 1/n₂²) eV and λ = hc/ΔE',
+    toleranceReason: 'Exact Rydberg-Bohr energy quantization (< 0.2%).',
+    absTol: 0.05,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const n2 = Math.max(2, Math.round(p.nHigh));
+      const n1 = Math.min(n2 - 1, Math.max(1, Math.round(p.nLow)));
+      const dE = 13.6 * (1 / (n1 * n1) - 1 / (n2 * n2));
+      const hcEvNm = (6.62607015e-34 * 2.99792458e8 / 1.602176634e-19) * 1e9;
+      return [
+        { observable: 'Transition energy ΔE', unit: 'eV', reference: dE, actualExtractor: (o) => findSummary(o, ['δe', 'gap']), scale: 1 },
+        { observable: 'Spectral wavelength λ', unit: 'nm', reference: hcEvNm / dE, actualExtractor: (o) => findSummary(o, ['wavelength', 'bước sóng']), scale: 50 },
+      ];
+    },
+  },
+  q03_radioactive_decay: {
+    modelId: 'q03_radioactive_decay',
+    description: 'Exponential nuclear decay λ = ln(2)/T½ and N(T_end) = N₀ · 2^(−cycles)',
+    toleranceReason: 'Exact exponential decay and parent+daughter count conservation (< 0.2%).',
+    absTol: 0.05,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const lam = Math.LN2 / p.halfLife;
+      const nEnd = p.N0 * Math.pow(2, -p.cycles);
+      return [
+        { observable: 'Decay constant λ', unit: 's⁻¹', reference: lam, actualExtractor: (o) => findSummary(o, ['λ', 'constant']), scale: 0.5 },
+        { observable: 'Remaining parent N(end)', unit: 'k', reference: nEnd, actualExtractor: (o) => lastSample(o).y, scale: 5 },
+      ];
+    },
+  },
+  q04_de_broglie: {
+    modelId: 'q04_de_broglie',
+    description: 'de Broglie matter wavelength λ = h / √(2 m e U)',
+    toleranceReason: 'Exact non-relativistic quantum wavelength (< 0.2%).',
+    absTol: 0.05,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const m = p.massMul * 9.1093837e-31;
+      const lambdaPm = (6.62607015e-34 / Math.sqrt(2 * m * 1.602176634e-19 * p.U)) * 1e12;
+      return [
+        { observable: 'de Broglie wavelength λ_dB', unit: 'pm', reference: lambdaPm, actualExtractor: (o) => findSummary(o, ['wavelength', 'bước sóng']), scale: 10 },
+      ];
+    },
+  },
+  f01_bernoulli_venturi: {
+    modelId: 'f01_bernoulli_venturi',
+    description: 'Continuity v₂ = v₁(d₁/d₂)² and Bernoulli throat pressure p₂ = p₁ − ½ρ(v₂² − v₁²)',
+    toleranceReason: 'Exact incompressible inviscid Bernoulli equations (< 0.5%).',
+    absTol: 0.05,
+    relTol: 0.005,
+    evaluate: (p) => {
+      const d2Eff = Math.min(p.d1 - 0.1, p.d2);
+      const v2 = p.v1 * Math.pow(p.d1 / d2Eff, 2);
+      const p2 = p.p1 - (0.5 * 1000 * (v2 * v2 - p.v1 * p.v1)) / 1000;
+      return [
+        { observable: 'Throat velocity v₂', unit: 'm/s', reference: v2, actualExtractor: (o) => findSummary(o, ['v₂', 'throat velocity']), scale: 1 },
+        { observable: 'Throat pressure p₂', unit: 'kPa', reference: p2, actualExtractor: (o) => findSummary(o, ['p₂', 'throat pressure']), scale: 10 },
+      ];
+    },
+  },
+  f02_stokes_viscous: {
+    modelId: 'f02_stokes_viscous',
+    description: 'Stokes laminar terminal speed v_t = 2 r² (ρ_s − ρ_l) g / (9 η)',
+    toleranceReason: 'RK4 run for 6τ reaches 99.75% of theoretical terminal speed (< 1%).',
+    absTol: 0.005,
+    relTol: 0.01,
+    evaluate: (p) => {
+      const r = p.rMm * 1e-3;
+      const vTerm = (2 * r * r * (p.rhoS - 1260) * 9.81) / (9 * p.eta);
+      return [
+        { observable: 'Stokes terminal speed v_t', unit: 'm/s', reference: vTerm, actualExtractor: (o) => findSummary(o, ['terminal', 'giới hạn']), scale: 0.1 },
+        { observable: 'Simulated end speed |v(6τ)|', unit: 'm/s', reference: vTerm * (1 - Math.exp(-6)), actualExtractor: (o) => lastSample(o).speed, scale: 0.1 },
+      ];
+    },
+  },
+  r01_rolling_incline: {
+    modelId: 'r01_rolling_incline',
+    description: 'Pure rolling down incline a = g sinα / (1 + c), v_end = √(2 g L sinα / (1 + c))',
+    toleranceReason: 'Exact rigid-body translational + rotational dynamics (< 0.5%).',
+    absTol: 0.02,
+    relTol: 0.005,
+    evaluate: (p) => {
+      const idx = Math.round(p.shape);
+      const c = idx === 0 ? 0.4 : idx === 1 ? 0.5 : 1.0;
+      const th = p.alpha * RAD;
+      const a = (9.81 * Math.sin(th)) / (1 + c);
+      const vEnd = Math.sqrt(2 * a * p.L);
+      return [
+        { observable: 'Center-of-mass accel a', unit: 'm/s²', reference: a, actualExtractor: (o) => findSummary(o, ['accel', 'gia tốc']), scale: 1 },
+        { observable: 'Bottom speed v_end', unit: 'm/s', reference: vEnd, actualExtractor: (o) => lastSample(o).speed, scale: 1 },
+      ];
+    },
+  },
+  r02_angular_momentum: {
+    modelId: 'r02_angular_momentum',
+    description: 'Conservation L = m r₁² ω₁ = m r₂² ω₂ => ω₂ = ω₁ (r₁/r₂)²',
+    toleranceReason: 'Exact angular momentum conservation (< 0.5%).',
+    absTol: 0.05,
+    relTol: 0.005,
+    evaluate: (p) => {
+      const L = p.m * p.r1 * p.r1 * p.w1;
+      const w2 = p.w1 * Math.pow(p.r1 / p.r2, 2);
+      return [
+        { observable: 'Angular momentum L', unit: 'kg·m²/s', reference: L, actualExtractor: (o) => findSummary(o, ['momentum', 'động lượng']), scale: 1 },
+        { observable: 'Final angular speed ω₂', unit: 'rad/s', reference: w2, actualExtractor: (o) => findSummary(o, ['ω₂']), scale: 1 },
+      ];
+    },
+  },
+  r03_physical_pendulum: {
+    modelId: 'r03_physical_pendulum',
+    description: 'Steiner parallel-axis reduced length L_eq = L²/(12d) + d and small-angle T₀ = 2π√(L_eq/g)',
+    toleranceReason: 'Exact rigid rod moment of inertia and RK4 energy conservation (< 1.5%).',
+    absTol: 0.05,
+    relTol: 0.015,
+    evaluate: (p) => {
+      const d = (p.L / 2) * p.dRatio;
+      const Leq = (p.L * p.L) / (12 * d) + d;
+      const T0 = 2 * Math.PI * Math.sqrt(Leq / 9.81);
+      const E0 = 1.0 * 9.81 * d * (1 - Math.cos(p.theta0 * RAD));
+      return [
+        { observable: 'Equivalent length L_eq', unit: 'm', reference: Leq, actualExtractor: (o) => findSummary(o, ['equivalent', 'tương đương']), scale: 1 },
+        { observable: 'Small-angle period T₀', unit: 's', reference: T0, actualExtractor: (o) => findSummary(o, ['period', 'chu kỳ']), scale: 1 },
+        { observable: 'Conserved rigid energy E', unit: 'J', reference: E0, actualExtractor: (o) => lastSample(o).E ?? 0, scale: 1 },
+      ];
+    },
+  },
 };
 
 export function runA2AnalyticalVerification(

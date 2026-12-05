@@ -10,6 +10,8 @@ interface SimulationStageProps {
   showTrail: boolean;
   showGrid: boolean;
   accent: string;
+  compareOutput?: SimOutput | null;
+  compareSampleIdx?: number;
 }
 
 const W = 680;
@@ -41,9 +43,16 @@ export function SimulationStage({
   showTrail,
   showGrid,
   accent,
+  compareOutput,
+  compareSampleIdx,
 }: SimulationStageProps) {
   const { samples, bounds, meta } = output;
   const s = samples[Math.min(sampleIdx, samples.length - 1)] || samples[0];
+  const samplesB = compareOutput?.samples ?? [];
+  const sB =
+    samplesB.length > 0
+      ? samplesB[Math.min(compareSampleIdx ?? sampleIdx, samplesB.length - 1)] || samplesB[0]
+      : null;
 
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
@@ -59,6 +68,13 @@ export function SimulationStage({
   let xMax = Number.isFinite(bounds.xMax) ? bounds.xMax : 10;
   let yMin = Number.isFinite(bounds.yMin) ? bounds.yMin : -10;
   let yMax = Number.isFinite(bounds.yMax) ? bounds.yMax : 10;
+  if (compareOutput) {
+    const cb = compareOutput.bounds;
+    if (Number.isFinite(cb.xMin)) xMin = Math.min(xMin, cb.xMin);
+    if (Number.isFinite(cb.xMax)) xMax = Math.max(xMax, cb.xMax);
+    if (Number.isFinite(cb.yMin)) yMin = Math.min(yMin, cb.yMin);
+    if (Number.isFinite(cb.yMax)) yMax = Math.max(yMax, cb.yMax);
+  }
   if (xMax <= xMin) {
     xMin -= 1;
     xMax += 1;
@@ -121,6 +137,24 @@ export function SimulationStage({
       pts.push(`${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`);
       if (i % 10 === 0) dots.push({ x: px, y: py, vy });
     }
+    const ptsB: string[] = [];
+    if (compareOutput && sB) {
+      const aB = Number(compareOutput.meta?.A ?? 0.8);
+      const lamB = Math.max(0.2, Number(compareOutput.meta?.lam ?? 4));
+      const fB = Number(compareOutput.meta?.f ?? 1.5);
+      const standingB = compareOutput.meta?.mode === 'standing';
+      const kB = (2 * Math.PI) / lamB;
+      const wB = 2 * Math.PI * fB;
+      for (let i = 0; i <= 140; i++) {
+        const wx = (i / 140) * 16;
+        const wy = standingB
+          ? aB * Math.sin(kB * wx) * Math.cos(wB * sB.t)
+          : aB * Math.cos(kB * wx - wB * sB.t);
+        const px = toPx(wx);
+        const py = showTypes ? toPy(wy * 0.45 + (yMax - yMin) * 0.16) : toPy(wy);
+        ptsB.push(`${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`);
+      }
+    }
     const baseLongY = toPy(-(yMax - yMin) * 0.24);
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full select-none">
@@ -144,7 +178,15 @@ export function SimulationStage({
         )}
         <line x1={PAD.left} y1={showTypes ? toPy((yMax - yMin) * 0.16) : toPy(0)} x2={W - PAD.right} y2={showTypes ? toPy((yMax - yMin) * 0.16) : toPy(0)} stroke="#94A3B8" strokeWidth="1.2" />
         <line x1={PAD.left} y1={PAD.top} x2={PAD.left} y2={H - PAD.bottom} stroke="#94A3B8" strokeWidth="1.2" />
+        {ptsB.length > 0 && (
+          <path d={ptsB.join(' ')} fill="none" stroke="#0E7E66" strokeWidth="2.1" strokeDasharray="6 4" opacity="0.9" />
+        )}
         <path d={pts.join(' ')} fill="none" stroke="#1D4ED8" strokeWidth="2.4" />
+        {ptsB.length > 0 && (
+          <text x={PAD.left + 10} y={PAD.top + 16} fontSize="10.5" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            A: solid (#1D4ED8) · B: dashed (#0E7E66)
+          </text>
+        )}
         {dots.map((d, i) => {
           const arrowDy = showVectors ? Math.max(-28, Math.min(28, -d.vy * 4)) : 0;
           return (
@@ -513,6 +555,19 @@ export function SimulationStage({
     .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${toPx(pt.x).toFixed(1)} ${toPy(pt.y).toFixed(1)}`)
     .join(' ');
 
+  const idxB = sB ? Math.min(compareSampleIdx ?? sampleIdx, samplesB.length - 1) : 0;
+  const pathAllB =
+    samplesB.length > 0
+      ? samplesB.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${toPx(pt.x).toFixed(1)} ${toPy(pt.y).toFixed(1)}`).join(' ')
+      : '';
+  const pathSweptB =
+    samplesB.length > 0
+      ? samplesB
+          .slice(0, idxB + 1)
+          .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${toPx(pt.x).toFixed(1)} ${toPy(pt.y).toFixed(1)}`)
+          .join(' ')
+      : '';
+
   const vectors: VectorArrow[] = showVectors
     ? output.vectorsAt(sampleIdx, params).filter((v) => showComponents || !v.isComponent)
     : [];
@@ -530,6 +585,8 @@ export function SimulationStage({
 
   const curPx = toPx(s.x);
   const curPy = toPy(s.y);
+  const curPxB = sB ? toPx(sB.x) : 0;
+  const curPyB = sB ? toPy(sB.y) : 0;
 
   // Spring coil generator for visualMode === 'spring'
   const renderSpring = () => {
@@ -614,7 +671,7 @@ export function SimulationStage({
       {/* Incline ramp wedge */}
       {visualMode === 'incline' && (() => {
         const L = Number(meta?.L ?? 12);
-        const aRad = (Number(meta?.angle ?? 30) * Math.PI) / 180;
+        const aRad = (Number(meta?.angle ?? meta?.alpha ?? 30) * Math.PI) / 180;
         const xEnd = L * Math.cos(aRad);
         const yTop = L * Math.sin(aRad);
         return (
@@ -630,7 +687,15 @@ export function SimulationStage({
       {/* Spring coils */}
       {visualMode === 'spring' && renderSpring()}
 
-      {/* Trajectory trail */}
+      {/* Scenario B dashed comparison trail */}
+      {compareOutput && showTrail && visualMode !== 'pendulum' && visualMode !== 'double_pendulum' && pathAllB && (
+        <>
+          <path d={pathAllB} fill="none" stroke="#0E7E66" strokeWidth="1.3" opacity="0.32" strokeDasharray="3 4" />
+          <path d={pathSweptB} fill="none" stroke="#0E7E66" strokeWidth="2.0" strokeDasharray="6 4" opacity="0.92" />
+        </>
+      )}
+
+      {/* Trajectory trail (Scenario A solid) */}
       {showTrail && visualMode !== 'pendulum' && visualMode !== 'double_pendulum' && (
         <>
           <path d={pathAll} fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="4 5" />
@@ -643,6 +708,9 @@ export function SimulationStage({
         <g>
           <line x1={toPx(0) - 24} y1={toPy(0)} x2={toPx(0) + 24} y2={toPy(0)} stroke="#334155" strokeWidth="3" />
           {showTrail && <path d={pathSwept} fill="none" stroke="#CBD5E1" strokeWidth="1.4" strokeDasharray="3 4" />}
+          {compareOutput && sB && (
+            <line x1={toPx(0)} y1={toPy(0)} x2={curPxB} y2={curPyB} stroke="#0E7E66" strokeWidth="1.8" strokeDasharray="5 4" opacity="0.85" />
+          )}
           <line x1={toPx(0)} y1={toPy(0)} x2={curPx} y2={curPy} stroke="#334155" strokeWidth="2" />
         </g>
       )}
@@ -676,13 +744,64 @@ export function SimulationStage({
         </g>
       )}
 
-      {/* Moving bodies */}
+      {/* Scenario B ghost body marker */}
+      {compareOutput && sB && visualMode !== 'field' && (
+        <g>
+          {visualMode === 'kinematics1d' || visualMode === 'spring' || visualMode === 'collision' ? (
+            <rect
+              x={curPxB - 12}
+              y={curPyB - 12}
+              width="24"
+              height="24"
+              rx="5"
+              fill="rgba(14,126,102,0.16)"
+              stroke="#0E7E66"
+              strokeWidth="2"
+              strokeDasharray="4 2"
+            />
+          ) : (
+            <circle
+              cx={curPxB}
+              cy={curPyB}
+              r="7.5"
+              fill="rgba(14,126,102,0.16)"
+              stroke="#0E7E66"
+              strokeWidth="2"
+              strokeDasharray="3 2"
+            />
+          )}
+          <text
+            x={curPxB + 11}
+            y={curPyB - 9}
+            fontSize="10"
+            fontWeight="700"
+            fontFamily="JetBrains Mono, monospace"
+            fill="#0E7E66"
+          >
+            B
+          </text>
+        </g>
+      )}
+
+      {/* Moving bodies (Scenario A solid) */}
       {visualMode !== 'field' && (
         <>
           {visualMode === 'kinematics1d' || visualMode === 'spring' || visualMode === 'collision' ? (
             <rect x={curPx - 12} y={curPy - 12} width="24" height="24" rx="5" fill="#0F172A" />
           ) : (
             <circle cx={curPx} cy={curPy} r="7" fill="#0F172A" />
+          )}
+          {compareOutput && (
+            <text
+              x={curPx - 14}
+              y={curPy - 9}
+              fontSize="10"
+              fontWeight="700"
+              fontFamily="JetBrains Mono, monospace"
+              fill="#0F172A"
+            >
+              A
+            </text>
           )}
 
           {s.x2 !== undefined && s.y2 !== undefined && Number.isFinite(s.x2) && Number.isFinite(s.y2) && (

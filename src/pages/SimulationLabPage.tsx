@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   BookmarkPlus,
   Check,
+  Copy,
   Download,
+  GitCompareArrows,
   Pause,
   Play,
   RotateCcw,
@@ -39,6 +42,15 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     modelId: catalogItem.id,
     values: getDefaultParams(simDef),
   }));
+  const [compareEnabled, setCompareEnabled] = useState(false);
+  const [activeScenario, setActiveScenario] = useState<'A' | 'B'>('A');
+  const [paramsBState, setParamsBState] = useState<{
+    modelId: string;
+    values: Record<string, number>;
+  }>(() => ({
+    modelId: '',
+    values: {},
+  }));
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [sampleIdx, setSampleIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -60,12 +72,46 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     [paramsState, catalogItem.id, simDef]
   );
 
+  const effectiveParamsB = useMemo(
+    () =>
+      paramsBState.modelId === catalogItem.id
+        ? paramsBState.values
+        : getDefaultParams(simDef),
+    [paramsBState, catalogItem.id, simDef]
+  );
+
+  const editingScenario: 'A' | 'B' = compareEnabled ? activeScenario : 'A';
+  const activeEditParams = editingScenario === 'B' ? effectiveParamsB : effectiveParams;
+
+  const setActiveEditParam = (key: string, val: number) => {
+    if (editingScenario === 'B') {
+      setParamsBState((prev) => ({
+        modelId: catalogItem.id,
+        values: {
+          ...(prev.modelId === catalogItem.id ? prev.values : getDefaultParams(simDef)),
+          [key]: val,
+        },
+      }));
+    } else {
+      setParamsState((prev) => ({
+        modelId: catalogItem.id,
+        values: {
+          ...(prev.modelId === catalogItem.id ? prev.values : getDefaultParams(simDef)),
+          [key]: val,
+        },
+      }));
+    }
+  };
+
   // Reset state when switching model
   useEffect(() => {
     setParamsState({
       modelId: catalogItem.id,
       values: getDefaultParams(simDef),
     });
+    setCompareEnabled(false);
+    setActiveScenario('A');
+    setParamsBState({ modelId: '', values: {} });
     setDraftInputs({});
     setSampleIdx(0);
     setPlaying(true);
@@ -78,6 +124,11 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     const out = simDef.compute(effectiveParams);
     return { output: out, computeMs: performance.now() - t0 };
   }, [simDef, effectiveParams]);
+
+  const outputB = useMemo(() => {
+    if (!compareEnabled) return null;
+    return simDef.compute(effectiveParamsB);
+  }, [compareEnabled, simDef, effectiveParamsB]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -97,6 +148,23 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     paramsState.modelId === catalogItem.id
       ? Math.max(0, Math.min(sampleIdx, totalSamples - 1))
       : 0;
+
+  const currentSample = output.samples[effectiveSampleIdx] || output.samples[0];
+
+  const effectiveSampleIdxB = useMemo(() => {
+    if (!outputB || !outputB.samples.length) return 0;
+    const tTarget = currentSample?.t ?? 0;
+    let best = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < outputB.samples.length; i++) {
+      const d = Math.abs(outputB.samples[i].t - tTarget);
+      if (d < bestDiff) {
+        bestDiff = d;
+        best = i;
+      }
+    }
+    return best;
+  }, [outputB, currentSample]);
 
   useEffect(() => {
     if (sampleIdx >= totalSamples) {
@@ -130,7 +198,71 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     return () => cancelAnimationFrame(raf);
   }, [playing, totalSamples, output.duration, speedMul]);
 
-  const currentSample = output.samples[effectiveSampleIdx] || output.samples[0];
+  // Keyboard shortcuts for lab controls (Space play/pause, R reset, Left/Right step)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        setSampleIdx(0);
+        setPlaying(true);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setPlaying(false);
+        setSampleIdx((i) => (i + 1) % Math.max(1, totalSamples));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setPlaying(false);
+        setSampleIdx((i) => (i - 1 + Math.max(1, totalSamples)) % Math.max(1, totalSamples));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [totalSamples]);
+
+  const toggleCompare = () => {
+    setDraftInputs({});
+    if (!compareEnabled) {
+      if (paramsBState.modelId !== catalogItem.id) {
+        const seedB =
+          simDef.presets.length > 1
+            ? { ...getDefaultParams(simDef), ...simDef.presets[1].params }
+            : { ...effectiveParams };
+        setParamsBState({ modelId: catalogItem.id, values: seedB });
+      }
+      setCompareEnabled(true);
+      setActiveScenario('B');
+    } else {
+      setCompareEnabled(false);
+      setActiveScenario('A');
+    }
+  };
+
+  const handleCloneAToB = () => {
+    setDraftInputs({});
+    setParamsBState({ modelId: catalogItem.id, values: { ...effectiveParams } });
+  };
+
+  const handleSwapAB = () => {
+    setDraftInputs({});
+    const copyA = { ...effectiveParams };
+    const copyB = { ...effectiveParamsB };
+    setParamsState({ modelId: catalogItem.id, values: copyB });
+    setParamsBState({ modelId: catalogItem.id, values: copyA });
+  };
 
   const handleSaveNote = () => {
     const summaryText = output.summary
@@ -216,6 +348,19 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
 
           <button
             type="button"
+            onClick={toggleCompare}
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              compareEnabled
+                ? 'border-lab-normal bg-lab-normal text-white'
+                : 'border-border bg-card text-foreground hover:bg-secondary'
+            }`}
+          >
+            <GitCompareArrows className="h-3.5 w-3.5" />
+            <span>{compareEnabled ? t('sim.compareActive') : t('sim.compare')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleSaveNote}
             className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary whitespace-nowrap shrink-0"
           >
@@ -250,6 +395,8 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                 showTrail={showTrail}
                 showGrid={showGrid}
                 accent={catalogItem.accent}
+                compareOutput={outputB}
+                compareSampleIdx={effectiveSampleIdxB}
               />
             </div>
 
@@ -430,6 +577,59 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                 </div>
               ))}
             </div>
+
+            {compareEnabled && outputB && (
+              <div className="mt-4 border-t border-border pt-3">
+                <div className="mb-2 flex items-center justify-between text-xs font-medium text-foreground">
+                  <span>{t('sim.deltaTable')}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    A (—) · B (- -)
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border text-[11px] text-muted-foreground">
+                        <th className="py-1.5 pr-2 font-medium">{t('sim.deltaColMetric')}</th>
+                        <th className="px-2 py-1.5 text-right font-mono font-medium">A</th>
+                        <th className="px-2 py-1.5 text-right font-mono font-medium text-lab-normal">B</th>
+                        <th className="pl-2 py-1.5 text-right font-mono font-medium">{t('sim.deltaColDiff')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {output.summary.map((mA, idx) => {
+                        const mB = outputB.summary[idx];
+                        if (!mB) return null;
+                        const delta = mB.value - mA.value;
+                        const digits = mA.digits ?? 2;
+                        const relPct =
+                          Math.abs(mA.value) > 1e-6
+                            ? ` (${delta >= 0 ? '+' : ''}${((delta / Math.abs(mA.value)) * 100).toFixed(1)}%)`
+                            : '';
+                        return (
+                          <tr key={mA.label} className="border-b border-border/50 font-mono tabular">
+                            <td className="py-1.5 pr-2 font-sans text-foreground">
+                              {lang === 'en' ? mA.labelEn : mA.label}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-foreground">
+                              {mA.value.toFixed(digits)} {mA.unit}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-lab-normal">
+                              {mB.value.toFixed(digits)} {mB.unit}
+                            </td>
+                            <td className="pl-2 py-1.5 text-right text-muted-foreground">
+                              {delta >= 0 ? '+' : ''}
+                              {delta.toFixed(digits)} {mA.unit}
+                              {relPct}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -445,17 +645,83 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                 type="button"
                 onClick={() => {
                   setDraftInputs({});
-                  setParamsState({
-                    modelId: catalogItem.id,
-                    values: getDefaultParams(simDef),
-                  });
+                  if (editingScenario === 'B') {
+                    setParamsBState({
+                      modelId: catalogItem.id,
+                      values: getDefaultParams(simDef),
+                    });
+                  } else {
+                    setParamsState({
+                      modelId: catalogItem.id,
+                      values: getDefaultParams(simDef),
+                    });
+                  }
                 }}
                 className="text-xs text-muted-foreground hover:text-foreground"
               >
                 {t('sim.reset')}
               </button>
             </div>
-            <p className="mt-1 text-[11px] text-muted-foreground">
+
+            {compareEnabled && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-lab-paper p-1.5">
+                <div className="flex flex-1 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftInputs({});
+                      setActiveScenario('A');
+                    }}
+                    className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      activeScenario === 'A'
+                        ? 'bg-foreground text-background'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {t('sim.scenarioA')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftInputs({});
+                      setActiveScenario('B');
+                    }}
+                    className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      activeScenario === 'B'
+                        ? 'bg-lab-normal text-white'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {t('sim.scenarioB')}
+                  </button>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleCloneAToB}
+                    title={t('sim.cloneAToB')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 text-[11px] font-medium text-foreground hover:bg-secondary whitespace-nowrap"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>A→B</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSwapAB}
+                    title={t('sim.swapAB')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 text-[11px] font-medium text-foreground hover:bg-secondary whitespace-nowrap"
+                  >
+                    <ArrowLeftRight className="h-3 w-3" />
+                    <span>A↔B</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {compareEnabled
+                ? `${editingScenario === 'B' ? t('sim.editingB') : t('sim.editingA')} · `
+                : ''}
               {t('sim.customInputHint')}
             </p>
 
@@ -467,10 +733,12 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                     type="button"
                     onClick={() => {
                       setDraftInputs({});
-                      setParamsState({
-                        modelId: catalogItem.id,
-                        values: { ...effectiveParams, ...pr.params },
-                      });
+                      const nextVals = { ...activeEditParams, ...pr.params };
+                      if (editingScenario === 'B') {
+                        setParamsBState({ modelId: catalogItem.id, values: nextVals });
+                      } else {
+                        setParamsState({ modelId: catalogItem.id, values: nextVals });
+                      }
                       setSampleIdx(0);
                     }}
                     className="rounded-lg border border-border bg-secondary/50 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary whitespace-nowrap"
@@ -483,7 +751,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
 
             <div className="mt-4 space-y-4">
               {simDef.params.map((pm) => {
-                const val = effectiveParams[pm.key] ?? pm.default;
+                const val = activeEditParams[pm.key] ?? pm.default;
                 const sliderVal = Math.max(pm.min, Math.min(pm.max, val));
                 const draftStr = draftInputs[pm.key];
                 const customLo = pm.customMin ?? (pm.min > 0 ? Math.min(pm.min, 0.01) : -1e5);
@@ -510,15 +778,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                             const parsed = Number(rawText);
                             if (Number.isFinite(parsed)) {
                               const clamped = clampCustomParamValue(pm, parsed);
-                              setParamsState((prev) => ({
-                                modelId: catalogItem.id,
-                                values: {
-                                  ...(prev.modelId === catalogItem.id
-                                    ? prev.values
-                                    : getDefaultParams(simDef)),
-                                  [pm.key]: clamped,
-                                },
-                              }));
+                              setActiveEditParam(pm.key, clamped);
                             }
                           }}
                           onBlur={() => {
@@ -528,15 +788,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                               const clamped = Number.isFinite(parsed)
                                 ? clampCustomParamValue(pm, parsed)
                                 : val;
-                              setParamsState((prev) => ({
-                                modelId: catalogItem.id,
-                                values: {
-                                  ...(prev.modelId === catalogItem.id
-                                    ? prev.values
-                                    : getDefaultParams(simDef)),
-                                  [pm.key]: clamped,
-                                },
-                              }));
+                              setActiveEditParam(pm.key, clamped);
                               setDraftInputs((d) => {
                                 const next = { ...d };
                                 delete next[pm.key];
@@ -569,15 +821,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                           delete next[pm.key];
                           return next;
                         });
-                        setParamsState((prev) => ({
-                          modelId: catalogItem.id,
-                          values: {
-                            ...(prev.modelId === catalogItem.id
-                              ? prev.values
-                              : getDefaultParams(simDef)),
-                            [pm.key]: nextVal,
-                          },
-                        }));
+                        setActiveEditParam(pm.key, nextVal);
                       }}
                       className="lab-range mt-1.5"
                     />
@@ -771,6 +1015,8 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
                     samples={output.samples}
                     sampleIdx={effectiveSampleIdx}
                     lang={lang}
+                    compareSamples={outputB?.samples}
+                    compareSampleIdx={effectiveSampleIdxB}
                   />
                 ))}
               </div>

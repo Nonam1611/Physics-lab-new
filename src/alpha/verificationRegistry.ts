@@ -28,6 +28,8 @@ const CONSERVATIVE_MODEL_IDS = new Set([
   'p72_spring_horiz',
   'p73_spring_vert',
   'p74_pendulum',
+  'r01_rolling_incline',
+  'r03_physical_pendulum',
 ]);
 
 export function computeModelVersion(modelId: string, simDef: SimDefinition): string {

@@ -1,15 +1,40 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { I18nProvider } from './i18n/translations';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
-import { HomePage } from './pages/HomePage';
-import { DashboardPage } from './pages/DashboardPage';
-import { SimulationLabPage } from './pages/SimulationLabPage';
-import { VectorsPage } from './pages/VectorsPage';
-import { GraphsPage } from './pages/GraphsPage';
-import { ValidationPage } from './pages/ValidationPage';
-import { NotebookPage } from './pages/NotebookPage';
-import { AlphaConsolePage } from './pages/AlphaConsolePage';
+import { QuickSearchModal } from './components/QuickSearchModal';
+
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const SimulationLabPage = lazy(() =>
+  import('./pages/SimulationLabPage').then((m) => ({ default: m.SimulationLabPage }))
+);
+const VectorsPage = lazy(() =>
+  import('./pages/VectorsPage').then((m) => ({ default: m.VectorsPage }))
+);
+const GraphsPage = lazy(() =>
+  import('./pages/GraphsPage').then((m) => ({ default: m.GraphsPage }))
+);
+const ValidationPage = lazy(() =>
+  import('./pages/ValidationPage').then((m) => ({ default: m.ValidationPage }))
+);
+const NotebookPage = lazy(() =>
+  import('./pages/NotebookPage').then((m) => ({ default: m.NotebookPage }))
+);
+const AlphaConsolePage = lazy(() =>
+  import('./pages/AlphaConsolePage').then((m) => ({ default: m.AlphaConsolePage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8">
+      <div className="h-6 w-48 animate-pulse rounded bg-secondary" />
+      <div className="mt-4 h-64 w-full animate-pulse rounded-2xl border border-border bg-card" />
+    </div>
+  );
+}
 
 function readHashPath(): string {
   if (typeof window !== 'undefined' && window.location.pathname === '/alpha') {
@@ -23,8 +48,10 @@ function readHashPath(): string {
 function AppShell() {
   const [route, setRoute] = useState<string>(() => readHashPath());
   const [lastPublicRoute, setLastPublicRoute] = useState<string>('/');
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const openAlpha = () => {
+    setSearchOpen(false);
     if (!route.startsWith('/alpha')) {
       setLastPublicRoute(route || '/');
     }
@@ -57,9 +84,18 @@ function AppShell() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Hidden global keyboard shortcut (Ctrl+Shift+A / Cmd+Shift+A) to enter/leave Alpha Physics
+  // Hidden global keyboard shortcut (Ctrl+Shift+A / Cmd+Shift+A) for Alpha Physics
+  // plus Ctrl+K / Cmd+K Quick Search on public routes
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        if (!route.startsWith('/alpha')) {
+          e.preventDefault();
+          setSearchOpen((v) => !v);
+        }
+        return;
+      }
+
       if (!(e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a')) {
         return;
       }
@@ -85,7 +121,11 @@ function AppShell() {
   });
 
   if (route.startsWith('/alpha')) {
-    return <AlphaConsolePage onExit={exitAlpha} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#070B12]" />}>
+        <AlphaConsolePage onExit={exitAlpha} />
+      </Suspense>
+    );
   }
 
   const navigate = (path: string) => {
@@ -143,9 +183,20 @@ function AppShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
-      <SiteHeader currentPath={route} onNavigate={navigate} />
-      <div className="flex-1">{renderPage()}</div>
+      <SiteHeader
+        currentPath={route}
+        onNavigate={navigate}
+        onOpenSearch={() => setSearchOpen(true)}
+      />
+      <div className="flex-1">
+        <Suspense fallback={<RouteLoadingFallback />}>{renderPage()}</Suspense>
+      </div>
       <SiteFooter onNavigate={navigate} />
+      <QuickSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={navigate}
+      />
     </div>
   );
 }

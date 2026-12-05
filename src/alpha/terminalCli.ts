@@ -233,10 +233,10 @@ export function autocompleteCliInput(
 export const CLI_HELP_LINES: string[] = [
   'Alpha Physics Verification CLI — Commands:',
   '  status                               Show catalog summary & web telemetry totals',
-  '  list [passed|failed|warn|retest|beta|<q>]  Filter 121 registered physics models',
+  '  list [passed|failed|warn|retest|beta|<q>]  Filter 130 registered physics models',
   '  verify <modelId> [--beta] [--n=N]    Run A1..A6 verification on a single model',
   '  verify --changed [--beta] [--n=N]    Verify models modified or pending retest',
-  '  verify --all [--beta] [--n=N]        Queue full verification across all 121 models',
+  '  verify --all [--beta] [--n=N]        Queue full verification across all 130 models',
   '  inspect <modelId>                    Print module verdicts, formulas & focus panel',
   '  beta <modelId> <on|off>              Persist deep Beta solver toggle for model',
   '  telemetry [--clear]                  Show or reset anonymized web user telemetry',

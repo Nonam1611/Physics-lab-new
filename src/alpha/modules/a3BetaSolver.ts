@@ -376,6 +376,118 @@ export const BETA_SOLVERS: Record<string, AlphaBetaSolverSpec> = {
       ];
     },
   },
+  q03_radioactive_decay: {
+    modelId: 'q03_radioactive_decay',
+    algorithmName: 'Crank–Nicolson Implicit ODE Decay Integrator (800 steps)',
+    description: 'Integrates dN/dt = -λN via trapezoidal implicit step vs exact exponential.',
+    relTol: 0.005,
+    compare: (p, primary) => {
+      const lam = Math.LN2 / p.halfLife;
+      const steps = 800;
+      const dt = primary.duration / steps;
+      const factor = (1 - 0.5 * lam * dt) / (1 + 0.5 * lam * dt);
+      let nBeta = p.N0;
+      for (let i = 0; i < steps; i++) nBeta *= factor;
+      const last = primary.samples[primary.samples.length - 1];
+      const diff = Math.abs(last.y - nBeta);
+      const rel = diff / Math.max(1e-6, Math.abs(nBeta));
+      return [
+        {
+          observable: 'Remaining parent N(T)',
+          unit: 'k',
+          primaryValue: last.y,
+          betaValue: nBeta,
+          discrepancy: diff,
+          relDiscrepancy: rel,
+          tolerance: 0.005,
+          passed: rel <= 0.005,
+        },
+      ];
+    },
+  },
+  f02_stokes_viscous: {
+    modelId: 'f02_stokes_viscous',
+    algorithmName: 'Semi-Implicit Euler Laminar Viscous Integrator (1200 steps)',
+    description: 'Integrates Stokes linear drag ODE independently from primary RK4.',
+    relTol: 0.015,
+    compare: (p, primary) => {
+      const r = p.rMm * 1e-3;
+      const m = p.rhoS * (4 / 3) * Math.PI * r * r * r;
+      const gEff = ((p.rhoS - 1260) / p.rhoS) * 9.81;
+      const gamma = (6 * Math.PI * p.eta * r) / m;
+      const steps = 1200;
+      const dt = primary.duration / steps;
+      let v = 0;
+      let y = 0;
+      for (let i = 0; i < steps; i++) {
+        v = (v - gEff * dt) / (1 + gamma * dt);
+        y += v * dt;
+      }
+      const last = primary.samples[primary.samples.length - 1];
+      const dV = Math.abs(last.speed - Math.abs(v));
+      const dY = Math.abs(last.y - y);
+      return [
+        {
+          observable: 'Final fall speed |v(T)|',
+          unit: 'm/s',
+          primaryValue: last.speed,
+          betaValue: Math.abs(v),
+          discrepancy: dV,
+          relDiscrepancy: dV / Math.max(1e-6, Math.abs(v)),
+          tolerance: 0.015,
+          passed: dV / Math.max(1e-6, Math.abs(v)) <= 0.015,
+        },
+        {
+          observable: 'Vertical drop y(T)',
+          unit: 'm',
+          primaryValue: last.y,
+          betaValue: y,
+          discrepancy: dY,
+          relDiscrepancy: dY / Math.max(1e-6, Math.abs(y)),
+          tolerance: 0.015,
+          passed: dY / Math.max(1e-6, Math.abs(y)) <= 0.015,
+        },
+      ];
+    },
+  },
+  r03_physical_pendulum: {
+    modelId: 'r03_physical_pendulum',
+    algorithmName: 'Symplectic Velocity-Verlet Rigid Pendulum (700 steps)',
+    description: 'Integrates rigid rod rotational ODE around offset pivot using symplectic Verlet.',
+    relTol: 0.015,
+    compare: (p, primary) => {
+      const d = (p.L / 2) * p.dRatio;
+      const I = (p.L * p.L) / 12 + d * d;
+      const Leq = I / d;
+      const beta = verletPendulum(Leq, p.theta0, 9.81, primary.duration, 700);
+      const last = primary.samples[primary.samples.length - 1];
+      const dE = Math.abs((last.E ?? 0) - beta.EEnd * (d / Leq));
+      const xBeta = d * Math.sin(beta.thetaEnd);
+      const dX = Math.abs(last.x - xBeta);
+      return [
+        {
+          observable: 'Final energy E(T)',
+          unit: 'J',
+          primaryValue: last.E ?? 0,
+          betaValue: beta.EEnd * (d / Leq),
+          discrepancy: dE,
+          relDiscrepancy: dE / Math.max(1e-6, Math.abs(last.E ?? 1)),
+          tolerance: 0.015,
+          passed: dE / Math.max(1e-6, Math.abs(last.E ?? 1)) <= 0.015,
+        },
+        {
+          observable: 'Center-of-mass x_G(T)',
+          unit: 'm',
+          primaryValue: last.x,
+          betaValue: xBeta,
+          discrepancy: dX,
+          relDiscrepancy: dX / Math.max(0.2, d),
+          tolerance: 0.025,
+          passed: dX / Math.max(0.2, d) <= 0.025,
+        },
+      ];
+    },
+  },
 };
 
 export function runA3BetaComparison(

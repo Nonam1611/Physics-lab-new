@@ -5,6 +5,7 @@ import { EM_OPTICS_MODELS } from './families/emOptics.ts';
 import { FLUIDS_THERMO_WAVES_MODELS } from './families/fluidsThermoWaves.ts';
 import { KINEMATICS_1D_MODELS } from './families/kinematics1d.ts';
 import { MECHANICS_2D_MODELS } from './families/mechanics2d.ts';
+import { MODERN_FLUIDS_RIGID_MODELS } from './families/modernFluidsRigid.ts';
 import type { ParamSpec, SimDefinition } from './types.ts';
 
 export const LEGACY_MODEL_ALIASES: Record<string, string> = {
@@ -32,6 +33,7 @@ export const SIM_REGISTRY: Record<string, SimDefinition> = {
   ...CONSERVATION_ENERGY_MODELS,
   ...FLUIDS_THERMO_WAVES_MODELS,
   ...EM_OPTICS_MODELS,
+  ...MODERN_FLUIDS_RIGID_MODELS,
 };
 
 export function resolveModelId(id: string): string {

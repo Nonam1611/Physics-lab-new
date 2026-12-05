@@ -6,9 +6,18 @@ interface SynchronizedChartProps {
   samples: SimSample[];
   sampleIdx: number;
   lang: 'vi' | 'en';
+  compareSamples?: SimSample[] | null;
+  compareSampleIdx?: number;
 }
 
-export function SynchronizedChart({ graph, samples, sampleIdx, lang }: SynchronizedChartProps) {
+export function SynchronizedChart({
+  graph,
+  samples,
+  sampleIdx,
+  lang,
+  compareSamples,
+  compareSampleIdx,
+}: SynchronizedChartProps) {
   const W = 460;
   const H = 190;
   const PAD = { left: 44, right: 16, top: 18, bottom: 28 };
@@ -17,7 +26,12 @@ export function SynchronizedChart({ graph, samples, sampleIdx, lang }: Synchroni
 
   if (!samples.length) return null;
 
-  const xs = samples.map((s) => getSampleValue(s, graph.xKey)).filter(Number.isFinite);
+  const hasCompare = Boolean(compareSamples && compareSamples.length > 0);
+  const xsA = samples.map((s) => getSampleValue(s, graph.xKey)).filter(Number.isFinite);
+  const xsB = hasCompare
+    ? compareSamples!.map((s) => getSampleValue(s, graph.xKey)).filter(Number.isFinite)
+    : [];
+  const xs = [...xsA, ...xsB];
   const xMin = xs.length ? Math.min(...xs) : 0;
   const rawXMax = xs.length ? Math.max(...xs) : 1;
   const xMax = rawXMax <= xMin ? xMin + 1 : rawXMax;
@@ -27,6 +41,12 @@ export function SynchronizedChart({ graph, samples, sampleIdx, lang }: Synchroni
     for (const s of samples) {
       const val = getSampleValue(s, line.key);
       if (Number.isFinite(val)) allYs.push(val);
+    }
+    if (hasCompare) {
+      for (const s of compareSamples!) {
+        const val = getSampleValue(s, line.key);
+        if (Number.isFinite(val)) allYs.push(val);
+      }
     }
   }
   let yMin = allYs.length ? Math.min(...allYs) : -1;
@@ -51,6 +71,11 @@ export function SynchronizedChart({ graph, samples, sampleIdx, lang }: Synchroni
 
   const cur = samples[Math.min(sampleIdx, samples.length - 1)] || samples[0];
   const curX = toPx(getSampleValue(cur, graph.xKey));
+  const curB = hasCompare
+    ? compareSamples![Math.min(compareSampleIdx ?? sampleIdx, compareSamples!.length - 1)] ||
+      compareSamples![0]
+    : null;
+  const curXB = curB ? toPx(getSampleValue(curB, graph.xKey)) : curX;
 
   return (
     <div className="rounded-xl border border-border bg-card p-3.5">
@@ -65,6 +90,12 @@ export function SynchronizedChart({ graph, samples, sampleIdx, lang }: Synchroni
               {l.label}
             </span>
           ))}
+          {hasCompare && (
+            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-lab-normal">
+              <span className="inline-block w-3 border-t-2 border-dashed border-lab-normal" />
+              B
+            </span>
+          )}
         </div>
       </div>
 
@@ -73,6 +104,25 @@ export function SynchronizedChart({ graph, samples, sampleIdx, lang }: Synchroni
         {yMin <= 0 && yMax >= 0 && (
           <line x1={PAD.left} y1={toPy(0)} x2={W - PAD.right} y2={toPy(0)} stroke="#CBD5E1" strokeWidth="1" strokeDasharray="3 3" />
         )}
+
+        {hasCompare &&
+          graph.lines.map((l) => {
+            const strokeColor = graph.lines.length === 1 ? '#0E7E66' : l.color;
+            const dB = compareSamples!
+              .map((s, idx) => `${idx === 0 ? 'M' : 'L'} ${toPx(getSampleValue(s, graph.xKey)).toFixed(1)} ${toPy(getSampleValue(s, l.key)).toFixed(1)}`)
+              .join(' ');
+            return (
+              <path
+                key={`b-${l.key}`}
+                d={dB}
+                fill="none"
+                stroke={strokeColor}
+                strokeWidth="1.8"
+                strokeDasharray="5 3"
+                opacity="0.82"
+              />
+            );
+          })}
 
         {graph.lines.map((l) => {
           const d = samples
@@ -83,6 +133,24 @@ export function SynchronizedChart({ graph, samples, sampleIdx, lang }: Synchroni
 
         {/* Synchronized playback cursor */}
         <line x1={curX} y1={PAD.top} x2={curX} y2={H - PAD.bottom} stroke="#0F172A" strokeWidth="1" strokeDasharray="3 3" />
+        {curB && Math.abs(curXB - curX) > 2 && (
+          <line x1={curXB} y1={PAD.top} x2={curXB} y2={H - PAD.bottom} stroke="#0E7E66" strokeWidth="1" strokeDasharray="2 3" opacity="0.7" />
+        )}
+        {curB &&
+          graph.lines.map((l) => {
+            const strokeColor = graph.lines.length === 1 ? '#0E7E66' : l.color;
+            return (
+              <circle
+                key={`dot-b-${l.key}`}
+                cx={curXB}
+                cy={toPy(getSampleValue(curB, l.key))}
+                r="3.3"
+                fill="#FFFFFF"
+                stroke={strokeColor}
+                strokeWidth="1.6"
+              />
+            );
+          })}
         {graph.lines.map((l) => (
           <circle
             key={`dot-${l.key}`}

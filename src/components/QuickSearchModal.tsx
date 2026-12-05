@@ -1,0 +1,237 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Compass, Search, X } from 'lucide-react';
+import { MODELS_CATALOG } from '../data/catalog';
+import { useI18n } from '../i18n/translations';
+
+interface QuickSearchModalProps {
+  open: boolean;
+  onClose: () => void;
+  onNavigate: (path: string) => void;
+}
+
+interface SearchHit {
+  id: string;
+  kind: 'tool' | 'model';
+  index?: string;
+  title: string;
+  subtitle: string;
+  path: string;
+  accent?: string;
+}
+
+export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModalProps) {
+  const { lang, t } = useI18n();
+  const [query, setQuery] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setActiveIdx(0);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  const results = useMemo<SearchHit[]>(() => {
+    const q = query.trim().toLowerCase();
+
+    const quickTools: SearchHit[] = [
+      {
+        id: 'tool-dashboard',
+        kind: 'tool',
+        title: t('nav.dashboard'),
+        subtitle: lang === 'en' ? 'Library overview & telemetry' : 'Tổng quan thư viện & thí nghiệm gần đây',
+        path: '/dashboard',
+      },
+      {
+        id: 'tool-vectors',
+        kind: 'tool',
+        title: t('vectors.title'),
+        subtitle: t('vectors.eyebrow'),
+        path: '/vectors',
+      },
+      {
+        id: 'tool-graphs',
+        kind: 'tool',
+        title: t('graphs.title'),
+        subtitle: t('graphs.eyebrow'),
+        path: '/graphs',
+      },
+      {
+        id: 'tool-validation',
+        kind: 'tool',
+        title: t('validation.title', { count: MODELS_CATALOG.length }),
+        subtitle: t('validation.eyebrow'),
+        path: '/validation',
+      },
+      {
+        id: 'tool-notebook',
+        kind: 'tool',
+        title: t('nav.notebook'),
+        subtitle: t('notebook.eyebrow'),
+        path: '/notebook',
+      },
+    ];
+
+    const matchingTools = q
+      ? quickTools.filter(
+          (item) =>
+            item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q)
+        )
+      : quickTools.slice(0, 3);
+
+    const matchingModels: SearchHit[] = MODELS_CATALOG.filter((m) => {
+      if (!q) return true;
+      return (
+        m.index.toLowerCase().includes(q) ||
+        m.id.toLowerCase().includes(q) ||
+        m.name.toLowerCase().includes(q) ||
+        m.nameEn.toLowerCase().includes(q) ||
+        m.category.toLowerCase().includes(q) ||
+        m.categoryEn.toLowerCase().includes(q) ||
+        m.tagline.toLowerCase().includes(q) ||
+        m.taglineEn.toLowerCase().includes(q) ||
+        m.tags.some((tg) => tg.toLowerCase().includes(q)) ||
+        m.tagsEn.some((tg) => tg.toLowerCase().includes(q))
+      );
+    })
+      .slice(0, q ? 24 : 8)
+      .map((m) => ({
+        id: m.id,
+        kind: 'model' as const,
+        index: m.index,
+        title: lang === 'en' ? m.nameEn : m.name,
+        subtitle: `${lang === 'en' ? m.categoryEn : m.category} · ${m.id}`,
+        path: `/sims/${m.id}`,
+        accent: m.accent,
+      }));
+
+    return [...matchingTools, ...matchingModels];
+  }, [query, lang, t]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query]);
+
+  if (!open) return null;
+
+  const commitSelection = (hit: SearchHit | undefined) => {
+    if (!hit) return;
+    onClose();
+    onNavigate(hit.path);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIdx((idx) => (results.length ? (idx + 1) % results.length : 0));
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIdx((idx) => (results.length ? (idx - 1 + results.length) % results.length : 0));
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitSelection(results[activeIdx]);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/35 px-4 pt-[10vh] backdrop-blur-[2px]"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('search.trigger')}
+    >
+      <div
+        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
+      >
+        <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('search.placeholder')}
+            className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close search"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[58vh] overflow-y-auto p-2">
+          {results.length === 0 ? (
+            <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+              {t('search.empty')}
+            </div>
+          ) : (
+            <ul className="space-y-0.5">
+              {results.map((hit, idx) => {
+                const active = idx === activeIdx;
+                return (
+                  <li key={hit.id}>
+                    <button
+                      type="button"
+                      onMouseEnter={() => setActiveIdx(idx)}
+                      onClick={() => commitSelection(hit)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors ${
+                        active ? 'bg-secondary text-foreground' : 'text-foreground hover:bg-secondary/60'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {hit.kind === 'tool' ? (
+                          <Compass className="h-4 w-4 shrink-0 text-lab-velocity" />
+                        ) : (
+                          <span
+                            className="inline-flex w-7 shrink-0 items-center justify-center font-mono text-xs font-semibold tabular"
+                            style={{ color: hit.accent }}
+                          >
+                            {hit.index}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium">{hit.title}</div>
+                          <div className="truncate font-mono text-[11px] text-muted-foreground">
+                            {hit.subtitle}
+                          </div>
+                        </div>
+                      </div>
+                      <ArrowRight
+                        className={`h-3.5 w-3.5 shrink-0 transition-opacity ${
+                          active ? 'opacity-100 text-foreground' : 'opacity-0'
+                        }`}
+                      />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border bg-lab-paper px-4 py-2 font-mono text-[11px] text-muted-foreground">
+          <span>{t('search.hint')}</span>
+          <span>{MODELS_CATALOG.length} models</span>
+        </div>
+      </div>
+    </div>
+  );
+}
