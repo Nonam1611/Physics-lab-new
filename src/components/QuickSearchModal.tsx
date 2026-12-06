@@ -72,6 +72,13 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         subtitle: t('notebook.eyebrow'),
         path: '/notebook',
       },
+      {
+        id: 'tool-chemistry',
+        kind: 'tool',
+        title: 'Chemistry Lab · 3D Molecular Studio',
+        subtitle: lang === 'en' ? 'Interactive 3D molecules & crystal lattices' : 'Mô hình phân tử 3D CPK & tinh thể',
+        path: '/chemistry',
+      },
     ];
 
     const matchingTools = q

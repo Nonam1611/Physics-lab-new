@@ -6,6 +6,9 @@ export interface NotebookEntry {
   note: string;
   params: Record<string, number>;
   createdAt: string;
+  chemSceneId?: string;
+  chemFormula?: string;
+  chemSummary?: string;
 }
 
 const STORAGE_KEY = 'phys_lab_notebook_v1';

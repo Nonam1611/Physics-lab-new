@@ -14,6 +14,12 @@ import { getSimDefinition } from './src/physics/models.ts';
 import { AlphaAuthManager } from './server/alphaAuth.ts';
 import { JsonAlphaStore } from './server/alphaStore.ts';
 import { PolyglotManager } from './server/polyglot/polyglotManager.ts';
+import {
+  ChemModelStore,
+  resolvePubChemMolecule,
+  searchRcsbLigands,
+  verifyMoleculeExternal,
+} from './server/chemStore.ts';
 
 async function startServer() {
   const app = express();
@@ -23,6 +29,7 @@ async function startServer() {
   const auth = new AlphaAuthManager();
   const pipeline = new AlphaVerificationPipeline(store);
   const polyglot = new PolyglotManager();
+  const chemStore = new ChemModelStore();
 
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
@@ -470,6 +477,126 @@ async function startServer() {
   });
 
   app.use('/api/alpha', adminRouter);
+
+  // 3D Molecular Studio public entity persistence & PubChem 3D conformer proxy
+  const chemJsonParser = express.json({ limit: '512kb' });
+
+  app.get('/api/chem/models', (_req, res) => {
+    res.json({ models: chemStore.list() });
+  });
+
+  app.get('/api/chem/models/:id', (req, res) => {
+    const model = chemStore.getById(req.params.id);
+    if (!model) {
+      res.status(404).json({ error: 'Không tìm thấy mô hình đã lưu.' });
+      return;
+    }
+    res.json({ model });
+  });
+
+  app.post('/api/chem/models', chemJsonParser, (req, res) => {
+    const body = req.body ?? {};
+    if (
+      typeof body.name !== 'string' ||
+      typeof body.model_type !== 'string' ||
+      typeof body.configuration_json !== 'string' ||
+      typeof body.scene_data_json !== 'string' ||
+      typeof body.generator_version !== 'string'
+    ) {
+      res.status(400).json({ error: 'Thiếu trường bắt buộc để lưu mô hình 3D.' });
+      return;
+    }
+    try {
+      JSON.parse(body.configuration_json);
+      JSON.parse(body.scene_data_json);
+    } catch {
+      res.status(400).json({ error: 'configuration_json hoặc scene_data_json không phải JSON hợp lệ.' });
+      return;
+    }
+    const saved = chemStore.save({
+      id: typeof body.id === 'string' ? body.id : undefined,
+      name: body.name,
+      model_type: body.model_type,
+      configuration_json: body.configuration_json,
+      scene_data_json: body.scene_data_json,
+      generator_version: body.generator_version,
+      formula: typeof body.formula === 'string' ? body.formula : undefined,
+      atomCount: typeof body.atomCount === 'number' ? body.atomCount : undefined,
+    });
+    res.status(201).json({ model: saved });
+  });
+
+  app.post('/api/chem/models/:id/duplicate', (req, res) => {
+    const duplicated = chemStore.duplicate(req.params.id);
+    if (!duplicated) {
+      res.status(404).json({ error: 'Không tìm thấy mô hình nguồn để nhân bản.' });
+      return;
+    }
+    res.status(201).json({ model: duplicated });
+  });
+
+  app.delete('/api/chem/models/:id', (req, res) => {
+    const deleted = chemStore.delete(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Không tìm thấy mô hình cần xoá.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/chem/pubchem', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    try {
+      const result = await resolvePubChemMolecule(q);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        found: false,
+        message: err instanceof Error ? err.message : 'Lỗi truy vấn PubChem.',
+      });
+    }
+  });
+
+  app.get('/api/chem/rcsb', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    try {
+      const result = await searchRcsbLigands(q);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        found: false,
+        items: [],
+        message: err instanceof Error ? err.message : 'Lỗi truy vấn RCSB PDB.',
+      });
+    }
+  });
+
+  app.post('/api/chem/verify', chemJsonParser, async (req, res) => {
+    const body = req.body ?? {};
+    const formula = typeof body.formula === 'string' ? body.formula.trim() : '';
+    if (!formula) {
+      res.status(400).json({ error: 'Thiếu công thức phân tử (formula) để kiểm chứng.' });
+      return;
+    }
+    const name = typeof body.name === 'string' ? body.name.slice(0, 80) : undefined;
+    const atomCount =
+      typeof body.atomCount === 'number' && Number.isFinite(body.atomCount) && body.atomCount >= 0
+        ? Math.floor(body.atomCount)
+        : undefined;
+    const bondCount =
+      typeof body.bondCount === 'number' && Number.isFinite(body.bondCount) && body.bondCount >= 0
+        ? Math.floor(body.bondCount)
+        : undefined;
+
+    try {
+      const report = await verifyMoleculeExternal({ formula, name, atomCount, bondCount });
+      res.json({ report });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Lỗi khi kiểm chứng cấu trúc phân tử.',
+      });
+    }
+  });
 
   // Return clean 404 JSON on unknown /api/* routes before SPA fallback
   app.use('/api', (_req, res) => {

@@ -175,14 +175,27 @@ export function NotebookPage({ onNavigate }: NotebookPageProps) {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`/sims/${entry.modelId}`)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
-                  >
-                    <span>{t('browser.open')}</span>
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </button>
+                  {entry.chemSceneId ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigate(`/chemistry?scene=${encodeURIComponent(entry.chemSceneId!)}`)
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-700 hover:bg-cyan-500/20"
+                    >
+                      <span>Mở 3D Studio</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`/sims/${entry.modelId}`)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+                    >
+                      <span>{t('browser.open')}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleDelete(entry.id)}
@@ -193,6 +206,20 @@ export function NotebookPage({ onNavigate }: NotebookPageProps) {
                   </button>
                 </div>
               </div>
+
+              {entry.chemSummary && (
+                <div className="mt-3 rounded-xl border border-cyan-500/30 bg-[#070B14] px-3.5 py-2.5 text-xs text-cyan-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-cyan-400">
+                      {entry.chemFormula || '3D Scene'}
+                    </span>
+                    <span className="font-mono text-[10px] text-cyan-300/80">
+                      Scene ID: {entry.chemSceneId}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-300">{entry.chemSummary}</p>
+                </div>
+              )}
 
               {Object.keys(entry.params).length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">

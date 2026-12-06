@@ -19,6 +19,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
     { path: '/vectors', label: t('nav.vectors') },
     { path: '/graphs', label: t('nav.graphs') },
     { path: '/validation', label: t('nav.validation') },
+    { path: '/chemistry', label: t('nav.chemistry') },
   ];
 
   const handleNav = (e: React.MouseEvent, path: string) => {

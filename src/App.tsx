@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { I18nProvider } from './i18n/translations';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
@@ -26,6 +26,61 @@ const NotebookPage = lazy(() =>
 const AlphaConsolePage = lazy(() =>
   import('./pages/AlphaConsolePage').then((m) => ({ default: m.AlphaConsolePage }))
 );
+const ChemistryStudioPage = lazy(() =>
+  import('./pages/ChemistryStudioPage').then((m) => ({ default: m.ChemistryStudioPage }))
+);
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class PageErrorBoundary extends Component<
+  { routeKey: string; onResetHome: () => void; children: ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error?.message || 'Lỗi hiển thị trang.' };
+  }
+
+  componentDidUpdate(prevProps: { routeKey: string }) {
+    if (prevProps.routeKey !== this.props.routeKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Handled gracefully by fallback UI
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="mx-auto max-w-2xl px-6 py-16 text-center">
+          <div className="rounded-2xl border border-border bg-card p-8 shadow-sm">
+            <h2 className="font-display text-2xl font-medium text-foreground">
+              Không thể tải giao diện hiện tại
+            </h2>
+            <p className="mt-2 text-sm text-muted-foreground">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                this.props.onResetHome();
+              }}
+              className="mt-5 inline-flex items-center rounded-full bg-foreground px-5 py-2.5 text-xs font-medium text-background"
+            >
+              Quay về Physics Lab
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function RouteLoadingFallback() {
   return (
@@ -37,7 +92,8 @@ function RouteLoadingFallback() {
 }
 
 function readHashPath(): string {
-  if (typeof window !== 'undefined' && window.location.pathname === '/alpha') {
+  if (typeof window === 'undefined') return '/';
+  if (window.location.pathname === '/alpha') {
     return '/alpha';
   }
   const raw = window.location.hash.replace(/^#/, '');
@@ -84,12 +140,17 @@ function AppShell() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Hidden global keyboard shortcut (Ctrl+Shift+A / Cmd+Shift+A) for Alpha Physics
-  // plus Ctrl+K / Cmd+K Quick Search on public routes
+  const keyHandlersRef = useRef({ route, openAlpha, exitAlpha });
+  keyHandlersRef.current = { route, openAlpha, exitAlpha };
+
+  // Global shortcuts (Ctrl+K Quick Search, Ctrl+Shift+A Alpha Console)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const { route: curRoute, openAlpha: onOpenAlpha, exitAlpha: onExitAlpha } =
+        keyHandlersRef.current;
+
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
-        if (!route.startsWith('/alpha')) {
+        if (!curRoute.startsWith('/alpha')) {
           e.preventDefault();
           setSearchOpen((v) => !v);
         }
@@ -106,23 +167,23 @@ function AppShell() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
-      if (inEditable && !route.startsWith('/alpha')) {
+      if (inEditable && !curRoute.startsWith('/alpha')) {
         return;
       }
       e.preventDefault();
-      if (route.startsWith('/alpha')) {
-        exitAlpha();
+      if (curRoute.startsWith('/alpha')) {
+        onExitAlpha();
       } else {
-        openAlpha();
+        onOpenAlpha();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, []);
 
   if (route.startsWith('/alpha')) {
     return (
-      <Suspense fallback={<div className="min-h-screen bg-[#070B12]" />}>
+      <Suspense fallback={<RouteLoadingFallback />}>
         <AlphaConsolePage onExit={exitAlpha} />
       </Suspense>
     );
@@ -153,6 +214,9 @@ function AppShell() {
     }
     if (route.startsWith('/notebook')) {
       return <NotebookPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/chemistry')) {
+      return <ChemistryStudioPage onNavigate={navigate} />;
     }
     if (route.startsWith('/sims/')) {
       const modelId = route.replace('/sims/', '').split('/')[0] || 'projectile';
@@ -189,7 +253,9 @@ function AppShell() {
         onOpenSearch={() => setSearchOpen(true)}
       />
       <div className="flex-1">
-        <Suspense fallback={<RouteLoadingFallback />}>{renderPage()}</Suspense>
+        <PageErrorBoundary routeKey={route} onResetHome={() => navigate('/')}>
+          <Suspense fallback={<RouteLoadingFallback />}>{renderPage()}</Suspense>
+        </PageErrorBoundary>
       </div>
       <SiteFooter onNavigate={navigate} />
       <QuickSearchModal
