@@ -79,6 +79,28 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         subtitle: lang === 'en' ? 'Interactive 3D molecules & crystal lattices' : 'Mô hình phân tử 3D CPK & tinh thể',
         path: '/chemistry',
       },
+      {
+        id: 'tool-chemistry-atoms',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · 2D/3D Atoms & Isotopes (118 elements)'
+          : 'Chemistry Lab · Nguyên tử 2D/3D & Đồng vị (118 nguyên tố)',
+        subtitle: lang === 'en'
+          ? 'Bohr shells, electron subshells (s/p/d/f), p/n/e & nuclear decay'
+          : 'Lớp Bohr, phân lớp s/p/d/f, hạt p/n/e, đồng vị & bức xạ hạt nhân',
+        path: '/chemistry/atoms',
+      },
+      {
+        id: 'tool-chemistry-orbitals',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · 3D Orbitals & σ / π / δ Overlap'
+          : 'Chemistry Lab · Orbital s, p, d, f & Xen phủ σ, π, δ 3D',
+        subtitle: lang === 'en'
+          ? 'Hydrogenic orbitals, nodal cones & interactive bond formation simulation'
+          : 'Hình dạng orbital 3D, mặt nút & mô phỏng xen phủ tạo liên kết σ, π, δ',
+        path: '/chemistry/orbitals',
+      },
     ];
 
     const matchingTools = q

@@ -29,6 +29,12 @@ const AlphaConsolePage = lazy(() =>
 const ChemistryStudioPage = lazy(() =>
   import('./pages/ChemistryStudioPage').then((m) => ({ default: m.ChemistryStudioPage }))
 );
+const AtomsLabPage = lazy(() =>
+  import('./pages/AtomsLabPage').then((m) => ({ default: m.AtomsLabPage }))
+);
+const OrbitalsLabPage = lazy(() =>
+  import('./pages/OrbitalsLabPage').then((m) => ({ default: m.OrbitalsLabPage }))
+);
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -215,8 +221,17 @@ function AppShell() {
     if (route.startsWith('/notebook')) {
       return <NotebookPage onNavigate={navigate} />;
     }
+    if (route.startsWith('/chemistry/atoms')) {
+      return <AtomsLabPage />;
+    }
+    if (route.startsWith('/chemistry/orbitals')) {
+      return <OrbitalsLabPage />;
+    }
+    if (route.startsWith('/chemistry/notebook')) {
+      return <NotebookPage onNavigate={navigate} />;
+    }
     if (route.startsWith('/chemistry')) {
-      return <ChemistryStudioPage onNavigate={navigate} />;
+      return <ChemistryStudioPage />;
     }
     if (route.startsWith('/sims/')) {
       const modelId = route.replace('/sims/', '').split('/')[0] || 'projectile';

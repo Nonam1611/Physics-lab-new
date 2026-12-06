@@ -12,6 +12,7 @@ export interface StudioSceneController {
   scene: THREE.Scene;
   modelGroup: THREE.Group;
   measureOverlayGroup: THREE.Group;
+  intermolecularGroup: THREE.Group;
   applyEnvironment: (env: SceneEnvironmentState) => void;
   applyLighting: (preset: LightingPreset) => void;
   refreshBoundingBox: (visible: boolean) => void;
@@ -38,6 +39,10 @@ export function createStudioScene(
   const measureOverlayGroup = new THREE.Group();
   measureOverlayGroup.name = 'MeasureOverlayGroup';
   scene.add(measureOverlayGroup);
+
+  const intermolecularGroup = new THREE.Group();
+  intermolecularGroup.name = 'IntermolecularGroup';
+  scene.add(intermolecularGroup);
 
   const helpersGroup = new THREE.Group();
   helpersGroup.name = 'LabHelpersGroup';
@@ -145,6 +150,7 @@ export function createStudioScene(
     scene,
     modelGroup,
     measureOverlayGroup,
+    intermolecularGroup,
     applyEnvironment,
     applyLighting,
     refreshBoundingBox,

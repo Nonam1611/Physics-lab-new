@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Atom,
-  BookOpen,
   CheckCircle2,
   Copy,
   Download,
@@ -44,7 +43,17 @@ import {
   validateMoleculeStructure,
   type FunctionalFragmentTemplate,
 } from '../chemistry/builderEngine';
+import {
+  OTHER_CHEMICAL_BOND_TYPES,
+  analyzeBond,
+  analyzeMoleculeBonds,
+} from '../chemistry/bondAnalytics';
 import { getElementBySymbol } from '../chemistry/elements';
+import { analyzeMoleculeGeometry } from '../chemistry/geometryAnalytics';
+import {
+  buildIntermolecularPlan,
+  type IntermolecularMode,
+} from '../chemistry/intermolecularEngine';
 import {
   VERIFIED_MOLECULE_PRESETS,
   computeBondAngleDegrees,
@@ -74,6 +83,7 @@ import type {
   SavedMolecularModelEntity,
   SceneBuildStats,
 } from '../chemistry/types';
+import { ChemicalFormulasPanel } from '../chemistry/components/ChemicalFormulasPanel';
 import { ElementPaletteDrawer } from '../chemistry/components/ElementPaletteDrawer';
 import {
   MolecularViewport,
@@ -147,11 +157,7 @@ function readSceneIdFromHash(): string | null {
   return params.get('scene');
 }
 
-interface ChemistryStudioPageProps {
-  onNavigate?: (path: string) => void;
-}
-
-export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
+export function ChemistryStudioPage() {
   const [clientReady, setClientReady] = useState(false);
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
   const [sceneDoc, setSceneDoc] = useState<MolecularSceneDocument>(() => readInitialWaterScene());
@@ -172,6 +178,9 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
   const [isolatedAtomIds, setIsolatedAtomIds] = useState<Set<number> | null>(null);
   const [annotationDraft, setAnnotationDraft] = useState('');
   const [rightTab, setRightTab] = useState<'schema' | 'inspect' | 'verify'>('schema');
+  const [intermolecularMode, setIntermolecularMode] = useState<IntermolecularMode>('none');
+  const [selectedAngleHighlightId, setSelectedAngleHighlightId] = useState<string | null>(null);
+  const [showOtherBondTypes, setShowOtherBondTypes] = useState<boolean>(false);
   const [verifyingExternal, setVerifyingExternal] = useState(false);
   const [externalReport, setExternalReport] = useState<ExternalVerificationReport | null>(null);
 
@@ -205,6 +214,29 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
   const structureCheck = useMemo(
     () => validateMoleculeStructure(activeMolecule),
     [activeMolecule]
+  );
+
+  const bondSummary = useMemo(
+    () => (activeMolecule ? analyzeMoleculeBonds(activeMolecule) : null),
+    [activeMolecule]
+  );
+
+  const geometryAnalysis = useMemo(
+    () => analyzeMoleculeGeometry(activeMolecule),
+    [activeMolecule]
+  );
+
+  const selectedAngleHighlight = useMemo(
+    () => geometryAnalysis.angles.find((a) => a.id === selectedAngleHighlightId) ?? null,
+    [geometryAnalysis.angles, selectedAngleHighlightId]
+  );
+
+  const intermolecularPlan = useMemo(
+    () =>
+      sceneDoc.model_type === 'molecule_3d'
+        ? buildIntermolecularPlan(activeMolecule, intermolecularMode)
+        : null,
+    [sceneDoc.model_type, activeMolecule, intermolecularMode]
   );
 
   const validation = useMemo(() => {
@@ -293,6 +325,7 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
     (mol: MoleculeData | null, noticeIfMissing?: string) => {
       setSelectedAtomIds([]);
       setSelectedBond(null);
+      setSelectedAngleHighlightId(null);
       setMeasureAtomIds([]);
       setBondDraftAtomId(null);
       setExternalReport(null);
@@ -1007,19 +1040,6 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
               {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5 text-cyan-300" />}
               <span>{isLight ? 'Navy tối' : 'Nền sáng'}</span>
             </Button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate?.('/notebook')}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors ${
-                isLight
-                  ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-              }`}
-            >
-              <BookOpen className="h-3.5 w-3.5 text-cyan-400" />
-              <span>Sổ thí nghiệm</span>
-            </button>
           </div>
         </div>
       </div>
@@ -1205,8 +1225,75 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
             </div>
           </section>
 
-          {/* CENTER PANEL: Modular 3D Viewport + Export Toolbar */}
+          {/* CENTER PANEL: Modular 3D Viewport + Intermolecular 3D Controls + Live 2D Formula Sync + Export */}
           <section className="flex flex-col gap-3">
+            {/* 3D Intermolecular & Multimolecular Interaction Strip */}
+            {sceneDoc.model_type === 'molecule_3d' && (
+              <div className={`rounded-xl border px-3.5 py-2.5 ${panelBg}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+                    Tương tác đa phân tử 3D:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(
+                      [
+                        { id: 'none', label: 'Đơn phân tử' },
+                        { id: 'hydrogen_bond', label: 'Liên kết Hydrogen' },
+                        { id: 'dipole_dipole', label: 'Lưỡng cực – Lưỡng cực' },
+                        { id: 'vdw_london', label: 'Van der Waals (London)' },
+                        { id: 'ion_dipole', label: 'Ion – Lưỡng cực' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = intermolecularMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setIntermolecularMode(opt.id)}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-violet-400 bg-violet-500/20 text-violet-200'
+                              : isLight
+                                ? 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                                : 'border-slate-700 bg-[#080F1D] text-slate-300 hover:border-cyan-500/40'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {intermolecularPlan && (
+                  <div
+                    className={`mt-2 rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
+                      intermolecularPlan.supported
+                        ? 'border-violet-500/35 bg-violet-950/25'
+                        : 'border-amber-500/40 bg-amber-950/25'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className={intermolecularPlan.supported ? 'text-violet-200' : 'text-amber-300'}>
+                        {intermolecularPlan.title}
+                      </strong>
+                      <span className="rounded border border-violet-400/30 bg-violet-500/15 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-violet-200">
+                        Năng lượng: {intermolecularPlan.energyRangeKjMol}
+                      </span>
+                    </div>
+                    <p className={`mt-1 ${mutedText}`}>
+                      {intermolecularPlan.supported
+                        ? intermolecularPlan.mechanism
+                        : intermolecularPlan.reasonIfUnsupported}
+                    </p>
+                    <p className="mt-1 text-[10.5px] text-cyan-300/90">
+                      <strong>Ảnh hưởng tính chất:</strong> {intermolecularPlan.physicalEffect}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
             <MolecularViewport
               ref={viewportRef}
               sceneDoc={sceneDoc}
@@ -1225,6 +1312,8 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
               hiddenAtomIds={hiddenAtomIds}
               isolatedAtomIds={isolatedAtomIds}
               measurement={measurement}
+              intermolecularPlan={intermolecularPlan}
+              selectedAngleHighlight={selectedAngleHighlight}
               onSelectPayload={handleSelectPayload}
               onAtomDragCommit={handleAtomDragCommit}
               onDeleteSelectedAtoms={handleDeleteSelectedAtoms}
@@ -1260,6 +1349,27 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
               onStatsChange={setStats}
               skipNextAutoFitRef={skipNextAutoFitRef}
             />
+
+            {/* Synchronized Chemical Formulas Panel (CTPT / CTCT / Lewis / Electron <-> 3D) */}
+            {sceneDoc.model_type === 'molecule_3d' && (
+              <ChemicalFormulasPanel
+                molecule={activeMolecule}
+                isLight={isLight}
+                selectedAtomIds={selectedAtomIds}
+                selectedBond={selectedBond}
+                onSelectAtomFrom2D={(atomId) => {
+                  setSelectedBond(null);
+                  setSelectedAtomIds([atomId]);
+                  setRightTab('inspect');
+                }}
+                onSelectBondFrom2D={(bondId) => {
+                  const found = activeMolecule?.bonds.find((b) => b.id === bondId) ?? null;
+                  setSelectedBond(found);
+                  setSelectedAtomIds([]);
+                  setRightTab('inspect');
+                }}
+              />
+            )}
 
             {/* Export Row */}
             <div
@@ -1498,25 +1608,91 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
                       const b = activeMolecule.atoms.find((x) => x.id === selectedBond.b);
                       if (!a || !b) return null;
                       const dist = computeBondDistanceAngstrom(a, b);
+                      const analysis = analyzeBond(activeMolecule, selectedBond);
                       const orderLabel =
-                        selectedBond.order === 3
-                          ? 'Liên kết ba (≡)'
-                          : selectedBond.order === 2
-                            ? 'Liên kết đôi (=)'
-                            : 'Liên kết đơn (–)';
+                        selectedBond.aromatic
+                          ? 'Liên kết thơm (bậc 1,5)'
+                          : selectedBond.order === 3
+                            ? 'Liên kết ba (≡)'
+                            : selectedBond.order === 2
+                              ? 'Liên kết đôi (=)'
+                              : 'Liên kết đơn (–)';
                       return (
                         <>
                           <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
-                            Thông số liên kết
+                            Thông số &amp; Năng lượng liên kết
                           </span>
                           <p className="mt-1 font-semibold">
                             {a.element}
                             {a.id + 1} – {b.element}
                             {b.id + 1} ({orderLabel})
                           </p>
-                          <p className="mt-1 font-mono text-sm text-cyan-300">
-                            Độ dài: {dist.toFixed(4)} Å
-                          </p>
+                          <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                            <div className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-1">
+                              <span className={`block text-[10px] ${mutedText}`}>Độ dài liên kết</span>
+                              <strong className="text-cyan-300">{dist.toFixed(4)} Å</strong>
+                            </div>
+                            <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1">
+                              <span className={`block text-[10px] ${mutedText}`}>
+                                Năng lượng ({analysis.energySource === 'verified_table' ? 'CRC/IUPAC' : 'Ước lượng'})
+                              </span>
+                              <strong className="text-amber-300">
+                                {analysis.energyKjMol} kJ/mol ({analysis.energyEv} eV)
+                              </strong>
+                            </div>
+                          </div>
+
+                          <div className="mt-2 space-y-1 text-[11px]">
+                            <div>
+                              <span className={mutedText}>Loại liên kết hoá học: </span>
+                              <strong className="text-cyan-300">{analysis.chemicalBondType}</strong>
+                              {analysis.isDativeOrCoordinate && (
+                                <span className="ml-1.5 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300">
+                                  Cho – nhận / Phối trí
+                                </span>
+                              )}
+                            </div>
+                            <div>
+                              <span className={mutedText}>Liên kết xen phủ: </span>
+                              <strong>{analysis.overlapType}</strong>
+                            </div>
+                            <div>
+                              <span className={mutedText}>Orbital tham gia: </span>
+                              <span className="font-mono">{analysis.hybridizationSummary}</span>
+                            </div>
+                            <div>
+                              <span className={mutedText}>Phân cực &amp; Tính ion: </span>
+                              <span className="font-mono">
+                                {analysis.polarityLabel} ({analysis.ionicPercent}% ion)
+                              </span>
+                            </div>
+                            <div className="mt-1.5 rounded border border-slate-700/50 bg-slate-900/40 p-2 space-y-1">
+                              <div className="text-[10.5px] font-semibold text-cyan-300">
+                                Cấu trúc &amp; đặc điểm liên kết:
+                              </div>
+                              <div>
+                                <span className={mutedText}>So sánh độ dài: </span>
+                                <span className="font-mono">
+                                  {analysis.actualLengthAngstrom.toFixed(3)} Å / tổng R = {analysis.covalentSumAngstrom.toFixed(3)} Å
+                                </span>
+                                <span className={`block text-[10px] ${mutedText}`}>
+                                  ({analysis.lengthComparisonNote})
+                                </span>
+                              </div>
+                              <div>
+                                <span className={mutedText}>Quay quanh trục: </span>
+                                <span>{analysis.rotationFreedom}</span>
+                              </div>
+                              <div>
+                                <span className={mutedText}>Đối xứng orbital: </span>
+                                <span>{analysis.orbitalSymmetry}</span>
+                              </div>
+                            </div>
+                            <p className={`text-[10.5px] leading-relaxed ${mutedText}`}>
+                              {analysis.compoundBondRole}
+                            </p>
+                          </div>
+
                           <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-700/40 pt-2">
                             {([1, 2, 3] as const).map((ord) => (
                               <button
@@ -1548,14 +1724,236 @@ export function ChemistryStudioPage({ onNavigate }: ChemistryStudioPageProps) {
                   </div>
                 )}
 
+                {/* Molecular Compound Bond Class & Total Energy Breakdown */}
+                {activeMolecule && bondSummary && (
+                  <div
+                    className={`rounded-lg border p-3 text-xs ${
+                      isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-[#080F1D]'
+                    }`}
+                  >
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+                      Loại liên kết hợp chất &amp; Năng lượng
+                    </span>
+                    <div className="mt-1.5 font-semibold text-cyan-300">
+                      {bondSummary.compoundClass}
+                    </div>
+                    <p className={`mt-1 text-[11px] leading-relaxed ${mutedText}`}>
+                      {bondSummary.compoundBondExplanation}
+                    </p>
+
+                    <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                      <div className="rounded border border-slate-700/60 px-2 py-1">
+                        <span className={`block text-[10px] ${mutedText}`}>Tổng năng lượng LK</span>
+                        <strong className="text-amber-300">
+                          {bondSummary.totalEnergyKjMol} kJ/mol
+                        </strong>
+                        <span className={`block text-[10px] ${mutedText}`}>
+                          ({bondSummary.totalEnergyEv} eV)
+                        </span>
+                      </div>
+                      <div className="rounded border border-slate-700/60 px-2 py-1">
+                        <span className={`block text-[10px] ${mutedText}`}>Xen phủ σ / π</span>
+                        <strong className="text-cyan-300">
+                          {bondSummary.sigmaCount} σ · {bondSummary.piCount} π
+                        </strong>
+                        <span className={`block text-[10px] ${mutedText}`}>
+                          {bondSummary.bonds.length} liên kết
+                        </span>
+                      </div>
+                    </div>
+
+                    {bondSummary.bonds.length > 0 && (
+                      <div className="mt-2 max-h-44 space-y-1 overflow-y-auto border-t border-slate-700/40 pt-2">
+                        {bondSummary.bonds.map((item) => {
+                          const rawBond = activeMolecule.bonds.find((b) => b.id === item.bondId);
+                          const isSelected = selectedBond?.id === item.bondId;
+                          return (
+                            <button
+                              key={item.bondId}
+                              type="button"
+                              onClick={() => rawBond && setSelectedBond(rawBond)}
+                              className={`w-full rounded border px-2 py-1.5 text-left text-[11px] transition-colors ${
+                                isSelected
+                                  ? 'border-cyan-400 bg-cyan-500/15'
+                                  : isLight
+                                    ? 'border-slate-200 bg-white hover:border-cyan-400'
+                                    : 'border-slate-800 bg-[#0B1220] hover:border-cyan-500/50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 font-mono">
+                                <span className="font-semibold">
+                                  {item.label} ({item.aromatic ? 'thơm' : item.order === 3 ? '≡' : item.order === 2 ? '=' : '–'})
+                                </span>
+                                <span className="text-amber-300">{item.energyKjMol} kJ/mol</span>
+                              </div>
+                              <div className={`mt-0.5 text-[10px] ${mutedText}`}>
+                                {item.chemicalBondType} · {item.overlapType}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* V.10: Molecular Geometry (VSEPR), Real 3D Bond Angles & Polarity */}
+                {activeMolecule && (
+                  <div
+                    className={`rounded-lg border p-3 text-xs ${
+                      isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-[#080F1D]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+                        Hình học VSEPR &amp; Góc liên kết
+                      </span>
+                      {selectedAngleHighlightId && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAngleHighlightId(null)}
+                          className="text-[10.5px] text-amber-400 hover:underline"
+                        >
+                          Bỏ tô góc
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Molecular Polarity Summary */}
+                    <div className="mt-2 rounded border border-slate-700/50 px-2.5 py-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <strong
+                          className={
+                            geometryAnalysis.polarity.isPolar ? 'text-amber-300' : 'text-emerald-400'
+                          }
+                        >
+                          {geometryAnalysis.polarity.polarityLabel}
+                        </strong>
+                      </div>
+                      <p className={`mt-0.5 text-[10.5px] leading-relaxed ${mutedText}`}>
+                        {geometryAnalysis.polarity.explanationVi}
+                      </p>
+                    </div>
+
+                    {/* VSEPR Centers */}
+                    {geometryAnalysis.centers.length > 0 && (
+                      <div className="mt-2 space-y-1.5">
+                        {geometryAnalysis.centers.slice(0, 4).map((c) => (
+                          <div
+                            key={c.centerAtomId}
+                            className="rounded border border-cyan-500/25 bg-cyan-500/5 px-2.5 py-1.5 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between font-mono">
+                              <strong className="text-cyan-300">
+                                Tâm {c.centerLabel}: {c.vseprNotation} ({c.hybridization})
+                              </strong>
+                              <span className="text-amber-300">~{c.idealAngleDeg}°</span>
+                            </div>
+                            <div className="mt-0.5 font-medium">{c.molecularGeometry}</div>
+                            <p className={`mt-0.5 text-[10px] leading-relaxed ${mutedText}`}>
+                              {c.explanationVi}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Clickable Measured Bond Angles -> Highlights 3D Arc */}
+                    {geometryAnalysis.angles.length > 0 ? (
+                      <div className="mt-2 border-t border-slate-700/40 pt-2">
+                        <div className={`mb-1.5 text-[10.5px] ${mutedText}`}>
+                          Click góc bên dưới để tô sáng cung góc trong 3D:
+                        </div>
+                        <div className="max-h-36 space-y-1 overflow-y-auto">
+                          {geometryAnalysis.angles.map((ang) => {
+                            const active = selectedAngleHighlightId === ang.id;
+                            return (
+                              <button
+                                key={ang.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedAngleHighlightId(active ? null : ang.id)
+                                }
+                                className={`w-full rounded border px-2 py-1 text-left font-mono text-[11px] transition-colors ${
+                                  active
+                                    ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                                    : isLight
+                                      ? 'border-slate-200 bg-white hover:border-amber-400'
+                                      : 'border-slate-800 bg-[#0B1220] hover:border-amber-400/50'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span>∠ {ang.label}</span>
+                                  <strong className="text-amber-300">{ang.actualDeg.toFixed(1)}°</strong>
+                                </div>
+                                <div className={`font-sans text-[10px] ${mutedText}`}>
+                                  {ang.deviationNote}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className={`mt-2 text-[10.5px] ${mutedText}`}>
+                        Cần ít nhất một nguyên tử trung tâm gắn ≥ 2 liên kết để xác định góc liên kết.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* V.7: Reference Guide for Other Chemical Bond Types */}
+                <div
+                  className={`rounded-lg border p-3 text-xs ${
+                    isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-[#080F1D]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setShowOtherBondTypes((v) => !v)}
+                    className="flex w-full items-center justify-between text-left"
+                  >
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+                      Các loại liên kết hoá học khác ({OTHER_CHEMICAL_BOND_TYPES.length})
+                    </span>
+                    <span className="font-mono text-[10.5px] text-cyan-400">
+                      {showOtherBondTypes ? 'Thu gọn' : 'Mở xem'}
+                    </span>
+                  </button>
+                  {showOtherBondTypes && (
+                    <div className="mt-2 space-y-2 border-t border-slate-700/40 pt-2">
+                      {OTHER_CHEMICAL_BOND_TYPES.map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded border border-slate-700/50 p-2 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-cyan-300">{item.name}</strong>
+                            <span className="font-mono text-[10px] text-amber-300">
+                              {item.energyRange}
+                            </span>
+                          </div>
+                          <p className={`mt-1 text-[10.5px] ${mutedText}`}>{item.mechanism}</p>
+                          <p className="mt-0.5 text-[10.5px]">
+                            <span className={mutedText}>Đặc điểm: </span>
+                            {item.characteristics}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[10px] text-emerald-400">
+                            VD: {item.examples}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 {!selectedAtom && !selectedBond && (
                   <div
-                    className={`rounded-lg border border-dashed p-4 text-center text-xs ${mutedText} ${
+                    className={`rounded-lg border border-dashed p-3 text-center text-[11px] ${mutedText} ${
                       isLight ? 'border-slate-300' : 'border-slate-700'
                     }`}
                   >
-                    Click lên bất kỳ nguyên tử hoặc liên kết trong khung 3D để kiểm tra thông số,
-                    chỉnh sửa bậc liên kết hoặc gắn chú thích.
+                    Click lên nguyên tử hoặc từng dòng liên kết ở trên để xem chi tiết độ dài, lai hoá và gắn chú thích.
                   </div>
                 )}
 

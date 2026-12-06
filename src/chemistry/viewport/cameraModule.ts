@@ -13,8 +13,8 @@ export interface CameraController {
   getProjection: () => 'perspective' | 'orthographic';
   setProjection: (mode: 'perspective' | 'orthographic') => void;
   setPreset: (preset: CameraPresetKind, objectRadius?: number) => void;
-  fitToObject: (targetObj: THREE.Object3D) => void;
-  resetCamera: (targetObj?: THREE.Object3D) => void;
+  fitToObject: (targetObj: THREE.Object3D | THREE.Object3D[]) => void;
+  resetCamera: (targetObj?: THREE.Object3D | THREE.Object3D[]) => void;
   getSnapshot: () => CameraSnapshot;
   restoreSnapshot: (snap: CameraSnapshot) => void;
   resize: (width: number, height: number) => void;
@@ -132,11 +132,20 @@ export function createCameraController(
     requestRender();
   };
 
-  const computeIdealDistance = (targetObj?: THREE.Object3D): { center: THREE.Vector3; dist: number } => {
-    if (!targetObj || targetObj.children.length === 0) {
+  const computeIdealDistance = (
+    targetObj?: THREE.Object3D | THREE.Object3D[]
+  ): { center: THREE.Vector3; dist: number } => {
+    const list = Array.isArray(targetObj) ? targetObj : targetObj ? [targetObj] : [];
+    const nonEmpty = list.filter((o) => o && o.children.length > 0);
+    if (nonEmpty.length === 0) {
       return { center: new THREE.Vector3(0, 0, 0), dist: 6.5 };
     }
-    box.setFromObject(targetObj);
+    box.makeEmpty();
+    const tmpBox = new THREE.Box3();
+    for (const obj of nonEmpty) {
+      tmpBox.setFromObject(obj);
+      if (!tmpBox.isEmpty()) box.union(tmpBox);
+    }
     if (box.isEmpty()) {
       return { center: new THREE.Vector3(0, 0, 0), dist: 6.5 };
     }
@@ -187,7 +196,7 @@ export function createCameraController(
       startTransitionTo(target.clone().add(offset), target);
     },
 
-    fitToObject(targetObj: THREE.Object3D) {
+    fitToObject(targetObj: THREE.Object3D | THREE.Object3D[]) {
       const { center, dist } = computeIdealDistance(targetObj);
       const cam = getActiveCamera();
       const dir = cam.position.clone().sub(controls.target);
@@ -196,7 +205,7 @@ export function createCameraController(
       startTransitionTo(center.clone().add(dir), center);
     },
 
-    resetCamera(targetObj?: THREE.Object3D) {
+    resetCamera(targetObj?: THREE.Object3D | THREE.Object3D[]) {
       const { center, dist } = computeIdealDistance(targetObj);
       const isoDir = new THREE.Vector3(0.65, 0.48, 0.72).normalize().multiplyScalar(dist);
       startTransitionTo(center.clone().add(isoDir), center);

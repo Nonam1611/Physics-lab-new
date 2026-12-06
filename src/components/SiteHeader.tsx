@@ -12,15 +12,42 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
   const { lang, setLang, t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const navItems = [
-    { path: '/dashboard', label: t('nav.dashboard') },
-    { path: '/notebook', label: t('nav.notebook') },
-    { path: '/#models', label: t('nav.models') },
-    { path: '/vectors', label: t('nav.vectors') },
-    { path: '/graphs', label: t('nav.graphs') },
-    { path: '/validation', label: t('nav.validation') },
-    { path: '/chemistry', label: t('nav.chemistry') },
-  ];
+  const isChemLab = currentPath.startsWith('/chemistry');
+
+  const navItems: Array<{ path: string; label: string; exactOnly?: boolean }> = isChemLab
+    ? [
+        { path: '/chemistry', label: t('nav.chem.molecules'), exactOnly: true },
+        { path: '/chemistry/atoms', label: t('nav.chem.atoms') },
+        { path: '/chemistry/orbitals', label: t('nav.chem.orbitals') },
+        { path: '/chemistry/notebook', label: t('nav.notebook') },
+        { path: '/', label: t('nav.chem.physics'), exactOnly: true },
+      ]
+    : [
+        { path: '/dashboard', label: t('nav.dashboard') },
+        { path: '/notebook', label: t('nav.notebook') },
+        { path: '/#models', label: t('nav.models') },
+        { path: '/vectors', label: t('nav.vectors') },
+        { path: '/graphs', label: t('nav.graphs') },
+        { path: '/validation', label: t('nav.validation') },
+        { path: '/chemistry', label: t('nav.chemistry') },
+      ];
+
+  const isAtomsRoute = currentPath.startsWith('/chemistry/atoms');
+  const isOrbitalsRoute = currentPath.startsWith('/chemistry/orbitals');
+  const ctaPath = isChemLab
+    ? isOrbitalsRoute
+      ? '/chemistry'
+      : isAtomsRoute
+        ? '/chemistry/orbitals'
+        : '/chemistry/atoms'
+    : '/sims/projectile';
+  const ctaLabel = isChemLab
+    ? isOrbitalsRoute
+      ? t('cta.chemMolecules')
+      : isAtomsRoute
+        ? t('cta.chemOrbitals')
+        : t('cta.chemAtoms')
+    : t('cta.lab');
 
   const handleNav = (e: React.MouseEvent, path: string) => {
     e.preventDefault();
@@ -33,27 +60,65 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-5 sm:px-8">
         {/* Zone 1: Brand mark */}
         <a
-          href="#/"
-          onClick={(e) => handleNav(e, '/')}
+          href={isChemLab ? '#/chemistry' : '#/'}
+          onClick={(e) => handleNav(e, isChemLab ? '/chemistry' : '/')}
           className="flex shrink-0 items-center gap-2.5 text-foreground whitespace-nowrap"
         >
-          <svg viewBox="0 0 28 28" className="h-7 w-7 shrink-0" aria-hidden="true">
-            <path d="M4 24V4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M4 24h20" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M8 21c3.5-9 8-9 12-3" stroke="#1D4ED8" strokeWidth="1.8" fill="none" strokeLinecap="round" />
-            <circle cx="8" cy="21" r="2.2" fill="currentColor" />
-          </svg>
+          {isChemLab ? (
+            <svg viewBox="0 0 28 28" className="h-7 w-7 shrink-0" aria-hidden="true">
+              <circle cx="14" cy="14" r="2.3" fill="#0EA5E9" />
+              <ellipse
+                cx="14"
+                cy="14"
+                rx="10.5"
+                ry="4.2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                transform="rotate(30 14 14)"
+              />
+              <ellipse
+                cx="14"
+                cy="14"
+                rx="10.5"
+                ry="4.2"
+                fill="none"
+                stroke="#0EA5E9"
+                strokeWidth="1.4"
+                transform="rotate(-30 14 14)"
+              />
+              <ellipse
+                cx="14"
+                cy="14"
+                rx="10.5"
+                ry="4.2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                transform="rotate(90 14 14)"
+              />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 28 28" className="h-7 w-7 shrink-0" aria-hidden="true">
+              <path d="M4 24V4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <path d="M4 24h20" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <path d="M8 21c3.5-9 8-9 12-3" stroke="#1D4ED8" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+              <circle cx="8" cy="21" r="2.2" fill="currentColor" />
+            </svg>
+          )}
           <span className="font-display text-xl font-medium tracking-tight leading-none">
-            Physics Lab
+            {isChemLab ? 'Chemistry Lab' : 'Physics Lab'}
           </span>
         </a>
 
         {/* Zone 2: Clean single-line navigation */}
         <nav className="hidden items-center gap-6 text-[13px] font-medium text-muted-foreground md:flex">
           {navItems.map((item) => {
-            const active =
-              item.path === currentPath ||
-              (item.path !== '/' && !item.path.startsWith('/#') && currentPath.startsWith(item.path));
+            const active = item.exactOnly
+              ? currentPath === item.path ||
+                (item.path === '/chemistry' && currentPath.startsWith('/chemistry?'))
+              : item.path === currentPath ||
+                (item.path !== '/' && !item.path.startsWith('/#') && currentPath.startsWith(item.path));
             return (
               <a
                 key={item.path}
@@ -117,11 +182,11 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
           </div>
 
           <a
-            href="#/sims/projectile"
-            onClick={(e) => handleNav(e, '/sims/projectile')}
+            href={`#${ctaPath}`}
+            onClick={(e) => handleNav(e, ctaPath)}
             className="hidden sm:inline-flex items-center gap-2 rounded-full bg-foreground px-4 py-2 text-[13px] font-medium text-background transition-transform duration-200 hover:-translate-y-0.5 whitespace-nowrap shrink-0"
           >
-            <span>{t('cta.lab')}</span>
+            <span>{ctaLabel}</span>
             <span aria-hidden="true">→</span>
           </a>
 
@@ -150,11 +215,11 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               </a>
             ))}
             <a
-              href="#/sims/projectile"
-              onClick={(e) => handleNav(e, '/sims/projectile')}
+              href={`#${ctaPath}`}
+              onClick={(e) => handleNav(e, ctaPath)}
               className="mt-1 inline-flex items-center justify-center gap-2 rounded-full bg-foreground px-4 py-2.5 text-sm font-medium text-background"
             >
-              {t('cta.lab')} →
+              {ctaLabel} →
             </a>
           </nav>
         </div>

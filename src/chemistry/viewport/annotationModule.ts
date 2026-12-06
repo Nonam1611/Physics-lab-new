@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { MeasuredBondAngleItem } from '../geometryAnalytics';
+import type { IntermolecularVisualizationPlan } from '../intermolecularEngine';
 import type { AtomRecord, MeasurementReadout, MolecularSceneAnnotation } from '../types';
 
 export interface ProjectedLabel {
@@ -6,7 +8,7 @@ export interface ProjectedLabel {
   text: string;
   x: number;
   y: number;
-  kind: 'atom-label' | 'annotation' | 'measurement';
+  kind: 'atom-label' | 'annotation' | 'measurement' | 'interaction';
   atomId?: number;
 }
 
@@ -44,6 +46,8 @@ export function projectViewportOverlays(params: {
   isolatedAtomIds: Set<number> | null;
   annotations: MolecularSceneAnnotation[];
   measurement: MeasurementReadout | null;
+  intermolecularPlan?: IntermolecularVisualizationPlan | null;
+  selectedAngleHighlight?: MeasuredBondAngleItem | null;
   camera: THREE.Camera;
   width: number;
   height: number;
@@ -56,6 +60,8 @@ export function projectViewportOverlays(params: {
     isolatedAtomIds,
     annotations,
     measurement,
+    intermolecularPlan,
+    selectedAngleHighlight,
     camera,
     width,
     height,
@@ -143,6 +149,58 @@ export function projectViewportOverlays(params: {
         }
       }
     }
+  }
+
+  if (selectedAngleHighlight) {
+    const center = atomById.get(selectedAngleHighlight.centerId);
+    const a = atomById.get(selectedAngleHighlight.atomAId);
+    const b = atomById.get(selectedAngleHighlight.atomBId);
+    if (center && a && b) {
+      const midX = center.x + ((a.x - center.x) + (b.x - center.x)) * 0.28;
+      const midY = center.y + ((a.y - center.y) + (b.y - center.y)) * 0.28;
+      const midZ = center.z + ((a.z - center.z) + (b.z - center.z)) * 0.28;
+      const p = projectPoint(midX, midY, midZ, camera, width, height);
+      if (p.visible) {
+        out.push({
+          id: `vsepr_ang_${selectedAngleHighlight.id}`,
+          text: `${selectedAngleHighlight.actualDeg.toFixed(1)}°`,
+          x: p.x,
+          y: p.y,
+          kind: 'measurement',
+        });
+      }
+    }
+  }
+
+  if (intermolecularPlan && intermolecularPlan.supported) {
+    intermolecularPlan.links.forEach((lnk, idx) => {
+      const mx = (lnk.from[0] + lnk.to[0]) * 0.5;
+      const my = (lnk.from[1] + lnk.to[1]) * 0.5 + 0.16;
+      const mz = (lnk.from[2] + lnk.to[2]) * 0.5;
+      const p = projectPoint(mx, my, mz, camera, width, height);
+      if (p.visible) {
+        out.push({
+          id: `inter_lnk_${idx}`,
+          text: lnk.label,
+          x: p.x,
+          y: p.y,
+          kind: 'interaction',
+        });
+      }
+    });
+    intermolecularPlan.companionAtoms.forEach((ca, idx) => {
+      if (!ca.chargeTag) return;
+      const p = projectPoint(ca.position[0], ca.position[1] + 0.35, ca.position[2], camera, width, height);
+      if (p.visible) {
+        out.push({
+          id: `inter_ion_${idx}`,
+          text: ca.chargeTag,
+          x: p.x,
+          y: p.y,
+          kind: 'interaction',
+        });
+      }
+    });
   }
 
   return out;

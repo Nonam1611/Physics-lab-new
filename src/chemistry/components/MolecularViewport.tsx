@@ -38,6 +38,11 @@ import type {
   MoleculeData,
   SceneBuildStats,
 } from '../types';
+import type { MeasuredBondAngleItem } from '../geometryAnalytics';
+import {
+  renderIntermolecularAndAngleGroup,
+  type IntermolecularVisualizationPlan,
+} from '../intermolecularEngine';
 import { projectViewportOverlays, type ProjectedLabel } from '../viewport/annotationModule';
 import { createCameraController, type CameraController, type CameraSnapshot } from '../viewport/cameraModule';
 import {
@@ -96,6 +101,8 @@ interface MolecularViewportProps {
   onToggleProjection: () => void;
   onStatsChange?: (stats: SceneBuildStats) => void;
   skipNextAutoFitRef?: React.MutableRefObject<boolean>;
+  intermolecularPlan?: IntermolecularVisualizationPlan | null;
+  selectedAngleHighlight?: MeasuredBondAngleItem | null;
 }
 
 export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularViewportProps>(
@@ -123,6 +130,8 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
       onToggleProjection,
       onStatsChange,
       skipNextAutoFitRef,
+      intermolecularPlan = null,
+      selectedAngleHighlight = null,
     } = props;
 
     const mountRef = useRef<HTMLDivElement | null>(null);
@@ -151,6 +160,8 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
       hiddenAtomIds,
       isolatedAtomIds,
       measurement,
+      intermolecularPlan,
+      selectedAngleHighlight,
       onSelectPayload,
       onAtomDragCommit,
       onCameraCommit,
@@ -164,6 +175,8 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
       hiddenAtomIds,
       isolatedAtomIds,
       measurement,
+      intermolecularPlan,
+      selectedAngleHighlight,
       onSelectPayload,
       onAtomDragCommit,
       onCameraCommit,
@@ -181,6 +194,8 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
         hiddenAtomIds: hidden,
         isolatedAtomIds: isolated,
         measurement: meas,
+        intermolecularPlan: interPlan,
+        selectedAngleHighlight: angHi,
       } = latestRefs.current;
 
       const atoms: AtomRecord[] =
@@ -206,7 +221,13 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
           : true;
       const annotations = doc.annotations || [];
 
-      if (!showLabels && annotations.length === 0 && !meas) {
+      if (
+        !showLabels &&
+        annotations.length === 0 &&
+        !meas &&
+        !angHi &&
+        !(interPlan && interPlan.supported)
+      ) {
         if (lastOverlaySigRef.current !== '') {
           lastOverlaySigRef.current = '';
           setProjectedLabels([]);
@@ -222,6 +243,8 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
         isolatedAtomIds: isolated,
         annotations,
         measurement: meas,
+        intermolecularPlan: interPlan,
+        selectedAngleHighlight: angHi,
         camera: camCtrl.getActiveCamera(),
         width: mountEl.clientWidth,
         height: mountEl.clientHeight,
@@ -321,6 +344,7 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
         interactionCtrl.dispose();
         camCtrl.dispose();
         disposeObject3DResources(sceneCtrl.modelGroup);
+        disposeObject3DResources(sceneCtrl.intermolecularGroup);
         sceneCtrl.dispose();
         rendererCtrl.dispose();
         rendererCtrlRef.current = null;
@@ -519,13 +543,40 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
       syncProjectedOverlays();
     }, [measureAtomIds, bondDraftAtomId, toolMode, molecule, sceneDoc.annotations, syncProjectedOverlays]);
 
+    // Update 3D intermolecular companion molecule / dashed links & selected VSEPR angle arc
+    useEffect(() => {
+      const sceneCtrl = sceneCtrlRef.current;
+      const rendererCtrl = rendererCtrlRef.current;
+      const camCtrl = cameraCtrlRef.current;
+      if (!sceneCtrl || !rendererCtrl) return;
+
+      renderIntermolecularAndAngleGroup(
+        sceneCtrl.intermolecularGroup,
+        sceneDoc.model_type === 'molecule_3d' ? intermolecularPlan : null,
+        sceneDoc.model_type === 'molecule_3d' ? selectedAngleHighlight : null,
+        molecule,
+        rendererCtrl.isSoftwareGl
+      );
+
+      if (intermolecularPlan?.supported && camCtrl && sceneCtrl.intermolecularGroup.children.length > 0) {
+        camCtrl.fitToObject([sceneCtrl.modelGroup, sceneCtrl.intermolecularGroup]);
+      } else if (camCtrl && sceneCtrl.modelGroup.children.length > 0 && !intermolecularPlan) {
+        // Keep current view clean without framing GridHelper
+      }
+
+      rendererCtrl.requestRender();
+      syncProjectedOverlays();
+    }, [intermolecularPlan, selectedAngleHighlight, molecule, sceneDoc.model_type, syncProjectedOverlays]);
+
     useImperativeHandle(ref, () => ({
       setPreset(preset: CameraPresetKind) {
         cameraCtrlRef.current?.setPreset(preset);
       },
       fitToView() {
         const sceneCtrl = sceneCtrlRef.current;
-        if (sceneCtrl) cameraCtrlRef.current?.fitToObject(sceneCtrl.modelGroup);
+        if (sceneCtrl) {
+          cameraCtrlRef.current?.fitToObject([sceneCtrl.modelGroup, sceneCtrl.intermolecularGroup]);
+        }
       },
       resetCamera() {
         const sceneCtrl = sceneCtrlRef.current;
@@ -617,7 +668,7 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
               type="button"
               onClick={() => {
                 const s = sceneCtrlRef.current;
-                if (s) cameraCtrlRef.current?.fitToObject(s.modelGroup);
+                if (s) cameraCtrlRef.current?.fitToObject([s.modelGroup, s.intermolecularGroup]);
               }}
               title="Vừa khung nhìn (Fit to view)"
               className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
@@ -698,6 +749,19 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
                       transform: `translate(${lbl.x}px, ${lbl.y}px) translate(-50%, -100%)`,
                     }}
                     className="absolute left-0 top-0 rounded border border-amber-400 bg-[#091221] px-2 py-0.5 font-mono text-xs font-bold text-amber-300 shadow"
+                  >
+                    {lbl.text}
+                  </span>
+                );
+              }
+              if (lbl.kind === 'interaction') {
+                return (
+                  <span
+                    key={lbl.id}
+                    style={{
+                      transform: `translate(${lbl.x}px, ${lbl.y}px) translate(-50%, -100%)`,
+                    }}
+                    className="absolute left-0 top-0 rounded border border-violet-400 bg-[#0D1025] px-2 py-0.5 font-mono text-[11px] font-bold text-violet-200 shadow"
                   >
                     {lbl.text}
                   </span>
