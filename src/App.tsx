@@ -35,6 +35,9 @@ const AtomsLabPage = lazy(() =>
 const OrbitalsLabPage = lazy(() =>
   import('./pages/OrbitalsLabPage').then((m) => ({ default: m.OrbitalsLabPage }))
 );
+const CompoundsLabPage = lazy(() =>
+  import('./pages/CompoundsLabPage').then((m) => ({ default: m.CompoundsLabPage }))
+);
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -226,6 +229,9 @@ function AppShell() {
     }
     if (route.startsWith('/chemistry/orbitals')) {
       return <OrbitalsLabPage />;
+    }
+    if (route.startsWith('/chemistry/compounds')) {
+      return <CompoundsLabPage />;
     }
     if (route.startsWith('/chemistry/notebook')) {
       return <NotebookPage onNavigate={navigate} />;

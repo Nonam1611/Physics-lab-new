@@ -52,6 +52,7 @@ import { getElementBySymbol } from '../chemistry/elements';
 import { analyzeMoleculeGeometry } from '../chemistry/geometryAnalytics';
 import {
   buildIntermolecularPlan,
+  type IntermolecularArrangement,
   type IntermolecularMode,
 } from '../chemistry/intermolecularEngine';
 import {
@@ -179,6 +180,9 @@ export function ChemistryStudioPage() {
   const [annotationDraft, setAnnotationDraft] = useState('');
   const [rightTab, setRightTab] = useState<'schema' | 'inspect' | 'verify'>('schema');
   const [intermolecularMode, setIntermolecularMode] = useState<IntermolecularMode>('none');
+  const [intermolecularArrangement, setIntermolecularArrangement] =
+    useState<IntermolecularArrangement>('pair');
+  const [intermolecularOffset, setIntermolecularOffset] = useState<number>(0);
   const [selectedAngleHighlightId, setSelectedAngleHighlightId] = useState<string | null>(null);
   const [showOtherBondTypes, setShowOtherBondTypes] = useState<boolean>(false);
   const [verifyingExternal, setVerifyingExternal] = useState(false);
@@ -234,9 +238,18 @@ export function ChemistryStudioPage() {
   const intermolecularPlan = useMemo(
     () =>
       sceneDoc.model_type === 'molecule_3d'
-        ? buildIntermolecularPlan(activeMolecule, intermolecularMode)
+        ? buildIntermolecularPlan(activeMolecule, intermolecularMode, {
+            arrangement: intermolecularArrangement,
+            distanceOffset: intermolecularOffset,
+          })
         : null,
-    [sceneDoc.model_type, activeMolecule, intermolecularMode]
+    [
+      sceneDoc.model_type,
+      activeMolecule,
+      intermolecularMode,
+      intermolecularArrangement,
+      intermolecularOffset,
+    ]
   );
 
   const validation = useMemo(() => {
@@ -1267,26 +1280,119 @@ export function ChemistryStudioPage() {
 
                 {intermolecularPlan && (
                   <div
-                    className={`mt-2 rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
+                    className={`mt-2.5 rounded-lg border px-3 py-2.5 text-[11px] leading-relaxed ${
                       intermolecularPlan.supported
-                        ? 'border-violet-500/35 bg-violet-950/25'
-                        : 'border-amber-500/40 bg-amber-950/25'
+                        ? isLight
+                          ? 'border-violet-300 bg-violet-50/70 text-slate-800'
+                          : 'border-violet-500/35 bg-violet-950/25'
+                        : isLight
+                          ? 'border-amber-300 bg-amber-50/80 text-slate-800'
+                          : 'border-amber-500/40 bg-amber-950/25'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong className={intermolecularPlan.supported ? 'text-violet-200' : 'text-amber-300'}>
+                      <strong
+                        className={
+                          intermolecularPlan.supported
+                            ? isLight
+                              ? 'text-violet-800'
+                              : 'text-violet-200'
+                            : isLight
+                              ? 'text-amber-800'
+                              : 'text-amber-300'
+                        }
+                      >
                         {intermolecularPlan.title}
                       </strong>
-                      <span className="rounded border border-violet-400/30 bg-violet-500/15 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-violet-200">
+                      <span className="font-mono text-[10.5px] font-semibold tabular-nums text-cyan-400">
                         Năng lượng: {intermolecularPlan.energyRangeKjMol}
                       </span>
                     </div>
-                    <p className={`mt-1 ${mutedText}`}>
+
+                    {intermolecularPlan.supported && (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-y border-slate-500/20 py-2">
+                        <div className="inline-flex items-center rounded-md border border-slate-600/40 p-0.5 text-[10.5px]">
+                          <button
+                            type="button"
+                            onClick={() => setIntermolecularArrangement('pair')}
+                            className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                              intermolecularArrangement === 'pair'
+                                ? 'bg-cyan-500/25 text-cyan-300'
+                                : mutedText
+                            }`}
+                          >
+                            Cặp 2 phân tử
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIntermolecularArrangement('cluster')}
+                            className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                              intermolecularArrangement === 'cluster'
+                                ? 'bg-cyan-500/25 text-cyan-300'
+                                : mutedText
+                            }`}
+                          >
+                            Cụm mạng đa phân tử 3D
+                          </button>
+                        </div>
+
+                        <label className="flex flex-1 min-w-[200px] items-center gap-2 text-[10.5px]">
+                          <span className={`shrink-0 ${mutedText}`}>Khoảng cách Δd:</span>
+                          <input
+                            type="range"
+                            min={-0.5}
+                            max={1.5}
+                            step={0.05}
+                            value={intermolecularOffset}
+                            onChange={(e) => setIntermolecularOffset(Number(e.target.value))}
+                            className="h-1.5 flex-1 accent-cyan-400"
+                          />
+                          <span className="w-16 text-right font-mono tabular-nums text-cyan-400">
+                            {intermolecularOffset >= 0
+                              ? `+${intermolecularOffset.toFixed(2)}`
+                              : intermolecularOffset.toFixed(2)}{' '}
+                            Å
+                          </span>
+                          {intermolecularOffset !== 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setIntermolecularOffset(0)}
+                              className="text-[10px] underline decoration-dotted hover:text-cyan-400"
+                            >
+                              Đặt lại
+                            </button>
+                          )}
+                        </label>
+                      </div>
+                    )}
+
+                    <p className={`mt-1.5 ${mutedText}`}>
                       {intermolecularPlan.supported
                         ? intermolecularPlan.mechanism
                         : intermolecularPlan.reasonIfUnsupported}
                     </p>
-                    <p className="mt-1 text-[10.5px] text-cyan-300/90">
+
+                    {intermolecularPlan.supported && (
+                      <p
+                        className={`mt-1 text-[10.5px] font-medium ${
+                          intermolecularPlan.potentialRegime === 'repulsive'
+                            ? 'text-rose-400'
+                            : intermolecularPlan.potentialRegime === 'weak_attractive'
+                              ? 'text-amber-400'
+                              : isLight
+                                ? 'text-emerald-700'
+                                : 'text-emerald-300'
+                        }`}
+                      >
+                        Trạng thái lực tương tác: {intermolecularPlan.potentialNote}
+                      </p>
+                    )}
+
+                    <p className={`mt-1 text-[10.5px] ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                      <strong className="text-cyan-400">Cấu trúc &amp; sắp xếp (VI.4):</strong>{' '}
+                      {intermolecularPlan.structureImpact}
+                    </p>
+                    <p className={`mt-0.5 text-[10.5px] ${mutedText}`}>
                       <strong>Ảnh hưởng tính chất:</strong> {intermolecularPlan.physicalEffect}
                     </p>
                   </div>

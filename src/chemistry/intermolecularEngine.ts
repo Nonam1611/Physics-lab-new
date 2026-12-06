@@ -32,13 +32,20 @@ export interface CompanionBond3D {
   order: 1 | 2 | 3;
 }
 
+export type IntermolecularArrangement = 'pair' | 'cluster';
+
 export interface IntermolecularVisualizationPlan {
   mode: IntermolecularMode;
+  arrangement: IntermolecularArrangement;
+  distanceOffset: number;
+  potentialRegime: 'repulsive' | 'equilibrium' | 'weak_attractive';
+  potentialNote: string;
   supported: boolean;
   title: string;
   mechanism: string;
   energyRangeKjMol: string;
   physicalEffect: string;
+  structureImpact: string;
   reasonIfUnsupported?: string;
   companionAtoms: CompanionAtom3D[];
   companionBonds: CompanionBond3D[];
@@ -86,15 +93,71 @@ function isHBondElectronegative(el: string): boolean {
   return el === 'O' || el === 'N' || el === 'F';
 }
 
+function evalPotentialRegime(distanceOffset: number): {
+  regime: 'repulsive' | 'equilibrium' | 'weak_attractive';
+  note: string;
+} {
+  if (distanceOffset <= -0.25) {
+    return {
+      regime: 'repulsive',
+      note: `Ép gần (${distanceOffset.toFixed(2)} Å): Đám mây electron xen phủ gây lực ĐẨY tĩnh điện tăng vọt (r < r_cân bằng).`,
+    };
+  }
+  if (distanceOffset >= 0.45) {
+    return {
+      regime: 'weak_attractive',
+      note: `Kéo xa (+${distanceOffset.toFixed(2)} Å): Thế năng hút giảm nhanh theo khoảng cách (1/r³ hoặc 1/r⁶), dễ bay hơi khi gia nhiệt.`,
+    };
+  }
+  return {
+    regime: 'equilibrium',
+    note: `Vùng cực tiểu thế năng cân bằng (${distanceOffset >= 0 ? `+${distanceOffset.toFixed(2)}` : distanceOffset.toFixed(2)} Å): Lực hút và đẩy cân bằng tạo cấu trúc bền nhất.`,
+  };
+}
+
+function appendRotatedClone(
+  targetAtoms: CompanionAtom3D[],
+  targetBonds: CompanionBond3D[],
+  sourceAtoms: AtomRecord[],
+  sourceBonds: BondRecord[],
+  center: [number, number, number],
+  quat: THREE.Quaternion,
+  shift: THREE.Vector3
+) {
+  const baseIdx = targetAtoms.length;
+  const idxMap = new Map(sourceAtoms.map((a, i) => [a.id, baseIdx + i]));
+  for (const a of sourceAtoms) {
+    const p = new THREE.Vector3(a.x - center[0], a.y - center[1], a.z - center[2])
+      .applyQuaternion(quat)
+      .add(shift);
+    targetAtoms.push({
+      element: a.element,
+      position: [Number(p.x.toFixed(4)), Number(p.y.toFixed(4)), Number(p.z.toFixed(4))],
+    });
+  }
+  for (const b of sourceBonds) {
+    const ia = idxMap.get(b.a);
+    const ib = idxMap.get(b.b);
+    if (ia !== undefined && ib !== undefined) {
+      targetBonds.push({ a: ia, b: ib, order: b.order });
+    }
+  }
+}
+
 /**
  * Compute companion 3D positions & non-covalent interaction lines for the active molecule
  * WITHOUT mutating `molecule.atoms` or `molecule.bonds`.
  */
 export function buildIntermolecularPlan(
   molecule: MoleculeData | null,
-  mode: IntermolecularMode
+  mode: IntermolecularMode,
+  options?: { arrangement?: IntermolecularArrangement; distanceOffset?: number }
 ): IntermolecularVisualizationPlan | null {
   if (mode === 'none' || !molecule || molecule.atoms.length === 0) return null;
+
+  const arrangement: IntermolecularArrangement = options?.arrangement ?? 'pair';
+  const distanceOffset = Math.max(-0.5, Math.min(1.5, options?.distanceOffset ?? 0));
+  const pot = evalPotentialRegime(distanceOffset);
 
   const atoms = molecule.atoms;
   const bonds = molecule.bonds;
@@ -133,11 +196,16 @@ export function buildIntermolecularPlan(
     if (!bestDonor && acceptors.length === 0) {
       return {
         mode,
+        arrangement,
+        distanceOffset,
+        potentialRegime: pot.regime,
+        potentialNote: pot.note,
         supported: false,
         title: 'Liên kết Hydrogen (Đa phân tử)',
         mechanism: 'Yêu cầu H mang điện δ⁺ gắn vào nguyên tử âm điện lớn (F, O, N) tương tác với cặp e⁻ tự do của F, O, N.',
         energyRangeKjMol: '0 kJ/mol (Không hình thành)',
         physicalEffect: 'Các phân tử không phân cực như CH₄, C₆H₆, CO₂ không tạo được liên kết Hydrogen với nhau, nên có nhiệt độ sôi thấp hơn nhiều so với ancol/nước cùng khối lượng.',
+        structureImpact: 'Chỉ tương tác qua lực tán sắc London không định hướng → sắp xếp xếp khít theo hình khối đối xứng.',
         reasonIfUnsupported: `Phân tử ${molecule.formula} không có nguyên tử H gắn vào F, O hoặc N nên KHÔNG tạo liên kết Hydrogen. Hãy chuyển sang "Lực Van der Waals (London)" hoặc mở H₂O / C₂H₅OH / NH₃.`,
         companionAtoms: [],
         companionBonds: [],
@@ -146,90 +214,121 @@ export function buildIntermolecularPlan(
     }
 
     if (bestDonor) {
-      // Place a dimer companion (same molecule if it has acceptor, else H2O) aligned along X-H -> Y
-      const dir = vecNorm(
-        vecSub(
-          [bestDonor.hAtom.x, bestDonor.hAtom.y, bestDonor.hAtom.z],
-          [bestDonor.xAtom.x, bestDonor.xAtom.y, bestDonor.xAtom.z]
-        )
-      );
-      const hBondLen = 1.92; // Å realistic O-H···O / N-H···N distance
-      const acceptorPos: [number, number, number] = [
-        bestDonor.hAtom.x + dir[0] * hBondLen,
-        bestDonor.hAtom.y + dir[1] * hBondLen,
-        bestDonor.hAtom.z + dir[2] * hBondLen,
-      ];
-
-      // Build companion H2O or clean rotated dimer copy extending outward along +dir
+      const donorList: Array<{ xAtom: AtomRecord; hAtom: AtomRecord }> = [];
+      for (const b of bonds) {
+        const a = atomById.get(b.a);
+        const c = atomById.get(b.b);
+        if (!a || !c) continue;
+        if (a.element === 'H' && isHBondElectronegative(c.element)) donorList.push({ xAtom: c, hAtom: a });
+        else if (c.element === 'H' && isHBondElectronegative(a.element)) donorList.push({ xAtom: a, hAtom: c });
+      }
       const targetMolAcceptor = acceptors[0];
       if (targetMolAcceptor) {
-        // Use a rotated copy of activeMolecule shifted outward safely beyond bounding radius so zero clash occurs!
-        const companionOriginToAcceptor = vecSub(
-          [targetMolAcceptor.x, targetMolAcceptor.y, targetMolAcceptor.z],
-          center
-        );
-        const rawDir = vecNorm(
-          vecLen(companionOriginToAcceptor) > 0.1
-            ? companionOriginToAcceptor
-            : [1, 0.2, 0]
-        );
-        // Rotate companion so its inward vector (-rawDir) aligns with +dir (putting acceptor closest to donor H!)
-        const q = new THREE.Quaternion().setFromUnitVectors(
-          new THREE.Vector3(-rawDir[0], -rawDir[1], -rawDir[2]),
-          new THREE.Vector3(dir[0], dir[1], dir[2])
-        );
-        const rotAcc = new THREE.Vector3(
-          targetMolAcceptor.x - center[0],
-          targetMolAcceptor.y - center[1],
-          targetMolAcceptor.z - center[2]
-        ).applyQuaternion(q);
+        const cAtoms: CompanionAtom3D[] = [];
+        const cBonds: CompanionBond3D[] = [];
+        const links: InteractionLink3D[] = [];
+        const activeDonors = arrangement === 'cluster' ? donorList.slice(0, 3) : [bestDonor];
+        const hBondLen = Math.max(1.35, 1.92 + distanceOffset);
 
-        const shift = new THREE.Vector3(
-          acceptorPos[0] - rotAcc.x,
-          acceptorPos[1] - rotAcc.y,
-          acceptorPos[2] - rotAcc.z
-        );
+        for (const dn of activeDonors) {
+          const dir = vecNorm(vecSub([dn.hAtom.x, dn.hAtom.y, dn.hAtom.z], [dn.xAtom.x, dn.xAtom.y, dn.xAtom.z]));
+          const acceptorPos: [number, number, number] = [
+            dn.hAtom.x + dir[0] * hBondLen,
+            dn.hAtom.y + dir[1] * hBondLen,
+            dn.hAtom.z + dir[2] * hBondLen,
+          ];
+          const companionOriginToAcceptor = vecSub(
+            [targetMolAcceptor.x, targetMolAcceptor.y, targetMolAcceptor.z],
+            center
+          );
+          const rawDir = vecNorm(
+            vecLen(companionOriginToAcceptor) > 0.1 ? companionOriginToAcceptor : [1, 0.2, 0]
+          );
+          const q = new THREE.Quaternion().setFromUnitVectors(
+            new THREE.Vector3(-rawDir[0], -rawDir[1], -rawDir[2]),
+            new THREE.Vector3(dir[0], dir[1], dir[2])
+          );
+          const rotAcc = new THREE.Vector3(
+            targetMolAcceptor.x - center[0],
+            targetMolAcceptor.y - center[1],
+            targetMolAcceptor.z - center[2]
+          ).applyQuaternion(q);
 
-        // Push outward slightly if any companion atom overlaps primary atoms
-        const cAtoms: CompanionAtom3D[] = atoms.map((a) => {
-          const p = new THREE.Vector3(a.x - center[0], a.y - center[1], a.z - center[2])
-            .applyQuaternion(q)
-            .add(shift);
-          return {
-            element: a.element,
-            position: [Number(p.x.toFixed(4)), Number(p.y.toFixed(4)), Number(p.z.toFixed(4))],
-          };
-        });
-        const idxMap = new Map(atoms.map((a, i) => [a.id, i]));
-        const cBonds: CompanionBond3D[] = bonds
-          .map((b) => {
-            const ia = idxMap.get(b.a);
-            const ib = idxMap.get(b.b);
-            return ia !== undefined && ib !== undefined
-              ? { a: ia, b: ib, order: b.order }
-              : null;
-          })
-          .filter((x): x is CompanionBond3D => x !== null);
+          const shift = new THREE.Vector3(
+            acceptorPos[0] - rotAcc.x,
+            acceptorPos[1] - rotAcc.y,
+            acceptorPos[2] - rotAcc.z
+          );
+          appendRotatedClone(cAtoms, cBonds, atoms, bonds, center, q, shift);
+          links.push({
+            from: [dn.hAtom.x, dn.hAtom.y, dn.hAtom.z],
+            to: acceptorPos,
+            color: pot.regime === 'repulsive' ? '#F43F5E' : '#22D3EE',
+            label: `H···${targetMolAcceptor.element} (${hBondLen.toFixed(2)} Å)`,
+            distanceAngstrom: Number(hBondLen.toFixed(2)),
+          });
+        }
+
+        // In cluster mode, also coordinate 1 extra H-bond onto primary acceptor if H2O/NH3
+        if (arrangement === 'cluster' && acceptors.length > 0 && donorList.length < 3) {
+          const acc = acceptors[0];
+          const outAcc = vecNorm(vecSub([acc.x, acc.y, acc.z], center));
+          const accDir: [number, number, number] =
+            vecLen(vecSub([acc.x, acc.y, acc.z], center)) > 0.15 ? outAcc : [0, -1, 0];
+          const hTargetPos: [number, number, number] = [
+            acc.x + accDir[0] * hBondLen,
+            acc.y + accDir[1] * hBondLen,
+            acc.z + accDir[2] * hBondLen,
+          ];
+          const rawHDir = vecNorm(
+            vecSub([bestDonor.hAtom.x, bestDonor.hAtom.y, bestDonor.hAtom.z], center)
+          );
+          const q = new THREE.Quaternion().setFromUnitVectors(
+            new THREE.Vector3(rawHDir[0], rawHDir[1], rawHDir[2]),
+            new THREE.Vector3(-accDir[0], -accDir[1], -accDir[2])
+          );
+          const rotH = new THREE.Vector3(
+            bestDonor.hAtom.x - center[0],
+            bestDonor.hAtom.y - center[1],
+            bestDonor.hAtom.z - center[2]
+          ).applyQuaternion(q);
+          const shift = new THREE.Vector3(
+            hTargetPos[0] - rotH.x,
+            hTargetPos[1] - rotH.y,
+            hTargetPos[2] - rotH.z
+          );
+          appendRotatedClone(cAtoms, cBonds, atoms, bonds, center, q, shift);
+          links.push({
+            from: [acc.x, acc.y, acc.z],
+            to: hTargetPos,
+            color: pot.regime === 'repulsive' ? '#F43F5E' : '#22D3EE',
+            label: `${acc.element}···H (${hBondLen.toFixed(2)} Å)`,
+            distanceAngstrom: Number(hBondLen.toFixed(2)),
+          });
+        }
 
         return {
           mode,
+          arrangement,
+          distanceOffset,
+          potentialRegime: pot.regime,
+          potentialNote: pot.note,
           supported: true,
           title: `Liên kết Hydrogen (${bestDonor.xAtom.element}–H ··· ${targetMolAcceptor.element})`,
-          mechanism: `Nguyên tử H(${bestDonor.hAtom.id + 1}) mang điện dương δ⁺ hút tĩnh điện mạnh vào cặp electron tự do của ${targetMolAcceptor.element}(δ⁻) trên phân tử lân cận, góc ${bestDonor.xAtom.element}–H···${targetMolAcceptor.element} ≈ 180°.`,
+          mechanism: `Nguyên tử H(${bestDonor.hAtom.id + 1}) mang điện dương δ⁺ hút tĩnh điện định hướng vào cặp electron tự do của ${targetMolAcceptor.element}(δ⁻) trên phân tử lân cận, góc ${bestDonor.xAtom.element}–H···${targetMolAcceptor.element} ≈ 180°.`,
           energyRangeKjMol: '10 – 40 kJ/mol',
           physicalEffect: 'Làm tăng rõ rệt nhiệt độ sôi, nhiệt hoá hơi và khả năng hoà tan trong nước so với các phân tử không có liên kết Hydrogen.',
+          structureImpact:
+            molecule.canonicalFormula === 'H2O'
+              ? 'Mỗi phân tử H₂O tạo tới 4 liên kết Hydrogen theo kiểu tứ diện mở → tạo mạng lưới rỗng trong tinh thể nước đá (giải thích tại sao nước đá có khối lượng riêng nhỏ hơn nước lỏng).'
+              : 'Liên kết Hydrogen định hướng thẳng kéo các phân tử thành mạch liên kết (dimer hoặc chuỗi zig-zag), hạn chế chuyển động tự do nên tăng độ nhớt và nhiệt độ sôi.',
           companionAtoms: cAtoms,
           companionBonds: cBonds,
-          companionTag: `${molecule.formula} (phân tử lân cận)`,
-          links: [
-            {
-              from: [bestDonor.hAtom.x, bestDonor.hAtom.y, bestDonor.hAtom.z],
-              to: acceptorPos,
-              color: '#22D3EE',
-              label: `H···${targetMolAcceptor.element} (${hBondLen.toFixed(2)} Å)`,
-              distanceAngstrom: hBondLen,
-            },
-          ],
+          companionTag:
+            arrangement === 'cluster'
+              ? `Cụm mạng ${molecule.formula} (${links.length + 1} phân tử)`
+              : `${molecule.formula} (phân tử lân cận)`,
+          links,
         };
       }
     }
@@ -238,7 +337,7 @@ export function buildIntermolecularPlan(
     const acc = acceptors[0];
     let dir = vecNorm(vecSub([acc.x, acc.y, acc.z], center));
     if (vecLen(vecSub([acc.x, acc.y, acc.z], center)) < 0.1) dir = [0, 1, 0];
-    const hBondLen = 1.95;
+    const hBondLen = Math.max(1.35, 1.95 + distanceOffset);
     const hPos: [number, number, number] = [
       acc.x + dir[0] * hBondLen,
       acc.y + dir[1] * hBondLen,
@@ -250,7 +349,6 @@ export function buildIntermolecularPlan(
       hPos[1] + dir[1] * rOH,
       hPos[2] + dir[2] * rOH,
     ];
-    // Second H of H2O at ~104.5°
     const perp = new THREE.Vector3(dir[0], dir[1], dir[2]).cross(new THREE.Vector3(0, 1, 0));
     if (perp.lengthSq() < 1e-4) perp.set(1, 0, 0);
     perp.normalize();
@@ -262,11 +360,16 @@ export function buildIntermolecularPlan(
 
     return {
       mode,
+      arrangement,
+      distanceOffset,
+      potentialRegime: pot.regime,
+      potentialNote: pot.note,
       supported: true,
       title: `Liên kết Hydrogen chất nhận (${acc.element} ··· H–O–H)`,
       mechanism: `${molecule.formula} không tự cho H⁺ nhưng nguyên tử ${acc.element} có cặp e⁻ tự do đóng vai trò chất nhận liên kết Hydrogen từ phân tử nước (H₂O).`,
       energyRangeKjMol: '10 – 25 kJ/mol',
       physicalEffect: 'Giúp chất nhận cặp e⁻ (như axeton, ete, este, amin bậc 3) hoà tan tốt hơn trong dung môi nước.',
+      structureImpact: 'Các phân tử dung môi phân cực H₂O tự sắp xếp bao quanh tâm giàu mật độ electron (O/N/F) theo định hướng cầu nối H.',
       companionAtoms: [
         { element: 'O', position: oPos },
         { element: 'H', position: hPos },
@@ -288,9 +391,9 @@ export function buildIntermolecularPlan(
         {
           from: [acc.x, acc.y, acc.z],
           to: hPos,
-          color: '#22D3EE',
+          color: pot.regime === 'repulsive' ? '#F43F5E' : '#22D3EE',
           label: `${acc.element}···H (${hBondLen.toFixed(2)} Å)`,
-          distanceAngstrom: hBondLen,
+          distanceAngstrom: Number(hBondLen.toFixed(2)),
         },
       ],
     };
@@ -300,11 +403,16 @@ export function buildIntermolecularPlan(
     if (!geom.polarity.isPolar) {
       return {
         mode,
+        arrangement,
+        distanceOffset,
+        potentialRegime: pot.regime,
+        potentialNote: pot.note,
         supported: false,
         title: 'Lực Lưỡng cực – Lưỡng cực',
         mechanism: 'Hút tĩnh điện giữa đầu δ⁻ của phân tử phân cực này với đầu δ⁺ của phân tử phân cực khác.',
         energyRangeKjMol: '0 kJ/mol (Không có lưỡng cực vĩnh cửu)',
         physicalEffect: 'Do đối xứng hình học triệt tiêu mômen lưỡng cực (μ = 0), phân tử không có tương tác lưỡng cực–lưỡng cực mà tương tác bằng lực tán sắc London.',
+        structureImpact: 'Không ưu tiên định hướng đầu–đuôi theo trục điện trường vĩnh cửu; sự sắp xếp do lực tán sắc London và hình dạng không gian quyết định.',
         reasonIfUnsupported: `Phân tử ${molecule.formula} có tổng vectơ lưỡng cực triệt tiêu (μ ≈ 0, không phân cực) nên không tạo lực Lưỡng cực – Lưỡng cực vĩnh cửu. Hãy thử "Lực Van der Waals (London)" hoặc mở H₂O / NH₃ / C₂H₅OH.`,
         companionAtoms: [],
         companionBonds: [],
@@ -313,31 +421,27 @@ export function buildIntermolecularPlan(
     }
 
     const u = vecNorm(geom.polarity.dipoleVector);
-    // Shift second copy along dipole vector u so δ⁻(1) faces δ⁺(2) head-to-tail
-    const gap = Math.max(2.9, molRadius * 2 + 1.45);
-    const cAtoms: CompanionAtom3D[] = atoms.map((a) => ({
-      element: a.element,
-      position: [
-        Number((a.x + u[0] * gap).toFixed(4)),
-        Number((a.y + u[1] * gap).toFixed(4)),
-        Number((a.z + u[2] * gap).toFixed(4)),
-      ],
-    }));
-    const idxMap = new Map(atoms.map((a, i) => [a.id, i]));
-    const cBonds: CompanionBond3D[] = bonds
-      .map((b) => {
-        const ia = idxMap.get(b.a);
-        const ib = idxMap.get(b.b);
-        return ia !== undefined && ib !== undefined ? { a: ia, b: ib, order: b.order } : null;
-      })
-      .filter((x): x is CompanionBond3D => x !== null);
+    const gap = Math.max(2.15, molRadius * 2 + 1.45 + distanceOffset);
+    const cAtoms: CompanionAtom3D[] = [];
+    const cBonds: CompanionBond3D[] = [];
+    const links: InteractionLink3D[] = [];
 
-    // Find extreme δ⁻ atom on molecule 1 (max projection along u) and δ⁺ atom on molecule 2 (min projection along u)
+    const idQ = new THREE.Quaternion();
+    // Mol 2: Head-to-tail along +u
+    appendRotatedClone(
+      cAtoms,
+      cBonds,
+      atoms,
+      bonds,
+      center,
+      idQ,
+      new THREE.Vector3(center[0] + u[0] * gap, center[1] + u[1] * gap, center[2] + u[2] * gap)
+    );
+
     let neg1 = atoms[0];
     let bestMax = -Infinity;
-    let pos2Idx = 0;
+    let pos1 = atoms[0];
     let bestMin = Infinity;
-
     for (let i = 0; i < atoms.length; i++) {
       const a = atoms[i];
       const proj = (a.x - center[0]) * u[0] + (a.y - center[1]) * u[1] + (a.z - center[2]) * u[2];
@@ -347,59 +451,99 @@ export function buildIntermolecularPlan(
       }
       if (proj < bestMin) {
         bestMin = proj;
-        pos2Idx = i;
+        pos1 = a;
       }
     }
 
+    const posIdx = atoms.findIndex((a) => a.id === pos1.id);
+    const toPt = cAtoms[Math.max(0, posIdx)].position;
     const fromPt: [number, number, number] = [neg1.x, neg1.y, neg1.z];
-    const toPt = cAtoms[pos2Idx].position;
     const dist = Number(vecLen(vecSub(toPt, fromPt)).toFixed(2));
+    links.push({
+      from: fromPt,
+      to: toPt,
+      color: pot.regime === 'repulsive' ? '#F43F5E' : '#F59E0B',
+      label: `δ⁻···δ⁺ (${dist.toFixed(2)} Å)`,
+      distanceAngstrom: dist,
+    });
+
+    // Cluster mode: add antiparallel 3rd molecule sideways (head-to-tail antiparallel pair packing)
+    if (arrangement === 'cluster') {
+      const sideDir = new THREE.Vector3(u[0], u[1], u[2]).cross(new THREE.Vector3(0, 1, 0));
+      if (sideDir.lengthSq() < 1e-4) sideDir.set(0, 0, 1);
+      sideDir.normalize();
+      const sideDist = Math.max(2.6, molRadius * 2 + 1.05 + distanceOffset * 0.7);
+      const flipQ = new THREE.Quaternion().setFromAxisAngle(sideDir, Math.PI);
+      const base3 = cAtoms.length;
+      appendRotatedClone(
+        cAtoms,
+        cBonds,
+        atoms,
+        bonds,
+        center,
+        flipQ,
+        new THREE.Vector3(
+          center[0] + sideDir.x * sideDist,
+          center[1] + sideDir.y * sideDist,
+          center[2] + sideDir.z * sideDist
+        )
+      );
+      const negIdx = atoms.findIndex((a) => a.id === neg1.id);
+      const m3Pos = cAtoms[base3 + Math.max(0, negIdx)].position;
+      const dSide = Number(vecLen(vecSub(m3Pos, [pos1.x, pos1.y, pos1.z])).toFixed(2));
+      links.push({
+        from: [pos1.x, pos1.y, pos1.z],
+        to: m3Pos,
+        color: pot.regime === 'repulsive' ? '#F43F5E' : '#FBBF24',
+        label: `Đối cực ${dSide.toFixed(2)} Å`,
+        distanceAngstrom: dSide,
+      });
+    }
 
     return {
       mode,
+      arrangement,
+      distanceOffset,
+      potentialRegime: pot.regime,
+      potentialNote: pot.note,
       supported: true,
       title: 'Tương tác Lưỡng cực – Lưỡng cực (δ⁻ ··· δ⁺)',
       mechanism: 'Hai phân tử phân cực định hướng nối đuôi hoặc song song ngược chiều nhau sao cho cực âm (δ⁻) hút tĩnh điện cực dương (δ⁺) của phân tử lân cận.',
       energyRangeKjMol: '2 – 10 kJ/mol',
       physicalEffect: 'Phân tử phân cực có nhiệt độ nóng chảy và nhiệt độ sôi cao hơn phân tử không phân cực cùng khối lượng mol.',
+      structureImpact:
+        arrangement === 'cluster'
+          ? 'Trong pha lỏng và tinh thể phân tử, các lưỡng cực tự định hướng theo hàng nối đuôi (δ⁻···δ⁺) hoặc cặp song song ngược chiều để cực tiểu hoá thế năng tĩnh điện.'
+          : 'Các phân tử phân cực tự xoay chỉnh trục để cực trái dấu tiến gần nhau hơn cực cùng dấu, tạo trật tự định hướng cục bộ.',
       companionAtoms: cAtoms,
       companionBonds: cBonds,
-      companionTag: `${molecule.formula} (định hướng lưỡng cực)`,
-      links: [
-        {
-          from: fromPt,
-          to: toPt,
-          color: '#F59E0B',
-          label: `δ⁻···δ⁺ (${dist.toFixed(2)} Å)`,
-          distanceAngstrom: dist,
-        },
-      ],
+      companionTag:
+        arrangement === 'cluster'
+          ? `Mạng sắp xếp lưỡng cực (${molecule.formula})`
+          : `${molecule.formula} (định hướng lưỡng cực)`,
+      links,
     };
   }
 
   if (mode === 'vdw_london') {
-    // Universal London Dispersion force: place companion molecule shifted along X-axis at clean vdW contact (~3.4 Å)
     const dir: [number, number, number] = [1, 0.15, 0];
     const u = vecNorm(dir);
-    const shiftDist = Math.max(3.4, molRadius * 2 + 0.9);
-    const cAtoms: CompanionAtom3D[] = atoms.map((a) => ({
-      element: a.element,
-      position: [
-        Number((a.x + u[0] * shiftDist).toFixed(4)),
-        Number((a.y + u[1] * shiftDist).toFixed(4)),
-        Number((a.z + u[2] * shiftDist).toFixed(4)),
-      ],
-    }));
-    const idxMap = new Map(atoms.map((a, i) => [a.id, i]));
-    const cBonds: CompanionBond3D[] = bonds
-      .map((b) => {
-        const ia = idxMap.get(b.a);
-        const ib = idxMap.get(b.b);
-        return ia !== undefined && ib !== undefined ? { a: ia, b: ib, order: b.order } : null;
-      })
-      .filter((x): x is CompanionBond3D => x !== null);
+    const shiftDist = Math.max(2.6, molRadius * 2 + 0.9 + distanceOffset);
+    const cAtoms: CompanionAtom3D[] = [];
+    const cBonds: CompanionBond3D[] = [];
+    const idQ = new THREE.Quaternion();
 
-    // Connect 2 closest surface atom pairs between mol1 and mol2
+    appendRotatedClone(
+      cAtoms,
+      cBonds,
+      atoms,
+      bonds,
+      center,
+      idQ,
+      new THREE.Vector3(center[0] + u[0] * shiftDist, center[1] + u[1] * shiftDist, center[2] + u[2] * shiftDist)
+    );
+
+    const links: InteractionLink3D[] = [];
     const pairs: Array<{ a1: AtomRecord; pos2: [number, number, number]; d: number }> = [];
     for (const a1 of atoms) {
       for (const a2 of cAtoms) {
@@ -408,24 +552,70 @@ export function buildIntermolecularPlan(
       }
     }
     pairs.sort((p, q) => p.d - q.d);
-    const links: InteractionLink3D[] = pairs.slice(0, Math.min(2, pairs.length)).map((p, idx) => ({
-      from: [p.a1.x, p.a1.y, p.a1.z],
-      to: p.pos2,
-      color: idx === 0 ? '#A78BFA' : '#818CF8',
-      label: `London ${p.d.toFixed(2)} Å`,
-      distanceAngstrom: Number(p.d.toFixed(2)),
-    }));
+    for (const p of pairs.slice(0, Math.min(2, pairs.length))) {
+      links.push({
+        from: [p.a1.x, p.a1.y, p.a1.z],
+        to: p.pos2,
+        color: pot.regime === 'repulsive' ? '#F43F5E' : '#A78BFA',
+        label: `London ${p.d.toFixed(2)} Å`,
+        distanceAngstrom: Number(p.d.toFixed(2)),
+      });
+    }
+
+    if (arrangement === 'cluster') {
+      // Hexagonal close-packed 3rd neighbor at 60 deg in XY plane
+      const dir3 = vecNorm([0.5, 0.866, 0.1]);
+      const base3 = cAtoms.length;
+      appendRotatedClone(
+        cAtoms,
+        cBonds,
+        atoms,
+        bonds,
+        center,
+        idQ,
+        new THREE.Vector3(
+          center[0] + dir3[0] * shiftDist,
+          center[1] + dir3[1] * shiftDist,
+          center[2] + dir3[2] * shiftDist
+        )
+      );
+      let bestPair: { a1: AtomRecord; pos3: [number, number, number]; d: number } | null = null;
+      for (const a1 of atoms) {
+        for (let k = base3; k < cAtoms.length; k++) {
+          const d = vecLen(vecSub(cAtoms[k].position, [a1.x, a1.y, a1.z]));
+          if (!bestPair || d < bestPair.d) bestPair = { a1, pos3: cAtoms[k].position, d };
+        }
+      }
+      if (bestPair) {
+        links.push({
+          from: [bestPair.a1.x, bestPair.a1.y, bestPair.a1.z],
+          to: bestPair.pos3,
+          color: pot.regime === 'repulsive' ? '#F43F5E' : '#818CF8',
+          label: `London ${bestPair.d.toFixed(2)} Å`,
+          distanceAngstrom: Number(bestPair.d.toFixed(2)),
+        });
+      }
+    }
 
     return {
       mode,
+      arrangement,
+      distanceOffset,
+      potentialRegime: pot.regime,
+      potentialNote: pot.note,
       supported: true,
       title: 'Lực Van der Waals (Tán sắc London)',
       mechanism: 'Chuyển động tức thời của đám mây electron tạo ra lưỡng cực tạm thời (δ⁺/δ⁻), cảm ứng lên phân tử bên cạnh tạo lực hút yếu phổ quát tồn tại giữa MỌI phân tử.',
       energyRangeKjMol: '0,5 – 15 kJ/mol',
       physicalEffect: `Độ lớn tăng theo phân tử khối (${molecule.molecularWeight.toFixed(1)} g/mol) và diện tích tiếp xúc; quyết định nhiệt độ hoá lỏng khí hiếm & ankan không phân cực.`,
+      structureImpact:
+        'Vì lực tán sắc London không định hướng, các phân tử có xu hướng xếp khít tối đa (hình lục giác hoặc lập phương tâm diện) để tối đa hoá số điểm tiếp xúc bề mặt van der Waals.',
       companionAtoms: cAtoms,
       companionBonds: cBonds,
-      companionTag: `${molecule.formula} (lưỡng cực cảm ứng)`,
+      companionTag:
+        arrangement === 'cluster'
+          ? `Lớp xếp khít London (${molecule.formula})`
+          : `${molecule.formula} (lưỡng cực cảm ứng)`,
       links,
     };
   }
@@ -441,7 +631,7 @@ export function buildIntermolecularPlan(
   if (vecLen(vecSub([mostNegativeAtom.x, mostNegativeAtom.y, mostNegativeAtom.z], center)) < 0.1) {
     outDir = [0, -1, 0];
   }
-  const ionDist = 2.45;
+  const ionDist = Math.max(1.8, 2.45 + distanceOffset);
   const ionPos: [number, number, number] = [
     Number((mostNegativeAtom.x + outDir[0] * ionDist).toFixed(4)),
     Number((mostNegativeAtom.y + outDir[1] * ionDist).toFixed(4)),
@@ -449,9 +639,77 @@ export function buildIntermolecularPlan(
   ];
 
   const isPolar = geom.polarity.isPolar;
+  const cAtoms: CompanionAtom3D[] = [
+    {
+      element: 'Na',
+      position: ionPos,
+      chargeTag: 'Na⁺',
+      customRadius: 0.44,
+      customColor: '#A855F7',
+    },
+  ];
+  const cBonds: CompanionBond3D[] = [];
+  const links: InteractionLink3D[] = [
+    {
+      from: [mostNegativeAtom.x, mostNegativeAtom.y, mostNegativeAtom.z],
+      to: ionPos,
+      color: pot.regime === 'repulsive' ? '#F43F5E' : '#E879F9',
+      label: `Na⁺···${mostNegativeAtom.element} (${ionDist.toFixed(2)} Å)`,
+      distanceAngstrom: Number(ionDist.toFixed(2)),
+    },
+  ];
+
+  if (arrangement === 'cluster') {
+    // Place 2 additional solvating molecules oriented toward the Na+ ion to form a 3D solvation shell
+    const orthoA = new THREE.Vector3(outDir[0], outDir[1], outDir[2])
+      .cross(new THREE.Vector3(0, 1, 0));
+    if (orthoA.lengthSq() < 1e-4) orthoA.set(1, 0, 0);
+    orthoA.normalize();
+    const orthoB = new THREE.Vector3().crossVectors(
+      new THREE.Vector3(outDir[0], outDir[1], outDir[2]),
+      orthoA
+    ).normalize();
+
+    const radialDist = Math.max(ionDist + 0.35, molRadius + 1.5 + distanceOffset * 0.5);
+    const inDirBase = vecNorm(
+      vecSub([mostNegativeAtom.x, mostNegativeAtom.y, mostNegativeAtom.z], center)
+    );
+    const safeInDir =
+      vecLen(vecSub([mostNegativeAtom.x, mostNegativeAtom.y, mostNegativeAtom.z], center)) > 0.1
+        ? inDirBase
+        : [0, 1, 0];
+
+    for (const dirVec of [orthoA, orthoB]) {
+      const targetOut = new THREE.Vector3(
+        ionPos[0] + dirVec.x * radialDist,
+        ionPos[1] + dirVec.y * radialDist,
+        ionPos[2] + dirVec.z * radialDist
+      );
+      const q = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(safeInDir[0], safeInDir[1], safeInDir[2]),
+        dirVec.clone().negate()
+      );
+      const baseIdx = cAtoms.length;
+      appendRotatedClone(cAtoms, cBonds, atoms, bonds, center, q, targetOut);
+      const negOrigIdx = atoms.findIndex((a) => a.id === mostNegativeAtom.id);
+      const shellNegPos = cAtoms[baseIdx + Math.max(0, negOrigIdx)].position;
+      const dIon = Number(vecLen(vecSub(shellNegPos, ionPos)).toFixed(2));
+      links.push({
+        from: ionPos,
+        to: shellNegPos,
+        color: pot.regime === 'repulsive' ? '#F43F5E' : '#C084FC',
+        label: `Solvat ${dIon.toFixed(2)} Å`,
+        distanceAngstrom: dIon,
+      });
+    }
+  }
 
   return {
     mode,
+    arrangement,
+    distanceOffset,
+    potentialRegime: pot.regime,
+    potentialNote: pot.note,
     supported: true,
     title: isPolar
       ? `Tương tác Ion – Lưỡng cực (Na⁺ ··· ${mostNegativeAtom.element} δ⁻)`
@@ -461,26 +719,15 @@ export function buildIntermolecularPlan(
       : `Điện trường của ion Na⁺ làm biến dạng đám mây electron của phân tử không phân cực tạo tương tác ion – lưỡng cực cảm ứng yếu hơn.`,
     energyRangeKjMol: isPolar ? '40 – 150 kJ/mol' : '10 – 25 kJ/mol',
     physicalEffect: 'Giải thích quá trình hoà tan tinh thể muối ion (như NaCl) trong nước nhờ năng lượng hiđrat hoá lớn.',
-    companionAtoms: [
-      {
-        element: 'Na',
-        position: ionPos,
-        chargeTag: 'Na⁺',
-        customRadius: 0.44,
-        customColor: '#A855F7',
-      },
-    ],
-    companionBonds: [],
-    companionTag: 'Cation Na⁺ (solvat hoá)',
-    links: [
-      {
-        from: [mostNegativeAtom.x, mostNegativeAtom.y, mostNegativeAtom.z],
-        to: ionPos,
-        color: '#E879F9',
-        label: `Na⁺···${mostNegativeAtom.element} (${ionDist.toFixed(2)} Å)`,
-        distanceAngstrom: ionDist,
-      },
-    ],
+    structureImpact:
+      arrangement === 'cluster'
+        ? 'Các phân tử dung môi phân cực quay toàn bộ đầu δ⁻ hướng tâm vào ion Na⁺ tạo lớp vỏ phối trí (hiđrat hoá) bền vững tách rời ion khỏi mạng tinh thể muối.'
+        : 'Ion trung tâm làm định hướng mạnh các lưỡng cực lân cận hướng cực trái dấu về phía mình.',
+    companionAtoms: cAtoms,
+    companionBonds: cBonds,
+    companionTag:
+      arrangement === 'cluster' ? 'Lớp vỏ solvat hoá quanh Na⁺' : 'Cation Na⁺ (solvat hoá)',
+    links,
   };
 }
 

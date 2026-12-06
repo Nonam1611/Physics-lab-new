@@ -101,6 +101,17 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
           : 'Hình dạng orbital 3D, mặt nút & mô phỏng xen phủ tạo liên kết σ, π, δ',
         path: '/chemistry/orbitals',
       },
+      {
+        id: 'tool-chemistry-compounds',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · Compounds, Ionic Structures, pH & Reactions'
+          : 'Chemistry Lab · Hợp chất, CTCT Ion, pH & Cân bằng Phản ứng (23 kiểu)',
+        subtitle: lang === 'en'
+          ? 'Functional groups, equation balancer, ΔH° enthalpy & redox shift'
+          : 'Nhóm chức, cân bằng PTHH, biến thiên năng lượng ΔH° & 23 loại phản ứng',
+        path: '/chemistry/compounds',
+      },
     ];
 
     const matchingTools = q

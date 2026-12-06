@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Atom, Layers, Sparkles } from 'lucide-react';
 import {
+  classifyCompound,
+  detectFunctionalGroupsFromMolecule,
+} from '../compoundAnalytics';
+import {
   analyzeMolecularFormulas,
   type Diagram2DAtom,
   type Diagram2DBond,
@@ -36,6 +40,14 @@ export function ChemicalFormulasPanel({
   const [condensedCtct, setCondensedCtct] = useState<boolean>(false);
 
   const analysis = useMemo(() => analyzeMolecularFormulas(molecule), [molecule]);
+  const functionalGroups = useMemo(
+    () => detectFunctionalGroupsFromMolecule(molecule),
+    [molecule]
+  );
+  const compoundClass = useMemo(
+    () => (molecule ? classifyCompound(molecule.formula || molecule.canonicalFormula) : null),
+    [molecule]
+  );
 
   const activeSelectionAtom = useMemo(() => {
     if (!analysis || selectedAtomIds.length === 0) return null;
@@ -543,8 +555,25 @@ export function ChemicalFormulasPanel({
 
             <div className="mt-2 border-t border-slate-700/35 pt-2 font-mono text-[10.5px]">
               <span className={mutedText}>Thu gọn: </span>
-              <span className="text-cyan-200">{analysis.condensedText}</span>
+              <span className="text-cyan-400">{analysis.condensedText}</span>
             </div>
+
+            {compoundClass && (
+              <div className="mt-2 border-t border-slate-700/35 pt-2 text-[11px] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={mutedText}>Phân loại hợp chất:</span>
+                  <strong className="text-emerald-400">{compoundClass.categoryLabelVi}</strong>
+                </div>
+                {functionalGroups.length > 0 && (
+                  <div className={mutedText}>
+                    <span>Nhóm chức nhận diện: </span>
+                    <strong className="text-cyan-400">
+                      {functionalGroups.map((g) => `${g.nameVi} (${g.symbol})`).join(' · ')}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -543,6 +543,8 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
       syncProjectedOverlays();
     }, [measureAtomIds, bondDraftAtomId, toolMode, molecule, sceneDoc.annotations, syncProjectedOverlays]);
 
+    const lastFittedInterKeyRef = useRef<string>('');
+
     // Update 3D intermolecular companion molecule / dashed links & selected VSEPR angle arc
     useEffect(() => {
       const sceneCtrl = sceneCtrlRef.current;
@@ -558,11 +560,14 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
         rendererCtrl.isSoftwareGl
       );
 
-      if (intermolecularPlan?.supported && camCtrl && sceneCtrl.intermolecularGroup.children.length > 0) {
+      const nextInterKey =
+        intermolecularPlan?.supported && sceneCtrl.intermolecularGroup.children.length > 0
+          ? `${molecule?.canonicalFormula ?? ''}:${intermolecularPlan.mode}:${intermolecularPlan.arrangement}`
+          : '';
+      if (nextInterKey && nextInterKey !== lastFittedInterKeyRef.current && camCtrl) {
         camCtrl.fitToObject([sceneCtrl.modelGroup, sceneCtrl.intermolecularGroup]);
-      } else if (camCtrl && sceneCtrl.modelGroup.children.length > 0 && !intermolecularPlan) {
-        // Keep current view clean without framing GridHelper
       }
+      lastFittedInterKeyRef.current = nextInterKey;
 
       rendererCtrl.requestRender();
       syncProjectedOverlays();

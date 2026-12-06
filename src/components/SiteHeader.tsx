@@ -19,6 +19,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
         { path: '/chemistry', label: t('nav.chem.molecules'), exactOnly: true },
         { path: '/chemistry/atoms', label: t('nav.chem.atoms') },
         { path: '/chemistry/orbitals', label: t('nav.chem.orbitals') },
+        { path: '/chemistry/compounds', label: t('nav.chem.compounds') },
         { path: '/chemistry/notebook', label: t('nav.notebook') },
         { path: '/', label: t('nav.chem.physics'), exactOnly: true },
       ]
@@ -34,19 +35,24 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
 
   const isAtomsRoute = currentPath.startsWith('/chemistry/atoms');
   const isOrbitalsRoute = currentPath.startsWith('/chemistry/orbitals');
+  const isCompoundsRoute = currentPath.startsWith('/chemistry/compounds');
   const ctaPath = isChemLab
-    ? isOrbitalsRoute
+    ? isCompoundsRoute
       ? '/chemistry'
-      : isAtomsRoute
-        ? '/chemistry/orbitals'
-        : '/chemistry/atoms'
+      : isOrbitalsRoute
+        ? '/chemistry/compounds'
+        : isAtomsRoute
+          ? '/chemistry/orbitals'
+          : '/chemistry/atoms'
     : '/sims/projectile';
   const ctaLabel = isChemLab
-    ? isOrbitalsRoute
+    ? isCompoundsRoute
       ? t('cta.chemMolecules')
-      : isAtomsRoute
-        ? t('cta.chemOrbitals')
-        : t('cta.chemAtoms')
+      : isOrbitalsRoute
+        ? t('cta.chemCompounds')
+        : isAtomsRoute
+          ? t('cta.chemOrbitals')
+          : t('cta.chemAtoms')
     : t('cta.lab');
 
   const handleNav = (e: React.MouseEvent, path: string) => {
