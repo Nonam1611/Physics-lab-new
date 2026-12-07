@@ -151,7 +151,10 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
 
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 460);
-    renderer.setSize(w, h);
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -255,15 +258,26 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     requestRenderRef.current = requestRender;
     controls.addEventListener('change', requestRender);
 
+    let resizeRafId = 0;
+    let lastObsW = 0;
+    let lastObsH = 0;
     const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const nw = Math.max(Math.floor(entry.contentRect.width), 240);
-        const nh = Math.max(Math.floor(entry.contentRect.height), 260);
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      const nw = Math.max(Math.floor(entry.contentRect.width), 240);
+      const nh = Math.max(Math.floor(entry.contentRect.height), 260);
+      if (nw === lastObsW && nh === lastObsH) return;
+      lastObsW = nw;
+      lastObsH = nh;
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (disposed) return;
         camera.aspect = nw / nh;
         camera.updateProjectionMatrix();
-        renderer.setSize(nw, nh);
+        renderer.setSize(nw, nh, false);
         requestRender();
-      }
+      });
     });
     ro.observe(container);
 
@@ -275,6 +289,7 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
+      cancelAnimationFrame(resizeRafId);
       clearTimeout(frameId);
       ro.disconnect();
       controls.removeEventListener('change', requestRender);

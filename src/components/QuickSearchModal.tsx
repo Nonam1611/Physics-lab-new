@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Compass, Search, X } from 'lucide-react';
 import { MODELS_CATALOG } from '../data/catalog';
+import { ALL_CURRICULUM_TOPICS } from '../chemistry/microworld/microWorldData';
 import { useI18n } from '../i18n/translations';
 
 interface QuickSearchModalProps {
@@ -111,6 +112,35 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
           : 'Nhóm chức, cân bằng PTHH, biến thiên năng lượng ΔH° & 23 loại phản ứng',
         path: '/chemistry/compounds',
       },
+      {
+        id: 'tool-chemistry-microworld',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · Micro-World 3D & Grade 11–12 Curriculum (18 units)'
+          : 'Chemistry Lab · Thế giới Vi mô 3D & 18 Chuyên đề Hóa 11–12',
+        subtitle: lang === 'en'
+          ? '5-zone Sci-Fi 3D workbench, reaction trajectories, IR/MS spectra, Nernst & Faraday'
+          : 'Không gian vi mô 3D 5 vùng, phản ứng động, phổ IR/MS, Kc, pH, Điện hóa & Phức chất',
+        path: '/chemistry/microworld',
+      },
+      {
+        id: 'tool-chemistry-nuclear',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · Nuclear Systems 3D Simulator (Chernobyl & Modern Safety)'
+          : 'Chemistry Lab · Mô phỏng Hệ thống Hạt nhân 3D (Chernobyl & An toàn PWR)',
+        subtitle: lang === 'en'
+          ? '2D, 3D & Split-Screen Chernobyl RBMK-1000 & IAEA INSAG-10 Defence in Depth simulator'
+          : 'Tái hiện Chernobyl RBMK-1000 & Kiến trúc Phòng vệ 5 tầng IAEA INSAG-10 trên 2D/3D đồng bộ',
+        path: '/chemistry/nuclear',
+      },
+      ...ALL_CURRICULUM_TOPICS.map((topic) => ({
+        id: `tool-chem-${topic.id}`,
+        kind: 'tool' as const,
+        title: `Hóa ${topic.grade} · ${topic.titleVi}`,
+        subtitle: `${topic.shortDescVi} · ${topic.conceptsVi.join(', ')}`,
+        path: `/chemistry/microworld?topic=${encodeURIComponent(topic.id)}`,
+      })),
       {
         id: 'tool-terms',
         kind: 'tool',

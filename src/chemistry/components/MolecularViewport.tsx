@@ -321,10 +321,20 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
       interactionCtrlRef.current = interactionCtrl;
 
       let resizeTimer = 0;
+      let resizeRafId = 0;
+      let lastObsW = 0;
+      let lastObsH = 0;
       const ro = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          const w = Math.max(Math.floor(entry.contentRect.width), 200);
-          const h = Math.max(Math.floor(entry.contentRect.height), 200);
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const w = Math.max(Math.floor(entry.contentRect.width), 200);
+        const h = Math.max(Math.floor(entry.contentRect.height), 200);
+        if (w === lastObsW && h === lastObsH) return;
+        lastObsW = w;
+        lastObsH = h;
+        if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
+        resizeRafId = window.requestAnimationFrame(() => {
+          resizeRafId = 0;
           rendererCtrl.setSize(w, h);
           camCtrl.resize(w, h);
           rendererCtrl.requestRender();
@@ -332,13 +342,14 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
           resizeTimer = window.setTimeout(() => {
             setViewportDims({ w, h });
           }, 120);
-        }
+        });
       });
       ro.observe(mountEl);
 
       rendererCtrl.requestRender();
 
       return () => {
+        window.cancelAnimationFrame(resizeRafId);
         window.clearTimeout(resizeTimer);
         ro.disconnect();
         interactionCtrl.dispose();

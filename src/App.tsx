@@ -35,6 +35,12 @@ const OrbitalsLabPage = lazy(() =>
 const CompoundsLabPage = lazy(() =>
   import('./pages/CompoundsLabPage').then((m) => ({ default: m.CompoundsLabPage }))
 );
+const MicroWorldLabPage = lazy(() =>
+  import('./pages/MicroWorldLabPage').then((m) => ({ default: m.MicroWorldLabPage }))
+);
+const NuclearSimulatorPage = lazy(() =>
+  import('./pages/NuclearSimulatorPage').then((m) => ({ default: m.NuclearSimulatorPage }))
+);
 const TermsPage = lazy(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.TermsPage }))
 );
@@ -241,6 +247,12 @@ function AppShell() {
     }
     if (route.startsWith('/chemistry/compounds')) {
       return <CompoundsLabPage />;
+    }
+    if (route.startsWith('/chemistry/microworld')) {
+      return <MicroWorldLabPage />;
+    }
+    if (route.startsWith('/chemistry/nuclear')) {
+      return <NuclearSimulatorPage />;
     }
     if (route.startsWith('/chemistry?')) {
       return <ChemistryStudioPage />;

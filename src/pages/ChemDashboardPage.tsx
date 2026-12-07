@@ -229,6 +229,74 @@ export function ChemDashboardPage({ onNavigate }: ChemDashboardPageProps) {
           })}
         </section>
 
+        {/* Micro-World 3D & Grade 11-12 Curriculum Lab Launcher */}
+        <section className="mt-6 rounded-2xl border border-cyan-400/35 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-cyan-300">
+                {isEn
+                  ? 'Micro-World 3D · 6 Subsystems · 18 Grade 11–12 Units'
+                  : 'Thế giới Vi mô 3D · 6 Phân hệ · 18 Chuyên đề Hóa 11–12'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? 'Micro-World 3D & Grade 11–12 Workbench'
+                  : 'Phòng Lab Thế giới Vi mô 3D & Chuyên sâu Hóa 11–12'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Dedicated 5-zone Sci-Fi workbench uniting 3D reaction trajectories, coordination complexes, crystal lattices, Le Chatelier ICE tables, virtual pH titration, Galvanic/Faraday cells, and interactive IR & MS spectra.'
+                  : 'Không gian thí nghiệm 5 vùng tích hợp chuyển động 3D phản ứng, phức chất, tinh thể kim loại cùng máy đo pH, bảng ICE Le Chatelier, pin Galvani/Faraday và phổ hồng ngoại IR – khối phổ MS Hóa 11–12.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/microworld"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/microworld');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 text-xs font-semibold text-[#040814] transition-colors hover:bg-cyan-300 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Launch Micro-World 3D' : 'Mở Thế giới Vi mô 3D'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
+        {/* Nuclear Systems 3D Simulator Launcher */}
+        <section className="mt-4 rounded-2xl border border-amber-400/35 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-amber-300">
+                {isEn
+                  ? 'Nuclear Systems 3D · Chernobyl RBMK-1000 & Modern PWR Safety'
+                  : 'Mô phỏng Hạt nhân 3D · Chernobyl RBMK-1000 & An toàn PWR Hiện đại'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? 'Nuclear Systems 3D Simulator (2D · 3D · Split-Screen)'
+                  : 'Hệ thống Mô phỏng Hạt nhân 3D (2D · 3D · Split-Screen)'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Independent educational nuclear sandbox comparing Chernobyl RBMK-1000 historical dynamics and modern PWR 5-layer Defence in Depth (IAEA INSAG-7 & INSAG-10) across synchronized 2D schematics and 3D cutaways.'
+                  : 'Phòng thí nghiệm mô phỏng hạt nhân độc lập đối chiếu tái hiện lịch sử Chernobyl RBMK-1000 và kiến trúc an toàn 5 tầng Defence in Depth (IAEA INSAG-7 & INSAG-10) trên cả sơ đồ 2D và mặt cắt 3D đồng bộ.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/nuclear"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/nuclear');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-xs font-semibold text-[#040814] transition-colors hover:bg-amber-300 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Launch Nuclear 3D' : 'Mở Mô phỏng Hạt nhân 3D'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
         {/* Saved 3D Models (when user has saved scenes) */}
         {savedModels.length > 0 && (
           <section className="mt-10">

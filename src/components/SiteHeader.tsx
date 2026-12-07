@@ -22,6 +22,8 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
         { path: '/chemistry/atoms', label: t('nav.chem.atoms') },
         { path: '/chemistry/orbitals', label: t('nav.chem.orbitals') },
         { path: '/chemistry/compounds', label: t('nav.chem.compounds') },
+        { path: '/chemistry/microworld', label: t('nav.chem.microworld') },
+        { path: '/chemistry/nuclear', label: t('nav.chem.nuclear') },
         { path: '/', label: t('nav.chem.physics'), exactOnly: true },
       ]
     : [
@@ -36,29 +38,39 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
   const isAtomsRoute = currentPath.startsWith('/chemistry/atoms');
   const isOrbitalsRoute = currentPath.startsWith('/chemistry/orbitals');
   const isCompoundsRoute = currentPath.startsWith('/chemistry/compounds');
+  const isMicroWorldRoute = currentPath.startsWith('/chemistry/microworld');
+  const isNuclearRoute = currentPath.startsWith('/chemistry/nuclear');
 
   const ctaPath = isChemLab
-    ? isCompoundsRoute
+    ? isNuclearRoute
       ? '/chemistry/molecules'
-      : isOrbitalsRoute
-        ? '/chemistry/compounds'
-        : isAtomsRoute
-          ? '/chemistry/orbitals'
-          : isMoleculesRoute
-            ? '/chemistry/atoms'
-            : '/chemistry/molecules'
+      : isMicroWorldRoute
+        ? '/chemistry/nuclear'
+        : isCompoundsRoute
+          ? '/chemistry/microworld'
+          : isOrbitalsRoute
+            ? '/chemistry/compounds'
+            : isAtomsRoute
+              ? '/chemistry/orbitals'
+              : isMoleculesRoute
+                ? '/chemistry/atoms'
+                : '/chemistry/molecules'
     : '/sims/projectile';
 
   const ctaLabel = isChemLab
-    ? isCompoundsRoute
+    ? isNuclearRoute
       ? t('cta.chemMolecules')
-      : isOrbitalsRoute
-        ? t('cta.chemCompounds')
-        : isAtomsRoute
-          ? t('cta.chemOrbitals')
-          : isMoleculesRoute
-            ? t('cta.chemAtoms')
-            : t('cta.chemMolecules')
+      : isMicroWorldRoute
+        ? t('cta.chemNuclear')
+        : isCompoundsRoute
+          ? t('cta.chemMicroWorld')
+          : isOrbitalsRoute
+            ? t('cta.chemCompounds')
+            : isAtomsRoute
+              ? t('cta.chemOrbitals')
+              : isMoleculesRoute
+                ? t('cta.chemAtoms')
+                : t('cta.chemMolecules')
     : t('cta.lab');
 
   const handleNav = (e: React.MouseEvent, path: string) => {

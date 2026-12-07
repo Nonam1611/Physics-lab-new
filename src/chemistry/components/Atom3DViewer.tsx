@@ -31,7 +31,10 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 440);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setSize(w, h);
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -141,19 +144,30 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     };
     rafId = requestAnimationFrame(animate);
 
+    let resizeRafId = 0;
+    let lastObsW = 0;
+    let lastObsH = 0;
     const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const nw = Math.max(Math.floor(entry.contentRect.width), 200);
-        const nh = Math.max(Math.floor(entry.contentRect.height), 200);
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      const nw = Math.max(Math.floor(entry.contentRect.width), 200);
+      const nh = Math.max(Math.floor(entry.contentRect.height), 200);
+      if (nw === lastObsW && nh === lastObsH) return;
+      lastObsW = nw;
+      lastObsH = nh;
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
         camera.aspect = nw / nh;
         camera.updateProjectionMatrix();
-        renderer.setSize(nw, nh);
-      }
+        renderer.setSize(nw, nh, false);
+      });
     });
     ro.observe(container);
 
     return () => {
       cancelAnimationFrame(rafId);
+      cancelAnimationFrame(resizeRafId);
       ro.disconnect();
       controls.dispose();
       rootGroup.traverse((obj) => {
