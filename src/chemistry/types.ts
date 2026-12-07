@@ -1,4 +1,4 @@
-export type GeometrySourceKind = 'verified_reference' | 'pubchem_3d' | 'calculated';
+export type GeometrySourceKind = 'verified_reference' | 'pubchem_3d' | 'molview_3d' | 'calculated';
 
 export type DisplayMode = 'ball-and-stick' | 'space-filling' | 'wireframe';
 

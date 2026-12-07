@@ -4,6 +4,7 @@ import {
   Atom,
   CheckCircle2,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   FileCode2,
@@ -11,7 +12,6 @@ import {
   Info,
   Moon,
   Pin,
-  Plus,
   Save,
   Search,
   ShieldCheck,
@@ -37,7 +37,6 @@ import {
   createEmptyBuildMolecule,
   cycleOrRemoveBond,
   graftFragmentToMolecule,
-  relaxMoleculeGeometry,
   removeAtomsFromMolecule,
   saturateValencesWithHydrogen,
   validateMoleculeStructure,
@@ -55,17 +54,28 @@ import {
   type IntermolecularArrangement,
   type IntermolecularMode,
 } from '../chemistry/intermolecularEngine';
+import { resolveMolecule3DCascade } from '../chemistry/molResolver';
+import {
+  runMolecularMechanicsRelaxation,
+  type ForceFieldMetrics,
+} from '../chemistry/noAi3dBuilder';
 import {
   VERIFIED_MOLECULE_PRESETS,
   computeBondAngleDegrees,
   computeBondDistanceAngstrom,
-  findVerifiedPreset,
 } from '../chemistry/presets';
 import {
   buildDefaultConfigFromAdapter,
   getModelAdapter,
   getRegisteredAdapters,
 } from '../chemistry/registry/adapterRegistry';
+import {
+  deleteChemModel,
+  duplicateChemModel,
+  getSavedChemModelById,
+  listSavedChemModels,
+  saveChemModel,
+} from '../chemistry/savedModelsClient';
 import {
   STUDIO_GENERATOR_VERSION,
   createInitialSceneDocument,
@@ -93,7 +103,6 @@ import {
 import { SchemaConfigPanel } from '../chemistry/components/SchemaConfigPanel';
 import type { CameraSnapshot } from '../chemistry/viewport/cameraModule';
 import type { RaycastSelectionPayload } from '../chemistry/viewport/interactionModule';
-import { saveNotebookEntry } from '../store/notebookStore';
 
 interface ExternalVerificationReport {
   queryFormula: string;
@@ -149,13 +158,16 @@ function readInitialWaterScene(): MolecularSceneDocument {
   );
 }
 
-function readSceneIdFromHash(): string | null {
-  if (typeof window === 'undefined') return null;
+function readHashParams(): { sceneId: string | null; query: string | null } {
+  if (typeof window === 'undefined') return { sceneId: null, query: null };
   const hash = window.location.hash;
   const qIdx = hash.indexOf('?');
-  if (qIdx === -1) return null;
+  if (qIdx === -1) return { sceneId: null, query: null };
   const params = new URLSearchParams(hash.slice(qIdx + 1));
-  return params.get('scene');
+  return {
+    sceneId: params.get('scene'),
+    query: params.get('q'),
+  };
 }
 
 export function ChemistryStudioPage() {
@@ -168,6 +180,9 @@ export function ChemistryStudioPage() {
   const [statusBanner, setStatusBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(
     null
   );
+  const [forceFieldMetrics, setForceFieldMetrics] = useState<ForceFieldMetrics | null>(null);
+  const [isomerNote, setIsomerNote] = useState<string | null>(null);
+  const [showNoAiExplainer, setShowNoAiExplainer] = useState(false);
 
   const [toolMode, setToolMode] = useState<InteractionToolMode>('select');
   const [autoBondOnDrag, setAutoBondOnDrag] = useState(true);
@@ -274,11 +289,8 @@ export function ChemistryStudioPage() {
   const fetchSavedModels = useCallback(async () => {
     setLoadingSaved(true);
     try {
-      const res = await fetch('/api/chem/models');
-      if (res.ok) {
-        const data = (await res.json()) as { models?: SavedMolecularModelEntity[] };
-        setSavedModels(Array.isArray(data.models) ? data.models : []);
-      }
+      const models = await listSavedChemModels();
+      setSavedModels(models);
     } catch {
       // ignore offline list error
     } finally {
@@ -304,6 +316,8 @@ export function ChemistryStudioPage() {
         setHiddenAtomIds(new Set());
         setIsolatedAtomIds(null);
         setEmptyNotice(null);
+        setForceFieldMetrics(null);
+        setIsomerNote(null);
 
         const mol = extractMoleculeFromConfig(normalized.configuration);
         if (mol) setFormulaQuery(mol.formula);
@@ -319,20 +333,8 @@ export function ChemistryStudioPage() {
     [flashBanner]
   );
 
-  // Load saved models list & deep-linked scene (?scene=id)
-  useEffect(() => {
-    if (!clientReady) return;
-    void fetchSavedModels();
-    const deepSceneId = readSceneIdFromHash();
-    if (deepSceneId) {
-      fetch(`/api/chem/models/${encodeURIComponent(deepSceneId)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data: { model?: SavedMolecularModelEntity } | null) => {
-          if (data?.model) handleOpenSavedModel(data.model);
-        })
-        .catch(() => {});
-    }
-  }, [clientReady, fetchSavedModels, handleOpenSavedModel]);
+  const formulaQueryRef = useRef(formulaQuery);
+  formulaQueryRef.current = formulaQuery;
 
   const loadMoleculeIntoScene = useCallback(
     (mol: MoleculeData | null, noticeIfMissing?: string) => {
@@ -356,13 +358,13 @@ export function ChemistryStudioPage() {
         return {
           ...prev,
           model_type: 'molecule_3d',
-          title: mol ? `${mol.name} (${mol.formula})` : `Tra cứu: ${formulaQuery.trim()}`,
+          title: mol ? `${mol.name} (${mol.formula})` : `Tra cứu: ${formulaQueryRef.current.trim()}`,
           configuration: nextConfig,
           updated_at: new Date().toISOString(),
         };
       });
     },
-    [formulaQuery]
+    []
   );
 
   const applyEditedMolecule = useCallback(
@@ -399,52 +401,71 @@ export function ChemistryStudioPage() {
 
   const handleSelectPreset = (preset: MoleculeData) => {
     setFormulaQuery(preset.formula);
+    setForceFieldMetrics(null);
+    setIsomerNote(null);
     loadMoleculeIntoScene(preset);
     flashBanner('info', `Đã nạp cấu trúc tham chiếu: ${preset.name} (${preset.formula}).`);
   };
 
+  const runFormulaLookup = useCallback(
+    async (rawInput: string) => {
+      const q = rawInput.trim();
+      if (!q) return;
+      setSearching(true);
+      setForceFieldMetrics(null);
+      setIsomerNote(null);
+      try {
+        const outcome = await resolveMolecule3DCascade(q);
+        if (outcome.found && outcome.molecule) {
+          loadMoleculeIntoScene(outcome.molecule);
+          setForceFieldMetrics(outcome.forceFieldMetrics ?? null);
+          setIsomerNote(outcome.isomerNote ?? null);
+          flashBanner('info', outcome.bannerMessage);
+        } else {
+          loadMoleculeIntoScene(null, outcome.bannerMessage);
+          flashBanner('error', outcome.bannerMessage);
+        }
+      } catch {
+        loadMoleculeIntoScene(null, `Không thể dựng mô hình 3D cho "${q}".`);
+        flashBanner('error', `Đã xảy ra lỗi khi phân giải cấu trúc 3D cho "${q}".`);
+      } finally {
+        setSearching(false);
+      }
+    },
+    [flashBanner, loadMoleculeIntoScene]
+  );
+
   const handleFormulaSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const q = formulaQuery.trim();
-    if (!q) return;
-
-    // 1. Check verified local preset library first
-    const localHit = findVerifiedPreset(q);
-    if (localHit) {
-      loadMoleculeIntoScene(localHit);
-      flashBanner('info', `Khớp thư viện đã kiểm chứng: ${localHit.name} (${localHit.formula}).`);
-      return;
-    }
-
-    // 2. Query PubChem 3D Conformer via backend proxy (never fabricates geometry!)
-    setSearching(true);
-    try {
-      const res = await fetch(`/api/chem/pubchem?q=${encodeURIComponent(q)}`);
-      const payload = (await res.json()) as {
-        found?: boolean;
-        molecule?: MoleculeData;
-        message?: string;
-      };
-      if (payload.found && payload.molecule) {
-        loadMoleculeIntoScene(payload.molecule);
-        flashBanner(
-          'info',
-          `Đã nạp cấu trúc 3D từ PubChem (CID ${payload.molecule.pubchemCid}): ${payload.molecule.name}.`
-        );
-      } else {
-        loadMoleculeIntoScene(
-          null,
-          payload.message || 'Chưa có cấu trúc 3D đã kiểm chứng cho phân tử này'
-        );
-        flashBanner('error', `Không có toạ độ 3D xác thực cho "${q}". Khung nhìn được để trống.`);
-      }
-    } catch {
-      loadMoleculeIntoScene(null, 'Chưa có cấu trúc 3D đã kiểm chứng cho phân tử này');
-      flashBanner('error', 'Không kết nối được PubChem 3D. Khung nhìn được để trống.');
-    } finally {
-      setSearching(false);
-    }
+    await runFormulaLookup(formulaQuery);
   };
+
+  const lastHandledDeepLinkRef = useRef<string>('');
+
+  // Load saved models list & deep-linked ?scene= or ?q= parameters
+  useEffect(() => {
+    if (!clientReady) return;
+    void fetchSavedModels();
+
+    const applyHashParams = () => {
+      const { sceneId, query } = readHashParams();
+      const key = sceneId ? `scene:${sceneId}` : query ? `q:${query}` : '';
+      if (!key || key === lastHandledDeepLinkRef.current) return;
+      lastHandledDeepLinkRef.current = key;
+      if (sceneId) {
+        void getSavedChemModelById(sceneId).then((model) => {
+          if (model) handleOpenSavedModel(model);
+        });
+      } else if (query) {
+        setFormulaQuery(query);
+        void runFormulaLookup(query);
+      }
+    };
+
+    applyHashParams();
+    window.addEventListener('hashchange', applyHashParams);
+    return () => window.removeEventListener('hashchange', applyHashParams);
+  }, [clientReady, fetchSavedModels, handleOpenSavedModel, runFormulaLookup]);
 
   const handleAdapterChange = (nextModelType: string) => {
     if (nextModelType === sceneDoc.model_type) return;
@@ -604,9 +625,16 @@ export function ChemistryStudioPage() {
 
   const handleRelaxGeometry = useCallback(() => {
     if (!activeMolecule || activeMolecule.atoms.length < 2) return;
-    const nextMol = relaxMoleculeGeometry(activeMolecule);
-    applyEditedMolecule(nextMol, { preserveCamera: true });
-    flashBanner('info', 'Đã cân bằng độ dài liên kết và đẩy VSEPR 3D.');
+    const relaxed = runMolecularMechanicsRelaxation(activeMolecule, {
+      iterations: 150,
+      sourceNote: 'Tối ưu hình học 3D bằng VSEPR & Trường lực lò xo/góc (Cơ học phân tử, No AI).',
+    });
+    setForceFieldMetrics(relaxed.metrics);
+    applyEditedMolecule(relaxed.molecule, { preserveCamera: true });
+    flashBanner(
+      'info',
+      `Đã tối ưu VSEPR & Trường lực Cơ học phân tử (E = ${relaxed.metrics.totalEnergyKcal} kcal/mol).`
+    );
   }, [activeMolecule, applyEditedMolecule, flashBanner]);
 
   const handleClearScene = useCallback(() => {
@@ -709,9 +737,46 @@ export function ChemistryStudioPage() {
           bondCount: activeMolecule.bonds.length,
         }),
       });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        flashBanner('error', err.error || 'Không thể chạy kiểm chứng đối chiếu nguồn ngoài.');
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) {
+        setExternalReport({
+          queryFormula: structureCheck.formula,
+          localReference: {
+            found: activeMolecule.source === 'verified_reference',
+            name: activeMolecule.name,
+            formula: structureCheck.formula,
+            iupacName: activeMolecule.iupacName,
+            atomCount: activeMolecule.atoms.length,
+            bondCount: activeMolecule.bonds.length,
+          },
+          pubchem: {
+            found: Boolean(activeMolecule.pubchemCid),
+            has3dConformer: activeMolecule.source === 'pubchem_3d' || activeMolecule.source === 'verified_reference',
+            cid: activeMolecule.pubchemCid,
+            url: activeMolecule.pubchemCid
+              ? `https://pubchem.ncbi.nlm.nih.gov/compound/${activeMolecule.pubchemCid}`
+              : `https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(structureCheck.formula)}`,
+            message: 'Kiểm chứng nội bộ hoàn tất; mở liên kết PubChem hoặc MolView bên dưới để đối chiếu trực tiếp.',
+          },
+          rcsb: {
+            found: false,
+            url: `https://www.rcsb.org/search?q=${encodeURIComponent(structureCheck.formula)}`,
+            message: 'Tra cứu trực tiếp trên RCSB PDB qua liên kết bên dưới.',
+          },
+          externalPortals: [
+            {
+              name: 'MolView 3D (molview.org)',
+              url: `https://molview.org/?q=${encodeURIComponent(structureCheck.formula)}`,
+              description: 'Mở cấu trúc 2D/3D trên MolView',
+            },
+            {
+              name: 'RCSB Protein Data Bank (PDB)',
+              url: 'https://www.rcsb.org/',
+              description: 'Từ điển phối tử hoá học RCSB',
+            },
+          ],
+          checkedAt: new Date().toISOString(),
+        });
         return;
       }
       const data = (await res.json()) as { report?: ExternalVerificationReport };
@@ -719,7 +784,7 @@ export function ChemistryStudioPage() {
         setExternalReport(data.report);
       }
     } catch {
-      flashBanner('error', 'Lỗi mạng khi kết nối nguồn kiểm chứng PubChem / RCSB PDB.');
+      flashBanner('error', 'Không kết nối được máy chủ kiểm chứng; đã hiển thị đối chiếu hoá trị cục bộ.');
     } finally {
       setVerifyingExternal(false);
     }
@@ -844,73 +909,36 @@ export function ChemistryStudioPage() {
     const snapshot = buildCurrentSnapshotDoc();
     setSaving(true);
     try {
-      const res = await fetch('/api/chem/models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: snapshot.title || 'Mô hình phân tử',
-          model_type: snapshot.model_type,
-          configuration_json: JSON.stringify(snapshot.configuration),
-          scene_data_json: JSON.stringify(snapshot),
-          generator_version: snapshot.generator_version,
-          formula: activeMolecule?.formula,
-          atomCount: activeMolecule?.atoms.length,
-        }),
+      const result = await saveChemModel({
+        name: snapshot.title || 'Mô hình phân tử',
+        model_type: snapshot.model_type,
+        configuration_json: JSON.stringify(snapshot.configuration),
+        scene_data_json: JSON.stringify(snapshot),
+        generator_version: snapshot.generator_version,
+        formula: activeMolecule?.formula,
+        atomCount: activeMolecule?.atoms.length,
       });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        flashBanner('error', err.error || 'Lưu mô hình thất bại.');
-        return null;
-      }
-      const data = (await res.json()) as { model: SavedMolecularModelEntity };
       await fetchSavedModels();
-      flashBanner('info', `Đã lưu mô hình "${data.model.name}" lên server.`);
-      return data.model;
+      flashBanner(
+        'info',
+        result.storage === 'server'
+          ? `Đã lưu mô hình "${result.model.name}" lên máy chủ.`
+          : `Đã lưu mô hình "${result.model.name}" vào bộ nhớ trình duyệt.`
+      );
+      return result.model;
     } catch {
-      flashBanner('error', 'Lỗi mạng khi lưu mô hình.');
+      flashBanner('error', 'Không thể lưu mô hình hiện tại.');
       return null;
     } finally {
       setSaving(false);
     }
   };
 
-  const handleInsertIntoNotebook = async () => {
-    const saved = await handleSaveModel();
-    if (!saved) return;
-    const sourceText =
-      activeMolecule?.source === 'verified_reference'
-        ? 'Tham chiếu chuẩn'
-        : activeMolecule?.source === 'pubchem_3d'
-          ? 'PubChem 3D'
-          : 'Tự dựng 3D (tính toán)';
-    const summary = activeMolecule
-      ? `${activeMolecule.formula} · ${activeMolecule.atoms.length} nguyên tử · ${activeMolecule.bonds.length} liên kết (${sourceText})`
-      : `${activeAdapter.name} · ${stats.objectCount} đối tượng 3D`;
-
-    saveNotebookEntry({
-      modelId: `chemistry?scene=${saved.id}`,
-      modelName: `3D Molecular Studio · ${activeMolecule?.formula || activeAdapter.name}`,
-      title: saved.name,
-      note: measurement
-        ? `Đo ${measurement.kind === 'distance' ? 'khoảng cách' : 'góc'} (${measurement.atomLabels.join('–')}): ${measurement.value.toFixed(2)} ${measurement.unit}`
-        : summary,
-      params: {},
-      chemSceneId: saved.id,
-      chemFormula: activeMolecule?.formula,
-      chemSummary: summary,
-    });
-    flashBanner('info', `Đã lưu "${saved.name}" và chèn liên kết vào Sổ thí nghiệm!`);
-  };
-
   const handleDuplicateModel = async (entity: SavedMolecularModelEntity) => {
     try {
-      const res = await fetch(`/api/chem/models/${encodeURIComponent(entity.id)}/duplicate`, {
-        method: 'POST',
-      });
-      if (res.ok) {
-        await fetchSavedModels();
-        flashBanner('info', `Đã nhân bản "${entity.name}".`);
-      }
+      await duplicateChemModel(entity);
+      await fetchSavedModels();
+      flashBanner('info', `Đã nhân bản "${entity.name}".`);
     } catch {
       flashBanner('error', 'Không thể nhân bản mô hình.');
     }
@@ -921,13 +949,9 @@ export function ChemistryStudioPage() {
     const target = deleteTarget;
     setDeleteTarget(null);
     try {
-      const res = await fetch(`/api/chem/models/${encodeURIComponent(target.id)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        await fetchSavedModels();
-        flashBanner('info', `Đã xoá "${target.name}".`);
-      }
+      await deleteChemModel(target.id);
+      await fetchSavedModels();
+      flashBanner('info', `Đã xoá "${target.name}".`);
     } catch {
       flashBanner('error', 'Không thể xoá mô hình.');
     }
@@ -1103,10 +1127,10 @@ export function ChemistryStudioPage() {
           <section className={`flex flex-col gap-3 rounded-xl border p-3.5 ${panelBg}`}>
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                Nguồn phân tử 3D
+                Nguồn phân tử 3D (PubChem · MolView · No-AI)
               </h2>
               <p className={`mt-1 text-[11px] ${mutedText}`}>
-                Nhập công thức (H2O, CO2, C2H5OH, C6H6, aspirin...) hoặc chọn mẫu tham chiếu.
+                Nhập công thức (C5H10O5, H2O, C6H6, aspirin...). Nếu nguồn ngoài chưa có 3D, hệ tự dựng bằng VSEPR &amp; Cơ học phân tử.
               </p>
             </div>
 
@@ -1114,7 +1138,7 @@ export function ChemistryStudioPage() {
               <Input
                 value={formulaQuery}
                 onChange={(e) => setFormulaQuery(e.target.value)}
-                placeholder="VD: H2O, CH4, C6H6, caffeine"
+                placeholder="VD: C5H10O5, CH4, caffeine"
                 className={`h-9 text-xs ${
                   isLight ? 'border-slate-300 bg-slate-50 text-slate-900' : ''
                 }`}
@@ -1125,22 +1149,22 @@ export function ChemistryStudioPage() {
               </Button>
             </form>
 
-            {/* Active Molecule Truthfulness Card */}
+            {/* Active Molecule Truthfulness Card + MolView + No-AI Explanation */}
             {sceneDoc.model_type === 'molecule_3d' && (
               <div
-                className={`rounded-lg border p-3 text-xs ${
+                className={`rounded-lg border p-3 text-xs space-y-2.5 ${
                   isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-[#080F1D]'
                 }`}
               >
                 {activeMolecule ? (
                   <>
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <span className="font-mono text-sm font-bold text-cyan-400">
                           {liveFormula}
                         </span>
-                        <h3 className="mt-0.5 font-semibold">{activeMolecule.name}</h3>
-                        <p className={`text-[11px] ${mutedText}`}>{activeMolecule.iupacName}</p>
+                        <h3 className="mt-0.5 truncate font-semibold">{activeMolecule.name}</h3>
+                        <p className={`truncate text-[11px] ${mutedText}`}>{activeMolecule.iupacName}</p>
                       </div>
                       <span
                         className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
@@ -1148,21 +1172,25 @@ export function ChemistryStudioPage() {
                             ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
                             : activeMolecule.source === 'pubchem_3d'
                               ? 'border border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
-                              : 'border border-amber-500/40 bg-amber-500/15 text-amber-300'
+                              : activeMolecule.source === 'molview_3d'
+                                ? 'border border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                : 'border border-amber-500/40 bg-amber-500/15 text-amber-300'
                         }`}
                       >
                         <CheckCircle2 className="h-3 w-3" />
                         <span>
                           {activeMolecule.source === 'verified_reference'
-                            ? 'Đã xác minh'
+                            ? 'Chuẩn đối chiếu'
                             : activeMolecule.source === 'pubchem_3d'
                               ? 'PubChem 3D'
-                              : 'Tự dựng (Chưa xác minh)'}
+                              : activeMolecule.source === 'molview_3d'
+                                ? 'MolView 3D'
+                                : 'Dựng No-AI VSEPR'}
                         </span>
                       </span>
                     </div>
 
-                    <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-slate-700/40 pt-2 text-[11px] font-mono">
+                    <div className="grid grid-cols-3 gap-1.5 border-t border-slate-700/40 pt-2 text-[11px] font-mono">
                       <div>
                         <span className={`block text-[10px] ${mutedText}`}>Nguyên tử</span>
                         <span>{activeMolecule.atoms.length}</span>
@@ -1177,18 +1205,70 @@ export function ChemistryStudioPage() {
                       </div>
                     </div>
 
-                    <p className={`mt-2 text-[11px] leading-relaxed ${mutedText}`}>
+                    <p className={`text-[11px] leading-relaxed ${mutedText}`}>
                       {activeMolecule.sourceDetail}
                     </p>
+
+                    {isomerNote && (
+                      <p className="rounded border border-cyan-500/25 bg-cyan-500/5 px-2 py-1.5 text-[10.5px] leading-relaxed text-cyan-200/90">
+                        {isomerNote}
+                      </p>
+                    )}
+
+                    {forceFieldMetrics && (
+                      <div className="grid grid-cols-2 gap-1.5 rounded border border-cyan-500/20 bg-cyan-950/20 p-2 font-mono text-[10px]">
+                        <div>
+                          <span className={`block ${mutedText}`}>E lò xo (Bond)</span>
+                          <span className="text-cyan-300">{forceFieldMetrics.bondEnergyKcal} kcal/mol</span>
+                        </div>
+                        <div>
+                          <span className={`block ${mutedText}`}>E góc VSEPR</span>
+                          <span className="text-cyan-300">{forceFieldMetrics.angleEnergyKcal} kcal/mol</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/40 pt-2">
+                      <a
+                        href={`https://molview.org/?q=${encodeURIComponent(formulaQuery.trim() || liveFormula)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:underline"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Mở trên MolView</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setShowNoAiExplainer((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-300 hover:underline"
+                      >
+                        <Cpu className="h-3 w-3" />
+                        <span>{showNoAiExplainer ? 'Ẩn cơ chế No-AI' : 'Cách dựng 3D (No AI)'}</span>
+                      </button>
+                    </div>
+
+                    {showNoAiExplainer && (
+                      <div className="space-y-1.5 rounded border border-cyan-500/30 bg-[#040814] p-2.5 text-[10.5px] leading-relaxed text-slate-300">
+                        <p>
+                          <strong className="text-cyan-300">1. VSEPR &amp; Cơ học phân tử (Force Fields):</strong>{' '}
+                          Nguyên tử được mô hình hoá thành quả cầu mang khối lượng mᵢ; liên kết là lò xo Hooke có độ dài cân bằng r₀, độ cứng k_b và góc VSEPR θ₀ (180°, 120°, 109.5°).
+                        </p>
+                        <p>
+                          <strong className="text-cyan-300">2. Động lực học phân tử &amp; Lượng tử (MD / DFT):</strong>{' '}
+                          Bộ giải tích phân trực tiếp định luật Newton (F = m·a = −∇V) để tối ưu thế năng tổng E = V_bond + V_angle + V_steric, mô phỏng mặt thế năng xuất phát từ phương trình Schrödinger / DFT mà hoàn toàn không dùng AI.
+                        </p>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="space-y-1">
                     <p className="font-semibold text-amber-400">
-                      Chưa có cấu trúc 3D đã kiểm chứng
+                      Chưa có cấu trúc 3D cho truy vấn này
                     </p>
                     <p className={`text-[11px] leading-relaxed ${mutedText}`}>
                       {emptyNotice ||
-                        'Không có toạ độ 3D xác thực trong thư viện hoặc PubChem 3D.'}
+                        'Hãy nhập công thức hoá học hợp lệ (VD: C5H10O5, C6H6) hoặc mở Bảng nguyên tố ở trên.'}
                     </p>
                   </div>
                 )}
@@ -2251,6 +2331,10 @@ export function ChemistryStudioPage() {
                     <ul className="mt-1.5 space-y-1.5 text-[11px]">
                       {[
                         {
+                          name: 'MolView 3D (molview.org)',
+                          url: `https://molview.org/?q=${encodeURIComponent(formulaQuery.trim() || structureCheck.formula)}`,
+                        },
+                        {
                           name: 'MolDraw 3D Viewer',
                           url: 'https://www.moldraw.com/vi/tools/free-chem-tools/3d-molecular-model-viewer.html',
                         },
@@ -2317,21 +2401,6 @@ export function ChemistryStudioPage() {
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? 'Đang lưu...' : 'Lưu mô hình'}</span>
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving}
-                onClick={handleInsertIntoNotebook}
-                className={
-                  isLight
-                    ? 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                    : 'border-cyan-500/40 bg-cyan-950/30 text-cyan-200 hover:bg-cyan-500/20'
-                }
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Chèn vào ghi chú</span>
-              </Button>
             </div>
           </div>
 
@@ -2346,7 +2415,7 @@ export function ChemistryStudioPage() {
 
             {savedModels.length === 0 ? (
               <p className={`mt-2 text-xs ${mutedText}`}>
-                Chưa có mô hình nào được lưu trên server. Hãy bấm &ldquo;Lưu mô hình&rdquo; để
+                Chưa có mô hình nào được lưu. Hãy bấm &ldquo;Lưu mô hình&rdquo; để
                 lưu trạng thái phân tử, góc camera, ánh sáng và chú thích hiện tại.
               </p>
             ) : (

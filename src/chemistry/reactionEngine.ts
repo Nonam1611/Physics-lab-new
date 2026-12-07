@@ -541,9 +541,18 @@ export interface BalancedReactionResult {
 }
 
 export function balanceChemicalEquation(rawInput: string): BalancedReactionResult {
-  const cleaned = rawInput
+  const hasExplicitArrow = /\u21CC|\u21CB|⇌|<->|<=>|-->|->|=>|→/.test(rawInput);
+  let normalizedEq = rawInput
     .replace(/\u21CC|\u21CB|⇌|<->|<=>/g, ' ⇌ ')
-    .replace(/-->|->|=>|→|=/g, ' -> ')
+    .replace(/-->|->|=>|→/g, ' -> ');
+
+  if (!hasExplicitArrow) {
+    normalizedEq = /\s=\s/.test(normalizedEq)
+      ? normalizedEq.replace(/\s+=\s+/g, ' -> ')
+      : normalizedEq.replace(/=/g, ' -> ');
+  }
+
+  const cleaned = normalizedEq
     .replace(/\([^)]*\b(aq|s|l|g|dd)\b[^)]*\)/gi, '') // remove phase tags
     .replace(/[↑↓]/g, '')
     .trim();
@@ -821,6 +830,19 @@ function fmtOx(ox: number): string {
   return ox > 0 ? `+${ox}` : `${ox}`;
 }
 
+function toHillFormulaFromPlain(formulaPlain: string): string {
+  const counts = parseFormulaElements(formulaPlain);
+  const syms = Object.keys(counts);
+  if (syms.length === 0) return formulaPlain;
+  const ordered: string[] = [];
+  if (counts.C) {
+    ordered.push('C');
+    if (counts.H) ordered.push('H');
+  }
+  ordered.push(...syms.filter((s) => !(counts.C && (s === 'C' || s === 'H'))).sort());
+  return ordered.map((s) => (counts[s] > 1 ? `${s}${counts[s]}` : s)).join('');
+}
+
 function inferOxidationStates(formulaPlain: string): Record<string, number> {
   const counts = parseFormulaElements(formulaPlain);
   const syms = Object.keys(counts);
@@ -830,20 +852,22 @@ function inferOxidationStates(formulaPlain: string): Record<string, number> {
     return out;
   }
 
+  const key = /[-=≡–]/.test(formulaPlain) ? toHillFormulaFromPlain(formulaPlain) : formulaPlain;
+
   // Known tricky exceptions first
-  if (formulaPlain === 'FeS2') return { Fe: 2, S: -1 };
-  if (formulaPlain === 'H2O2') return { H: 1, O: -1 };
-  if (formulaPlain === 'Na2O2') return { Na: 1, O: -1 };
-  if (formulaPlain === 'Fe3O4') return { Fe: 8 / 3, O: -2 };
-  if (formulaPlain === 'CH4') return { C: -4, H: 1 };
-  if (formulaPlain === 'C2H6') return { C: -3, H: 1 };
-  if (formulaPlain === 'C2H4') return { C: -2, H: 1 };
-  if (formulaPlain === 'C2H2') return { C: -1, H: 1 };
-  if (formulaPlain === 'C6H6') return { C: -1, H: 1 };
-  if (formulaPlain === 'C2H5OH') return { C: -2, H: 1, O: -2 };
-  if (formulaPlain === 'CH3COOH') return { C: 0, H: 1, O: -2 };
-  if (formulaPlain === 'CH3COOC2H5') return { C: -1, H: 1, O: -2 };
-  if (formulaPlain === 'CH3Cl') return { C: -2, H: 1, Cl: -1 };
+  if (key === 'FeS2') return { Fe: 2, S: -1 };
+  if (key === 'H2O2') return { H: 1, O: -1 };
+  if (key === 'Na2O2') return { Na: 1, O: -1 };
+  if (key === 'Fe3O4') return { Fe: 8 / 3, O: -2 };
+  if (key === 'CH4') return { C: -4, H: 1 };
+  if (key === 'C2H6') return { C: -3, H: 1 };
+  if (key === 'C2H4') return { C: -2, H: 1 };
+  if (key === 'C2H2') return { C: -1, H: 1 };
+  if (key === 'C6H6') return { C: -1, H: 1 };
+  if (key === 'C2H5OH' || key === 'C2H6O') return { C: -2, H: 1, O: -2 };
+  if (key === 'CH3COOH' || key === 'C2H4O2') return { C: 0, H: 1, O: -2 };
+  if (key === 'CH3COOC2H5' || key === 'C4H8O2') return { C: -1, H: 1, O: -2 };
+  if (key === 'CH3Cl') return { C: -2, H: 1, Cl: -1 };
 
   const fixedRules: Record<string, number> = {
     Li: 1,
@@ -867,10 +891,12 @@ function inferOxidationStates(formulaPlain: string): Record<string, number> {
   let assignedSum = 0;
   const unknowns: string[] = [];
 
+  const METAL_HYDRIDE_PARTNERS = new Set(['Li', 'Na', 'K', 'Rb', 'Cs', 'Be', 'Mg', 'Ca', 'Sr', 'Ba', 'Al']);
   for (const s of syms) {
     if (fixedRules[s] !== undefined) {
-      // Handle NH4+ / metal hydrides if H with alkali metal only
-      if (s === 'H' && syms.length === 2 && fixedRules[syms.find((x) => x !== 'H')!] !== undefined) {
+      // Only treat H as -1 in true metal hydrides (NaH, CaH2, LiAlH4), never in H2O or HF
+      const partner = syms.find((x) => x !== 'H') ?? '';
+      if (s === 'H' && syms.length === 2 && METAL_HYDRIDE_PARTNERS.has(partner)) {
         out[s] = -1;
       } else {
         out[s] = fixedRules[s];
@@ -970,7 +996,13 @@ function analyzeRedox(
     }
   }
 
-  const isRedox = oxidizedElements.length > 0 && reducedElements.length > 0;
+  const rSet = new Set(reactants.map((r) => toHillFormulaFromPlain(r.formulaPlain)));
+  const pSet = new Set(products.map((p) => toHillFormulaFromPlain(p.formulaPlain)));
+  const isAcylProtonExchange =
+    (rSet.has('C4H8O2') && rSet.has('H2O') && pSet.has('C2H4O2') && pSet.has('C2H6O')) ||
+    (rSet.has('C2H4O2') && rSet.has('C2H6O') && pSet.has('C4H8O2') && pSet.has('H2O'));
+
+  const isRedox = !isAcylProtonExchange && oxidizedElements.length > 0 && reducedElements.length > 0;
   const electronNoteVi = isRedox
     ? `Có sự dịch chuyển electron: ${oxidizedElements
         .map((o) => `${o.element}(${fmtOx(o.from)} → ${fmtOx(o.to)}) nhường e⁻`)
@@ -981,10 +1013,10 @@ function analyzeRedox(
 
   return {
     isRedox,
-    oxidizedElements,
-    reducedElements,
-    reducingAgents: [...reducingAgents],
-    oxidizingAgents: [...oxidizingAgents],
+    oxidizedElements: isRedox ? oxidizedElements : [],
+    reducedElements: isRedox ? reducedElements : [],
+    reducingAgents: isRedox ? [...reducingAgents] : [],
+    oxidizingAgents: isRedox ? [...oxidizingAgents] : [],
     electronNoteVi,
   };
 }
@@ -999,6 +1031,10 @@ function computeEnthalpy(
 
   const lookupH = (plain: string): number | null => {
     if (ENTHALPY_FORMATION_KJ_MOL[plain] !== undefined) return ENTHALPY_FORMATION_KJ_MOL[plain];
+    const stripped = plain.replace(/[-=≡–]/g, '');
+    if (ENTHALPY_FORMATION_KJ_MOL[stripped] !== undefined) return ENTHALPY_FORMATION_KJ_MOL[stripped];
+    const hill = toHillFormulaFromPlain(plain);
+    if (ENTHALPY_FORMATION_KJ_MOL[hill] !== undefined) return ENTHALPY_FORMATION_KJ_MOL[hill];
     // Single element in standard state
     const counts = parseFormulaElements(plain);
     const syms = Object.keys(counts);
@@ -1370,6 +1406,7 @@ export function analyzeReactionDeeply(rawInput: string, molarity = 0.1): FullRea
     const phInfo = computeCompoundPh(item.formulaPlain, molarity);
     const enthalpyVal =
       ENTHALPY_FORMATION_KJ_MOL[item.formulaPlain] ??
+      ENTHALPY_FORMATION_KJ_MOL[toHillFormulaFromPlain(item.formulaPlain)] ??
       (Object.keys(parseFormulaElements(item.formulaPlain)).length === 1 ? 0 : null);
     return {
       ...item,

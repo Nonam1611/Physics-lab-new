@@ -1,0 +1,337 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  Atom,
+  Box,
+  Cpu,
+  FlaskConical,
+  Orbit,
+  Search,
+  Sparkles,
+} from 'lucide-react';
+import { VERIFIED_MOLECULE_PRESETS } from '../chemistry/presets';
+import { listSavedChemModels } from '../chemistry/savedModelsClient';
+import type { SavedMolecularModelEntity } from '../chemistry/types';
+import { useI18n } from '../i18n/translations';
+
+interface ChemDashboardPageProps {
+  onNavigate: (path: string) => void;
+}
+
+const FEATURED_FORMULAS = [
+  { formula: 'C5H10O5', labelVi: 'Ribose (Pentose)', labelEn: 'Ribose (Pentose)' },
+  { formula: 'H2O', labelVi: 'Nước (V-104.5°)', labelEn: 'Water (Bent 104.5°)' },
+  { formula: 'CH4', labelVi: 'Metan (Tứ diện)', labelEn: 'Methane (Tetrahedral)' },
+  { formula: 'C6H6', labelVi: 'Benzen (Vòng thơm)', labelEn: 'Benzene (Aromatic)' },
+  { formula: 'aspirin', labelVi: 'Aspirin (C9H8O4)', labelEn: 'Aspirin (C9H8O4)' },
+  { formula: 'caffeine', labelVi: 'Caffeine', labelEn: 'Caffeine' },
+];
+
+export function ChemDashboardPage({ onNavigate }: ChemDashboardPageProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
+  const [quickQuery, setQuickQuery] = useState('');
+  const [savedModels, setSavedModels] = useState<SavedMolecularModelEntity[]>([]);
+
+  useEffect(() => {
+    void listSavedChemModels().then(setSavedModels);
+  }, []);
+
+  const handleQuickSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = quickQuery.trim();
+    if (!q) {
+      onNavigate('/chemistry/molecules');
+      return;
+    }
+    onNavigate(`/chemistry/molecules?q=${encodeURIComponent(q)}`);
+  };
+
+  const modules = [
+    {
+      path: '/chemistry/molecules',
+      meta: isEn ? '3D CPK · VSEPR · PubChem · MolView' : 'CPK 3D · VSEPR · PubChem · MolView',
+      title: isEn ? '3D Molecular Studio' : 'Phân tử 3D & Liên kết',
+      body: isEn
+        ? 'Assemble atoms in 3D, resolve formulas from PubChem & MolView, or synthesize conformations directly via No-AI VSEPR & Force Fields.'
+        : 'Lắp ghép phân tử 3D, tra cứu PubChem & MolView, tự dựng hình học bằng VSEPR & Cơ học phân tử (No AI) và mô phỏng tương tác đa phân tử.',
+      icon: Box,
+    },
+    {
+      path: '/chemistry/atoms',
+      meta: isEn ? '118 elements · Bohr 2D/3D · Isotopes' : '118 nguyên tố · Bohr 2D/3D · Đồng vị',
+      title: isEn ? 'Atoms & Periodic Table' : 'Nguyên tử & Bảng tuần hoàn',
+      body: isEn
+        ? 'Inspect protons, neutrons, electron shells (K–Q), s/p/d/f subshell Hund boxes, ion configurations, and isotope stability.'
+        : 'Khám phá hạt nhân p/n, lớp vỏ electron, phân lớp s/p/d/f theo quy tắc Hund, cấu hình ion và đồng vị phóng xạ của 118 nguyên tố.',
+      icon: Atom,
+    },
+    {
+      path: '/chemistry/orbitals',
+      meta: isEn ? 's, p, d, f · sp/sp²/sp³ · σ / π / δ' : 'Họ s, p, d, f · Lai hoá · Xen phủ σ, π, δ',
+      title: isEn ? '3D Orbitals & Overlap' : 'Orbital lượng tử & Xen phủ',
+      body: isEn
+        ? 'Visualize hydrogenic wavefunctions, nodal planes, and animate σ, π, δ orbital overlap as internuclear distance changes.'
+        : 'Quan sát hàm sóng 3D, mặt nút lượng tử và mô phỏng quá trình xen phủ trục/bên/mặt tạo liên kết σ, π, δ theo khoảng cách hạt nhân.',
+      icon: Orbit,
+    },
+    {
+      path: '/chemistry/compounds',
+      meta: isEn ? '23 reaction types · pH · ΔH° · Ionic 2D' : '23 loại phản ứng · pH · ΔH° · CTCT Ion',
+      title: isEn ? 'Compounds & Reactions' : 'Hợp chất, pH & Cân bằng phản ứng',
+      body: isEn
+        ? 'Detect functional groups, classify acids/bases/oxides/salts, inspect ionic Lewis diagrams, balance equations, and plot enthalpy ΔH°.'
+        : 'Nhận diện nhóm chức, phân loại Oxide/Acid/Base/Muối/Hydroxide, xem CTCT ion, tính pH, cân bằng phương trình và vẽ biến thiên ΔH°.',
+      icon: FlaskConical,
+    },
+  ];
+
+  return (
+    <div
+      className="min-h-[calc(100vh-4rem)] bg-[#040814] text-slate-100"
+      style={{
+        backgroundImage:
+          'linear-gradient(to right, rgba(34,211,238,0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(34,211,238,0.045) 1px, transparent 1px)',
+        backgroundSize: '28px 28px',
+      }}
+    >
+      <main className="mx-auto max-w-6xl px-6 pt-12 pb-8">
+        {/* Hero / Header matching PhyLab Dashboard cadence in Neon Dark Navy */}
+        <div className="flex flex-col gap-6 border-b border-cyan-500/20 pb-8 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="text-xs font-medium tracking-[0.14em] uppercase text-cyan-400">
+              {isEn ? 'Chemistry Lab · Dashboard' : 'Chemistry Lab · Bảng điều khiển'}
+            </p>
+            <h1
+              className="mt-2 font-display text-[clamp(2rem,4.2vw,3.1rem)] font-medium leading-tight text-cyan-50"
+              style={{ textWrap: 'balance' }}
+            >
+              {isEn ? '3D Chemistry & Quantum Workspace' : 'Không gian Hoá học 3D & Lượng tử'}
+            </h1>
+            <p className="mt-3 max-w-2xl text-[14.5px] leading-relaxed text-slate-300/90">
+              {isEn
+                ? 'Explore molecules via PubChem, MolView, and deterministic VSEPR force-field synthesis (No AI), inspect all 118 elements, 3D orbitals, and chemical reactions.'
+                : 'Tra cứu phân tử từ PubChem & MolView, tự dựng mô hình 3D bằng thuật toán VSEPR & Cơ học phân tử (No AI), khám phá 118 nguyên tố, orbital lượng tử và cân bằng phản ứng.'}
+            </p>
+          </div>
+
+          <dl className="grid grid-cols-3 gap-6 border-t border-cyan-500/20 pt-4 md:border-t-0 md:pt-0 shrink-0">
+            <div>
+              <dt className="font-mono text-2xl font-medium tabular text-cyan-300">118</dt>
+              <dd className="text-xs text-slate-400">
+                {isEn ? 'elements' : 'nguyên tố'}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-mono text-2xl font-medium tabular text-cyan-300">23</dt>
+              <dd className="text-xs text-slate-400">
+                {isEn ? 'reaction types' : 'kiểu phản ứng'}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-mono text-2xl font-medium tabular text-cyan-300">No AI</dt>
+              <dd className="text-xs text-slate-400">VSEPR · MMFF · MD</dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* Direct 3D Molecule Quick Launcher */}
+        <section className="mt-8 rounded-2xl border border-cyan-500/25 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="max-w-xl">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                <Cpu className="h-3.5 w-3.5" />
+                <span>
+                  {isEn
+                    ? 'Quick Launch 3D Molecule (PubChem · MolView · VSEPR)'
+                    : 'Mở nhanh phân tử 3D (PubChem · MolView · VSEPR No-AI)'}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[13px] text-slate-300">
+                {isEn
+                  ? 'Enter any chemical formula or IUPAC/common name (e.g. C5H10O5, aspirin, caffeine, H2SO4) to open directly in 3D Studio.'
+                  : 'Nhập công thức hoá học hoặc tên chất (VD: C5H10O5, aspirin, caffeine, C6H6) để nạp trực tiếp vào không gian 3D.'}
+              </p>
+            </div>
+
+            <form onSubmit={handleQuickSearch} className="flex w-full max-w-md gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-cyan-400/70" />
+                <input
+                  type="text"
+                  value={quickQuery}
+                  onChange={(e) => setQuickQuery(e.target.value)}
+                  placeholder="C5H10O5, C2H5OH, aspirin..."
+                  className="h-10 w-full rounded-xl border border-cyan-500/30 bg-[#040814] pl-9 pr-3 text-sm text-cyan-50 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-cyan-400 px-4 text-xs font-semibold text-[#040814] transition-colors hover:bg-cyan-300 whitespace-nowrap"
+              >
+                <span>{isEn ? 'Open 3D' : 'Dựng 3D'}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-cyan-500/15 pt-4">
+            <span className="text-xs text-slate-400">
+              {isEn ? 'Try sample:' : 'Thử nhanh:'}
+            </span>
+            {FEATURED_FORMULAS.map((item) => (
+              <button
+                key={item.formula}
+                type="button"
+                onClick={() =>
+                  onNavigate(`/chemistry/molecules?q=${encodeURIComponent(item.formula)}`)
+                }
+                className="rounded-lg border border-cyan-500/25 bg-[#040814] px-2.5 py-1 font-mono text-xs text-cyan-200 transition-colors hover:border-cyan-400 hover:bg-cyan-500/15 whitespace-nowrap"
+              >
+                {item.formula} · {isEn ? item.labelEn : item.labelVi}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 4 Core ChemLab Workspaces */}
+        <section className="mt-8 grid gap-4 md:grid-cols-2">
+          {modules.map((mod) => {
+            const Icon = mod.icon;
+            return (
+              <a
+                key={mod.path}
+                href={`#${mod.path}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate(mod.path);
+                }}
+                className="group flex flex-col justify-between rounded-2xl border border-cyan-500/20 bg-[#0A1224] p-6 transition-colors hover:border-cyan-400/60 hover:bg-[#0E1830]"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-xs text-cyan-400">{mod.meta}</span>
+                    <Icon className="h-4 w-4 text-cyan-400/80 transition-transform group-hover:scale-110" />
+                  </div>
+                  <h2 className="mt-2.5 font-display text-xl font-medium text-cyan-50">
+                    {mod.title}
+                  </h2>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-slate-300/85">
+                    {mod.body}
+                  </p>
+                </div>
+                <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 group-hover:text-cyan-200">
+                  <span>{isEn ? 'Open module' : 'Mở phân hệ'}</span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                </div>
+              </a>
+            );
+          })}
+        </section>
+
+        {/* Saved 3D Models (when user has saved scenes) */}
+        {savedModels.length > 0 && (
+          <section className="mt-10">
+            <div className="flex items-center justify-between border-b border-cyan-500/20 pb-3">
+              <h2 className="flex items-center gap-2 font-display text-xl font-medium text-cyan-50">
+                <Sparkles className="h-4 w-4 text-cyan-400" />
+                <span>
+                  {isEn
+                    ? `Saved 3D Models (${savedModels.length})`
+                    : `Mô hình 3D đã lưu (${savedModels.length})`}
+                </span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('/chemistry/molecules')}
+                className="text-xs font-medium text-cyan-300 hover:text-cyan-200"
+              >
+                {isEn ? 'Manage in 3D Studio →' : 'Quản lý trong Phân tử 3D →'}
+              </button>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {savedModels.slice(0, 4).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    onNavigate(`/chemistry/molecules?scene=${encodeURIComponent(item.id)}`)
+                  }
+                  className="rounded-xl border border-cyan-500/20 bg-[#0A1224] p-4 text-left transition-colors hover:border-cyan-400/60"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium text-cyan-50">{item.name}</span>
+                    {item.formula && (
+                      <span className="shrink-0 font-mono text-xs text-cyan-400">
+                        {item.formula}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 font-mono text-[11px] text-slate-400">
+                    {item.model_type} · {new Date(item.updated_at).toLocaleDateString('vi-VN')}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Verified Reference Library */}
+        <section className="mt-10">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-cyan-500/20 pb-3">
+            <div>
+              <h2 className="font-display text-xl font-medium text-cyan-50">
+                {isEn
+                  ? `Verified Reference Library (${VERIFIED_MOLECULE_PRESETS.length})`
+                  : `Thư viện phân tử 3D chuẩn (${VERIFIED_MOLECULE_PRESETS.length})`}
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                {isEn
+                  ? 'Click any verified structure to launch immediately in 3D Molecular Studio.'
+                  : 'Chọn bất kỳ phân tử chuẩn nào để mở thẳng vào không gian tương tác 3D.'}
+              </p>
+            </div>
+            <a
+              href="https://molview.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-medium text-cyan-300 hover:underline"
+            >
+              {isEn ? 'Reference portal: MolView.org ↗' : 'Nguồn tham chiếu: MolView.org ↗'}
+            </a>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {VERIFIED_MOLECULE_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() =>
+                  onNavigate(`/chemistry/molecules?q=${encodeURIComponent(preset.formula)}`)
+                }
+                className="flex flex-col justify-between rounded-xl border border-cyan-500/20 bg-[#0A1224] p-4 text-left transition-colors hover:border-cyan-400/60 hover:bg-[#0E1830]"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-semibold text-cyan-300">
+                      {preset.formula}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-400 tabular">
+                      {preset.molecularWeight.toFixed(1)} u
+                    </span>
+                  </div>
+                  <h3 className="mt-1.5 text-sm font-medium text-cyan-50">
+                    {isEn ? preset.nameEn : preset.name}
+                  </h3>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-400">
+                  {preset.category} · {preset.atoms.length} {isEn ? 'atoms' : 'ng.tử'}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

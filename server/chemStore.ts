@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
 import { getElementByAtomicNumber } from '../src/chemistry/elements.ts';
+import { parseMolSdfV2000 } from '../src/chemistry/molSdfParser.ts';
 import { findVerifiedPreset } from '../src/chemistry/presets.ts';
 import type {
   AtomRecord,
@@ -169,6 +170,41 @@ function sanitizePubChemQuery(raw: string): string {
   return normalized;
 }
 
+const FORMULA_TO_CANONICAL_NAME: Record<string, string> = {
+  C5H10O5: 'D-ribose',
+  C6H12O6: 'D-glucose',
+  C12H22O11: 'sucrose',
+  C9H8O4: 'aspirin',
+  C8H10N4O2: 'caffeine',
+  C2H4O2: 'acetic acid',
+  C2H6O: 'ethanol',
+  C3H6O: 'acetone',
+  C3H8O3: 'glycerol',
+  C7H6O2: 'benzoic acid',
+  C4H10: 'butane',
+  C5H12: 'pentane',
+  H2SO4: 'sulfuric acid',
+  H3PO4: 'phosphoric acid',
+  HNO3: 'nitric acid',
+};
+
+async function fetchTextWithTimeout(url: string, timeoutMs = 8000): Promise<{ status: number; text: string }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { Accept: 'chemical/x-mdl-sdfile, text/plain, */*' },
+    });
+    const text = await res.text();
+    return { status: res.status, text };
+  } catch {
+    return { status: 0, text: '' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchJsonWithTimeout(url: string, timeoutMs = 8000): Promise<{ status: number; data: unknown }> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -185,6 +221,8 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 8000): Promise<{ st
       data = null;
     }
     return { status: res.status, data };
+  } catch {
+    return { status: 0, data: null };
   } finally {
     clearTimeout(timer);
   }
@@ -311,72 +349,84 @@ export async function resolvePubChemMolecule(rawQuery: string): Promise<{
       message: err instanceof Error ? err.message : 'Truy vấn không hợp lệ.',
     };
   }
-  const enc = encodeURIComponent(query);
 
-  // Strategy 1: Resolve CID by exact name / synonym (PubChem handles C2H5OH, H2O, aspirin, caffeine, etc.)
-  let cid: number | null = null;
+  const compactUpper = query.replace(/\s+/g, '').toUpperCase();
+  const canonicalAlias = FORMULA_TO_CANONICAL_NAME[compactUpper];
+  const primarySearchTerm = canonicalAlias || query;
+  const enc = encodeURIComponent(primarySearchTerm);
+
+  const candidateCids: number[] = [];
+  const pushCids = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (typeof item === 'number' && Number.isInteger(item) && !candidateCids.includes(item)) {
+        candidateCids.push(item);
+      }
+      if (candidateCids.length >= 6) break;
+    }
+  };
+
+  // Strategy 1: Resolve CID by canonical name/alias or exact query synonym on PubChem
   const nameLookup = await fetchJsonWithTimeout(
     `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${enc}/cids/JSON`
   );
   if (nameLookup.status === 200 && nameLookup.data && typeof nameLookup.data === 'object') {
-    const cids = (nameLookup.data as { IdentifierList?: { CID?: number[] } }).IdentifierList?.CID;
-    if (Array.isArray(cids) && cids.length > 0 && Number.isInteger(cids[0])) {
-      cid = cids[0];
+    pushCids((nameLookup.data as { IdentifierList?: { CID?: number[] } }).IdentifierList?.CID);
+  }
+
+  // Strategy 2: If input looks like a chemical formula, query fastformula (top 5 isomers)
+  if (candidateCids.length === 0 && /^[A-Z][A-Za-z0-9()]+$/.test(query.replace(/\s+/g, ''))) {
+    const cleanFormula = encodeURIComponent(query.replace(/\s+/g, ''));
+    const fLookup = await fetchJsonWithTimeout(
+      `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/fastformula/${cleanFormula}/cids/JSON?MaxRecords=5`
+    );
+    if (fLookup.status === 200 && fLookup.data && typeof fLookup.data === 'object') {
+      pushCids((fLookup.data as { IdentifierList?: { CID?: number[] } }).IdentifierList?.CID);
     }
   }
 
-  // Strategy 2: If input looks like a chemical formula (e.g. C6H6, C8H10N4O2), try fastformula
-  if (cid === null && /^[A-Z][A-Za-z0-9()]+$/.test(query.replace(/\s+/g, ''))) {
-    const cleanFormula = encodeURIComponent(query.replace(/\s+/g, ''));
-    const fLookup = await fetchJsonWithTimeout(
-      `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/fastformula/${cleanFormula}/cids/JSON`
+  // Strategy 3: Iterate through top candidate CIDs until one yields a valid 3D conformer
+  for (const cid of candidateCids.slice(0, 5)) {
+    const recordRes = await fetchJsonWithTimeout(
+      `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${cid}/record/JSON?record_type=3d`
     );
-    if (fLookup.status === 200 && fLookup.data && typeof fLookup.data === 'object') {
-      const cids = (fLookup.data as { IdentifierList?: { CID?: number[] } }).IdentifierList?.CID;
-      if (Array.isArray(cids) && cids.length > 0 && Number.isInteger(cids[0])) {
-        cid = cids[0];
+    if (recordRes.status === 200 && recordRes.data && typeof recordRes.data === 'object') {
+      const compounds = (recordRes.data as { PC_Compounds?: Array<Record<string, unknown>> }).PC_Compounds;
+      if (Array.isArray(compounds) && compounds.length > 0) {
+        const molecule = parsePubChemRecord(compounds[0], primarySearchTerm);
+        if (molecule) {
+          return { found: true, cid, molecule };
+        }
       }
     }
   }
 
-  if (cid === null) {
-    return {
-      found: false,
-      message: `Chưa có cấu trúc 3D đã kiểm chứng cho phân tử "${query}" trên PubChem.`,
-    };
+  // Strategy 4: MolView / NCI CADD Chemical Identifier Resolver (CORINA 3D SDF)
+  const cactusTargets = canonicalAlias ? [canonicalAlias, query] : [query];
+  for (const target of cactusTargets) {
+    const sdfRes = await fetchTextWithTimeout(
+      `https://cactus.nci.nih.gov/chemical/structure/${encodeURIComponent(target)}/file?format=sdf&get3d=true`,
+      7500
+    );
+    if (sdfRes.status === 200 && sdfRes.text) {
+      const parsedMol = parseMolSdfV2000(sdfRes.text, {
+        id: `molview_${target.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        name: canonicalAlias ? `${canonicalAlias} (${query})` : query,
+        source: 'molview_3d',
+        sourceDetail: `MolView / NCI CADD CORINA 3D SDF (${target})`,
+        category: 'MolView / NCI 3D',
+      });
+      if (parsedMol) {
+        return { found: true, cid: candidateCids[0], molecule: parsedMol };
+      }
+    }
   }
 
-  const recordRes = await fetchJsonWithTimeout(
-    `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${cid}/record/JSON?record_type=3d`
-  );
-
-  if (recordRes.status !== 200 || !recordRes.data || typeof recordRes.data !== 'object') {
-    return {
-      found: false,
-      cid,
-      message: `Hợp chất CID ${cid} ("${query}") không có cấu hình không gian 3D khả dụng trên PubChem (thường gặp với hợp chất ion/mạng tinh thể như Ca(OH)₂).`,
-    };
-  }
-
-  const compounds = (recordRes.data as { PC_Compounds?: Array<Record<string, unknown>> }).PC_Compounds;
-  if (!Array.isArray(compounds) || compounds.length === 0) {
-    return {
-      found: false,
-      cid,
-      message: `Chưa có dữ liệu toạ độ 3D hợp lệ cho "${query}".`,
-    };
-  }
-
-  const molecule = parsePubChemRecord(compounds[0], query);
-  if (!molecule) {
-    return {
-      found: false,
-      cid,
-      message: `Dữ liệu PubChem CID ${cid} thiếu toạ độ 3D đầy đủ.`,
-    };
-  }
-
-  return { found: true, cid, molecule };
+  return {
+    found: false,
+    cid: candidateCids[0],
+    message: `Chưa tìm thấy toạ độ 3D khả dụng trên PubChem hoặc MolView cho "${query}".`,
+  };
 }
 
 function toSpacedHillFormula(formula: string): string {
@@ -758,6 +808,11 @@ export async function verifyMoleculeExternal(input: {
     pubchem: pubchemResult,
     rcsb: rcsbResult,
     externalPortals: [
+      {
+        name: 'MolView 3D (molview.org)',
+        url: `https://molview.org/?q=${encodeURIComponent(cleanFormula)}`,
+        description: 'Tra cứu & quan sát cấu trúc 2D/3D trực tuyến trên MolView',
+      },
       {
         name: 'MolDraw 3D Molecular Viewer',
         url: 'https://www.moldraw.com/vi/tools/free-chem-tools/3d-molecular-model-viewer.html',

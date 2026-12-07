@@ -1,4 +1,5 @@
 import { getElementBySymbol } from './elements';
+import { runMolecularMechanicsRelaxation } from './noAi3dBuilder';
 import { computeBondDistanceAngstrom } from './presets';
 import type { AtomRecord, BondRecord, MoleculeData } from './types';
 
@@ -500,115 +501,20 @@ export function saturateValencesWithHydrogen(current: MoleculeData): MoleculeDat
 }
 
 /**
- * Lightweight 3D force relaxation (Hooke springs for bond lengths + Coulomb-like steric repulsion)
- * to neaten hand-dragged or fragment-joined structures into clean 3D VSEPR geometry.
+ * 3D Force-Field relaxation (Hooke springs + VSEPR equilibrium angle bending + steric repulsion
+ * solved via damped Newton Molecular Dynamics — No AI).
  */
-export function relaxMoleculeGeometry(current: MoleculeData, iterations = 85): MoleculeData {
+export function relaxMoleculeGeometry(current: MoleculeData, iterations = 135): MoleculeData {
   if (current.atoms.length < 2) return current;
-  const atoms = current.atoms.map((a) => ({ ...a }));
-  const idxById = new Map(atoms.map((a, idx) => [a.id, idx]));
-  const bondedPairs = new Set<string>();
-  for (const b of current.bonds) {
-    const lo = Math.min(b.a, b.b);
-    const hi = Math.max(b.a, b.b);
-    bondedPairs.add(`${lo}-${hi}`);
-  }
-
-  for (let step = 0; step < iterations; step++) {
-    const fx = new Float64Array(atoms.length);
-    const fy = new Float64Array(atoms.length);
-    const fz = new Float64Array(atoms.length);
-
-    // Hooke springs on covalent bonds
-    for (const bond of current.bonds) {
-      const ia = idxById.get(bond.a);
-      const ib = idxById.get(bond.b);
-      if (ia === undefined || ib === undefined) continue;
-      const a = atoms[ia];
-      const b = atoms[ib];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dz = b.z - a.z;
-      const dist = Math.hypot(dx, dy, dz) || 1e-4;
-      const ideal = expectedCovalentBondLength(a.element, b.element, bond.order);
-      const force = (dist - ideal) * 0.55;
-      const ux = (dx / dist) * force;
-      const uy = (dy / dist) * force;
-      const uz = (dz / dist) * force;
-      fx[ia] += ux;
-      fy[ia] += uy;
-      fz[ia] += uz;
-      fx[ib] -= ux;
-      fy[ib] -= uy;
-      fz[ib] -= uz;
-    }
-
-    // Non-bonded steric & VSEPR angular separation (skip directly bonded pairs!)
-    for (let i = 0; i < atoms.length; i++) {
-      for (let j = i + 1; j < atoms.length; j++) {
-        const a = atoms[i];
-        const b = atoms[j];
-        const lo = Math.min(a.id, b.id);
-        const hi = Math.max(a.id, b.id);
-        if (bondedPairs.has(`${lo}-${hi}`)) continue;
-
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        let dz = b.z - a.z;
-        let distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq < 1e-3) {
-          // Deterministic 3D symmetry break if two non-bonded atoms overlap
-          dx = ((i + 1) % 3 - 1) * 0.17 + 0.09;
-          dy = ((j + 2) % 3 - 1) * 0.19 - 0.07;
-          dz = (((i + j) % 3) - 1) * 0.21 + 0.11;
-          distSq = dx * dx + dy * dy + dz * dz;
-        }
-        const dist = Math.sqrt(distSq);
-        if (dist > 3.2) continue;
-        const rep = Math.min(0.24, 0.36 / distSq);
-        const ux = (dx / dist) * rep;
-        const uy = (dy / dist) * rep;
-        const uz = (dz / dist) * rep;
-        fx[i] -= ux;
-        fy[i] -= uy;
-        fz[i] -= uz;
-        fx[j] += ux;
-        fy[j] += uy;
-        fz[j] += uz;
-      }
-    }
-
-    for (let i = 0; i < atoms.length; i++) {
-      atoms[i].x += Math.max(-0.22, Math.min(0.22, fx[i]));
-      atoms[i].y += Math.max(-0.22, Math.min(0.22, fy[i]));
-      atoms[i].z += Math.max(-0.22, Math.min(0.22, fz[i]));
-    }
-  }
-
-  // Re-center centroid cleanly
-  let cx = 0;
-  let cy = 0;
-  let cz = 0;
-  for (const a of atoms) {
-    cx += a.x;
-    cy += a.y;
-    cz += a.z;
-  }
-  cx /= atoms.length;
-  cy /= atoms.length;
-  cz /= atoms.length;
-  for (const a of atoms) {
-    a.x = Number((a.x - cx).toFixed(4));
-    a.y = Number((a.y - cy).toFixed(4));
-    a.z = Number((a.z - cz).toFixed(4));
-  }
-
+  const result = runMolecularMechanicsRelaxation(current, {
+    iterations,
+    sourceNote: `Hình học 3D tối ưu bằng Cơ học phân tử & VSEPR (lò xo + góc liên kết, No AI).`,
+  });
   return {
-    ...current,
-    id: `custom_${Date.now().toString(36)}`,
-    source: 'calculated',
-    sourceDetail: 'Hình học 3D được tối ưu lực đàn hồi liên kết + đẩy VSEPR (tính toán xấp xỉ).',
-    atoms,
+    ...result.molecule,
+    id: current.id.startsWith('custom_') || current.id.startsWith('noai_')
+      ? current.id
+      : `custom_${Date.now().toString(36)}`,
   };
 }
 

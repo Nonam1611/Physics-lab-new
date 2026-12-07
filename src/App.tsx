@@ -11,20 +11,17 @@ const DashboardPage = lazy(() =>
 const SimulationLabPage = lazy(() =>
   import('./pages/SimulationLabPage').then((m) => ({ default: m.SimulationLabPage }))
 );
-const VectorsPage = lazy(() =>
-  import('./pages/VectorsPage').then((m) => ({ default: m.VectorsPage }))
-);
 const GraphsPage = lazy(() =>
   import('./pages/GraphsPage').then((m) => ({ default: m.GraphsPage }))
 );
 const ValidationPage = lazy(() =>
   import('./pages/ValidationPage').then((m) => ({ default: m.ValidationPage }))
 );
-const NotebookPage = lazy(() =>
-  import('./pages/NotebookPage').then((m) => ({ default: m.NotebookPage }))
-);
 const AlphaConsolePage = lazy(() =>
   import('./pages/AlphaConsolePage').then((m) => ({ default: m.AlphaConsolePage }))
+);
+const ChemDashboardPage = lazy(() =>
+  import('./pages/ChemDashboardPage').then((m) => ({ default: m.ChemDashboardPage }))
 );
 const ChemistryStudioPage = lazy(() =>
   import('./pages/ChemistryStudioPage').then((m) => ({ default: m.ChemistryStudioPage }))
@@ -37,6 +34,12 @@ const OrbitalsLabPage = lazy(() =>
 );
 const CompoundsLabPage = lazy(() =>
   import('./pages/CompoundsLabPage').then((m) => ({ default: m.CompoundsLabPage }))
+);
+const TermsPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.TermsPage }))
+);
+const PrivacyPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage }))
 );
 
 interface ErrorBoundaryState {
@@ -221,8 +224,14 @@ function AppShell() {
     if (route.startsWith('/dashboard')) {
       return <DashboardPage onNavigate={navigate} />;
     }
-    if (route.startsWith('/notebook')) {
-      return <NotebookPage onNavigate={navigate} />;
+    if (route.startsWith('/terms')) {
+      return <TermsPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/privacy')) {
+      return <PrivacyPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/chemistry/molecules')) {
+      return <ChemistryStudioPage />;
     }
     if (route.startsWith('/chemistry/atoms')) {
       return <AtomsLabPage />;
@@ -233,11 +242,11 @@ function AppShell() {
     if (route.startsWith('/chemistry/compounds')) {
       return <CompoundsLabPage />;
     }
-    if (route.startsWith('/chemistry/notebook')) {
-      return <NotebookPage onNavigate={navigate} />;
+    if (route.startsWith('/chemistry?')) {
+      return <ChemistryStudioPage />;
     }
     if (route.startsWith('/chemistry')) {
-      return <ChemistryStudioPage />;
+      return <ChemDashboardPage onNavigate={navigate} />;
     }
     if (route.startsWith('/sims/')) {
       const modelId = route.replace('/sims/', '').split('/')[0] || 'projectile';
@@ -245,13 +254,6 @@ function AppShell() {
     }
     if (route === '/sims') {
       return <SimulationLabPage modelId="projectile" onNavigate={navigate} />;
-    }
-    if (route.startsWith('/vectors/')) {
-      const toolId = route.replace('/vectors/', '').split('/')[0];
-      return <VectorsPage toolId={toolId} onNavigate={navigate} />;
-    }
-    if (route === '/vectors') {
-      return <VectorsPage onNavigate={navigate} />;
     }
     if (route.startsWith('/graphs/')) {
       const toolId = route.replace('/graphs/', '').split('/')[0];
@@ -266,8 +268,14 @@ function AppShell() {
     return <HomePage onNavigate={navigate} />;
   };
 
+  const isChemRoute = route.startsWith('/chemistry');
+
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground">
+    <div
+      className={`min-h-screen flex flex-col ${
+        isChemRoute ? 'bg-[#040814] text-slate-100' : 'bg-background text-foreground'
+      }`}
+    >
       <SiteHeader
         currentPath={route}
         onNavigate={navigate}
@@ -278,7 +286,7 @@ function AppShell() {
           <Suspense fallback={<RouteLoadingFallback />}>{renderPage()}</Suspense>
         </PageErrorBoundary>
       </div>
-      <SiteFooter onNavigate={navigate} />
+      <SiteFooter currentPath={route} onNavigate={navigate} />
       <QuickSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}

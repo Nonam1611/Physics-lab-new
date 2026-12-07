@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
-  BookmarkPlus,
-  Check,
   Copy,
   Download,
   GitCompareArrows,
@@ -16,7 +14,7 @@ import { useI18n } from '../i18n/translations';
 import { clampCustomParamValue, getDefaultParams, getSimDefinition, resolveModelId } from '../physics/models';
 import { getSampleValue } from '../physics/solvers';
 import { QuantityItem } from '../physics/types';
-import { recordRecentModel, saveNotebookEntry } from '../store/notebookStore';
+import { recordRecentModel } from '../store/notebookStore';
 import { reportSimulationTelemetry } from '../alpha/telemetryClient';
 import { SimulationStage } from '../components/SimulationStage';
 import { SynchronizedChart } from '../components/SynchronizedChart';
@@ -60,7 +58,6 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
   const [showTrail, setShowTrail] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
   const [activeTab, setActiveTab] = useState<InspectorTab>('equations');
-  const [savedToast, setSavedToast] = useState(false);
 
   // Synchronously resolve parameters for the active model so switching models
   // never computes one frame with another model's parameter keys.
@@ -115,7 +112,6 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     setDraftInputs({});
     setSampleIdx(0);
     setPlaying(true);
-    setSavedToast(false);
     recordRecentModel(catalogItem.id);
   }, [catalogItem.id, simDef]);
 
@@ -264,24 +260,6 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     setParamsBState({ modelId: catalogItem.id, values: copyA });
   };
 
-  const handleSaveNote = () => {
-    const summaryText = output.summary
-      .map(
-        (m) =>
-          `${lang === 'en' ? m.labelEn : m.label}: ${m.value.toFixed(m.digits ?? 2)} ${m.unit}`
-      )
-      .join(' · ');
-    saveNotebookEntry({
-      modelId: catalogItem.id,
-      modelName: lang === 'en' ? catalogItem.nameEn : catalogItem.name,
-      title: `${catalogItem.index}. ${lang === 'en' ? catalogItem.nameEn : catalogItem.name}`,
-      note: summaryText || (lang === 'en' ? catalogItem.taglineEn : catalogItem.tagline),
-      params: { ...effectiveParams },
-    });
-    setSavedToast(true);
-    setTimeout(() => setSavedToast(false), 2200);
-  };
-
   const handleExportCsv = () => {
     const header = simDef.table.map((c) => `${c.label} (${c.unit})`).join(',');
     const rows = output.samples.map((s) =>
@@ -357,24 +335,6 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
           >
             <GitCompareArrows className="h-3.5 w-3.5" />
             <span>{compareEnabled ? t('sim.compareActive') : t('sim.compare')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveNote}
-            className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary whitespace-nowrap shrink-0"
-          >
-            {savedToast ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-lab-normal" />
-                <span>{t('sim.saved')}</span>
-              </>
-            ) : (
-              <>
-                <BookmarkPlus className="h-3.5 w-3.5" />
-                <span>{t('sim.saveNotebook')}</span>
-              </>
-            )}
           </button>
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { CATEGORIES, MODELS_CATALOG } from '../data/catalog';
 import { useI18n } from '../i18n/translations';
 import { ModelBrowser, ModelCard } from '../components/ModelBrowser';
-import { loadNotebookEntries, loadRecentModels } from '../store/notebookStore';
+import { loadRecentModels } from '../store/notebookStore';
 
 interface DashboardPageProps {
   onNavigate: (path: string) => void;
@@ -13,7 +13,6 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const recentModels = recentIds
     .map((id) => MODELS_CATALOG.find((m) => m.id === id))
     .filter((m): m is NonNullable<typeof m> => Boolean(m));
-  const savedCount = loadNotebookEntries().length;
 
   return (
     <main className="mx-auto max-w-6xl px-6 pt-12">
@@ -53,23 +52,6 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
       {/* Quick workspace cards */}
       <div className="mt-8 grid gap-4 md:grid-cols-3">
         <a
-          href="#/vectors"
-          onClick={(e) => {
-            e.preventDefault();
-            onNavigate('/vectors');
-          }}
-          className="rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/30"
-        >
-          <p className="font-mono text-xs text-muted-foreground">14 modules</p>
-          <h2 className="mt-2 font-display text-xl font-medium text-foreground">
-            {t('nav.vectors')}
-          </h2>
-          <p className="mt-1.5 text-[13px] text-muted-foreground">
-            {t('vectors.lead')}
-          </p>
-        </a>
-
-        <a
           href="#/graphs"
           onClick={(e) => {
             e.preventDefault();
@@ -95,13 +77,32 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           className="rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/30"
         >
           <p className="font-mono text-xs text-muted-foreground">
-            {savedCount} {t('dash.saved').toLowerCase()}
+            {MODELS_CATALOG.length} {t('dash.stat.models')} · SI
           </p>
           <h2 className="mt-2 font-display text-xl font-medium text-foreground">
             {t('grid.checkTitle')}
           </h2>
           <p className="mt-1.5 text-[13px] text-muted-foreground">
             {t('dash.checkLead')}
+          </p>
+        </a>
+
+        <a
+          href="#/chemistry"
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigate('/chemistry');
+          }}
+          className="rounded-2xl border border-cyan-500/30 bg-[#070E1F] p-5 text-slate-100 transition-colors hover:border-cyan-400/70"
+        >
+          <p className="font-mono text-xs text-cyan-400">3D Studio · VSEPR · 118 elements</p>
+          <h2 className="mt-2 font-display text-xl font-medium text-cyan-50">
+            {t('nav.chemistry')}
+          </h2>
+          <p className="mt-1.5 text-[13px] text-slate-400">
+            {lang === 'en'
+              ? 'Open the neon dark navy Chemistry Lab Dashboard: 3D molecules, atoms, orbitals & reactions.'
+              : 'Mở ChemLab Dashboard nền xanh đen neon: phân tử 3D, nguyên tử, orbital & phản ứng hoá học.'}
           </p>
         </a>
       </div>

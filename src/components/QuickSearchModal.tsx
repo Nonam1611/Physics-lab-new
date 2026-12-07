@@ -45,13 +45,6 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         path: '/dashboard',
       },
       {
-        id: 'tool-vectors',
-        kind: 'tool',
-        title: t('vectors.title'),
-        subtitle: t('vectors.eyebrow'),
-        path: '/vectors',
-      },
-      {
         id: 'tool-graphs',
         kind: 'tool',
         title: t('graphs.title'),
@@ -66,18 +59,24 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         path: '/validation',
       },
       {
-        id: 'tool-notebook',
+        id: 'tool-chemistry-dashboard',
         kind: 'tool',
-        title: t('nav.notebook'),
-        subtitle: t('notebook.eyebrow'),
-        path: '/notebook',
+        title: 'Chemistry Lab · Dashboard',
+        subtitle: lang === 'en'
+          ? 'Neon dark navy Chemistry Lab overview & quick launch'
+          : 'Bảng điều khiển trung tâm Chemistry Lab nền xanh đen neon',
+        path: '/chemistry',
       },
       {
-        id: 'tool-chemistry',
+        id: 'tool-chemistry-molecules',
         kind: 'tool',
-        title: 'Chemistry Lab · 3D Molecular Studio',
-        subtitle: lang === 'en' ? 'Interactive 3D molecules & crystal lattices' : 'Mô hình phân tử 3D CPK & tinh thể',
-        path: '/chemistry',
+        title: lang === 'en'
+          ? 'Chemistry Lab · 3D Molecules (No-AI VSEPR, PubChem & MolView)'
+          : 'Chemistry Lab · Phân tử 3D (VSEPR No-AI, PubChem & MolView)',
+        subtitle: lang === 'en'
+          ? 'Interactive 3D molecules, VSEPR force-field relaxation & crystal lattices'
+          : 'Mô hình phân tử 3D CPK, dựng VSEPR cơ học phân tử & tương tác đa phân tử',
+        path: '/chemistry/molecules',
       },
       {
         id: 'tool-chemistry-atoms',
@@ -111,6 +110,20 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
           ? 'Functional groups, equation balancer, ΔH° enthalpy & redox shift'
           : 'Nhóm chức, cân bằng PTHH, biến thiên năng lượng ΔH° & 23 loại phản ứng',
         path: '/chemistry/compounds',
+      },
+      {
+        id: 'tool-terms',
+        kind: 'tool',
+        title: t('footer.terms'),
+        subtitle: lang === 'en' ? 'Acceptable educational use & scientific disclaimers' : 'Quy định truy cập, sử dụng nội dung & miễn trừ khoa học',
+        path: '/terms',
+      },
+      {
+        id: 'tool-privacy',
+        kind: 'tool',
+        title: t('footer.privacy'),
+        subtitle: lang === 'en' ? 'Local storage & public chemistry API disclosure' : 'Minh bạch lưu trữ cục bộ & truy vấn API hoá học',
+        path: '/privacy',
       },
     ];
 
