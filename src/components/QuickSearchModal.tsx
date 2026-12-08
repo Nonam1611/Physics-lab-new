@@ -142,6 +142,72 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         path: `/chemistry/microworld?topic=${encodeURIComponent(topic.id)}`,
       })),
       {
+        id: 'tool-biology-cells',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Biology Lab · Bacteria (E. coli) & Virus 3D (Phage T4 / ssRNA)'
+          : 'Biology Lab · Vi khuẩn E. coli & Virus 3D (Phage T4 / ssRNA)',
+        subtitle: lang === 'en'
+          ? '3D prokaryotic nucleoid, Gram-negative wall, Bacteriophage T4, enveloped ssRNA(+) virus & Semantic Zoom'
+          : 'Tế bào nhân sơ Gram âm, Bacteriophage T4, virus có màng bao ssRNA(+) & Semantic Zoom vào bộ gene',
+        path: '/biology',
+      },
+      {
+        id: 'tool-biology-genome',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Biology Lab · Genome Explorer 3D (Atom/Bond DNA & RNA)'
+          : 'Biology Lab · Genome Explorer 3D (Cấu trúc Nguyên tử/Liên kết DNA & RNA)',
+        subtitle: lang === 'en'
+          ? 'Pentose, phosphate, purine/pyrimidine rings, H-bonds & synchronized circular/linear Genome Map'
+          : 'Đường pentose, phosphate, purine/pyrimidine, liên kết H & bản đồ bộ gene đồng bộ 3D',
+        path: '/biology/genome',
+      },
+      {
+        id: 'tool-biology-gene',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Biology Lab · 9-Step Gene Structure Builder & Inspector'
+          : 'Biology Lab · Dựng cấu trúc Gene (9 bước) & Khám phá Nucleotide',
+        subtitle: lang === 'en'
+          ? 'Promoter, 5’UTR, RBS, Start/Stop codons, functional ncRNA branching & per-nucleotide chemical view'
+          : 'Promoter, 5’UTR, RBS, Start/Stop codon, RNA chức năng & phân tích hóa học từng nucleotide',
+        path: '/biology/gene',
+      },
+      {
+        id: 'tool-biology-replication',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Biology Lab · DNA Replication Engine & Meselson–Stahl Models'
+          : 'Biology Lab · Mô phỏng Nhân đôi DNA & So sánh 3 mô hình bảo toàn',
+        subtitle: lang === 'en'
+          ? 'Helicase, Primase, Leading vs Okazaki Lagging strand, Ligase & Conservative/Semiconservative/Dispersive'
+          : 'Helicase, Primase, mạch dẫn đầu & Okazaki, DNA Ligase cùng bảng thế hệ đồng bộ 3D',
+        path: '/biology/replication',
+      },
+      {
+        id: 'tool-biology-transcription',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Biology Lab · Transcription & 70S Ribosome Translation'
+          : 'Biology Lab · Phiên mã từ mạch khuôn & Dịch mã Ribosome 70S',
+        subtitle: lang === 'en'
+          ? 'RNA polymerase 5’→3’ exact template synthesis, tRNA anticodon–codon pairing & live mutations'
+          : 'Phiên mã 5’→3’ từ mạch khuôn 3’→5’, tRNA bắt cặp codon, polypeptide 70S & đột biến trực tiếp',
+        path: '/biology/transcription',
+      },
+      {
+        id: 'tool-biology-validation',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Biology Lab · P9 Automated Scientific Validation & Export'
+          : 'Biology Lab · Kiểm định Khoa học P9 & Xuất CSV/JSON',
+        subtitle: lang === 'en'
+          ? 'Bidirectional entity trace, live mutation sandbox & automated Watson–Crick/frame/conservation checks'
+          : 'Truy xuất hai chiều, thử nghiệm đột biến & bộ kiểm định tự động nguyên tắc sinh học phân tử',
+        path: '/biology/validation',
+      },
+      {
         id: 'tool-terms',
         kind: 'tool',
         title: t('footer.terms'),

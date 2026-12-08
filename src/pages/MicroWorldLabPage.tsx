@@ -181,6 +181,7 @@ export function MicroWorldLabPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<'props' | 'notes'>('props');
+  const [parallel3dOpen, setParallel3dOpen] = useState(false);
 
   // Bottom transport bar state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -242,6 +243,30 @@ export function MicroWorldLabPage() {
       updated_at: new Date().toISOString(),
     }));
   }, []);
+
+  const sync3dPresetSilently = useCallback(
+    async (key: string, labelHint?: string) => {
+      const spec = SPECIALIZED_3D_MODELS[key];
+      if (spec) {
+        applyMoleculeToScene(spec);
+        if (labelHint) setStatusNote(`Đồng bộ 3D: ${labelHint} (${spec.formula})`);
+        return;
+      }
+      const verified = findVerifiedPreset(key) ?? VERIFIED_MOLECULE_PRESETS.find((p) => p.id === key);
+      if (verified) {
+        applyMoleculeToScene(verified);
+        if (labelHint) setStatusNote(`Đồng bộ 3D: ${labelHint} (${verified.formula})`);
+        return;
+      }
+      const queryFormula = PRESET_FORMULA_ALIAS[key] || key;
+      const outcome = await resolveMolecule3DCascade(queryFormula);
+      if (outcome.molecule) {
+        applyMoleculeToScene(outcome.molecule);
+        if (labelHint) setStatusNote(`Đồng bộ 3D: ${labelHint} (${outcome.molecule.formula})`);
+      }
+    },
+    [applyMoleculeToScene]
+  );
 
   const loadPresetByKey = useCallback(
     async (key: string, labelHint?: string) => {
@@ -418,6 +443,9 @@ export function MicroWorldLabPage() {
       }
     } else {
       setCenterMode('curriculum_workbench');
+      if (topic.default3dPresetKey && !topic.default3dPresetKey.startsWith('rxn_')) {
+        void sync3dPresetSilently(topic.default3dPresetKey, topic.titleVi);
+      }
     }
   };
 
@@ -572,19 +600,36 @@ export function MicroWorldLabPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Switch between 3D Engine & Curriculum Workbench when inside a curriculum topic */}
+          {/* Switch between Workbench, Split 3D, and Full 3D when inside a curriculum topic */}
           {activeTopic && (
             <div className="inline-flex rounded-lg border border-cyan-500/30 bg-[#040814] p-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => setCenterMode('curriculum_workbench')}
+                onClick={() => {
+                  setCenterMode('curriculum_workbench');
+                  setParallel3dOpen(false);
+                }}
                 className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  centerMode === 'curriculum_workbench'
+                  centerMode === 'curriculum_workbench' && !parallel3dOpen
                     ? 'bg-cyan-400 text-[#040814]'
                     : 'text-slate-300 hover:text-cyan-100'
                 }`}
               >
-                Thiết bị ảo & Đồ thị
+                Thiết bị ảo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCenterMode('curriculum_workbench');
+                  setParallel3dOpen(true);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  centerMode === 'curriculum_workbench' && parallel3dOpen
+                    ? 'bg-cyan-400 text-[#040814]'
+                    : 'text-slate-300 hover:text-cyan-100'
+                }`}
+              >
+                Song song 3D
               </button>
               <button
                 type="button"
@@ -1091,7 +1136,57 @@ export function MicroWorldLabPage() {
           )}
 
           {/* Central Viewport / Workbench Body */}
-          <div className="relative flex-1 min-h-[460px]">
+          <div className="relative flex-1 min-h-[460px] flex flex-col">
+            {centerMode === 'curriculum_workbench' && activeTopic && parallel3dOpen && (
+              <div className="h-[310px] shrink-0 border-b border-cyan-500/25 bg-[#040814]">
+                <MolecularViewport
+                  ref={viewportRef}
+                  sceneDoc={sceneDoc}
+                  molecule={displayMolecule}
+                  toolMode={toolMode}
+                  onToolModeChange={setToolMode}
+                  selectedAtomIds={selectedAtomIds}
+                  measureAtomIds={measureAtomIds}
+                  hiddenAtomIds={hiddenAtomIds}
+                  isolatedAtomIds={isolatedAtomIds}
+                  measurement={measurement}
+                  intermolecularPlan={intermolecularPlan}
+                  onSelectPayload={(payload) => {
+                    if (payload.atomId !== undefined) {
+                      setSelectedAtomIds([payload.atomId]);
+                    }
+                  }}
+                  onHideSelection={() => {
+                    if (selectedAtomIds.length === 0) return;
+                    setHiddenAtomIds((prev) => {
+                      const next = new Set(prev);
+                      selectedAtomIds.forEach((id) => next.add(id));
+                      return next;
+                    });
+                  }}
+                  onIsolateSelection={() => {
+                    if (selectedAtomIds.length === 0) return;
+                    setIsolatedAtomIds(new Set(selectedAtomIds));
+                  }}
+                  onRestoreVisibility={() => {
+                    setHiddenAtomIds(new Set());
+                    setIsolatedAtomIds(null);
+                  }}
+                  onCameraCommit={() => {}}
+                  onToggleProjection={() => {
+                    setSceneDoc((prev) => ({
+                      ...prev,
+                      camera: {
+                        ...prev.camera,
+                        projection:
+                          prev.camera.projection === 'perspective' ? 'orthographic' : 'perspective',
+                      },
+                    }));
+                  }}
+                />
+              </div>
+            )}
+
             {centerMode === 'curriculum_workbench' && activeTopic && (
               <CurriculumWorkbenchPanel
                 topic={activeTopic}
@@ -1103,6 +1198,9 @@ export function MicroWorldLabPage() {
                 }}
                 onOpen3dPreset={(presetKey, label) => void loadPresetByKey(presetKey, label)}
                 onOpenReaction3d={handleOpenReaction3d}
+                onSync3dContext={(ctx) => {
+                  if (ctx.presetKey) void sync3dPresetSilently(ctx.presetKey, ctx.label);
+                }}
               />
             )}
 

@@ -3,9 +3,11 @@ import {
   Activity,
   BookOpen,
   Compass,
+  Download,
   Eye,
   EyeOff,
   FileCheck2,
+  FileSpreadsheet,
   Info,
   Layers,
   PanelBottomClose,
@@ -118,6 +120,12 @@ export function NuclearSimulatorPage() {
   const snapshot = useMemo(
     () => evaluateNuclearSimulation(modelId, activeScenario.id, progress, params),
     [modelId, activeScenario.id, progress, params]
+  );
+
+  // Initial baseline snapshot at t = 0 for Initial vs Current/Final Comparison
+  const initialSnapshot = useMemo(
+    () => evaluateNuclearSimulation(modelId, activeScenario.id, 0, params),
+    [modelId, activeScenario.id, params]
   );
 
   const modelComponents = useMemo(() => getComponentsForModel(modelId), [modelId]);
@@ -360,6 +368,64 @@ export function NuclearSimulatorPage() {
     const mod = evaluateNuclearSimulation('modern', 'mod_protection', Math.max(0.45, progress), params);
     return { ch, mod };
   }, [progress, params]);
+
+  const handleExportNuclearCsv = () => {
+    const headers = ['t_norm', 'sim_time_sec', 'thermal_norm', 'reactivity_norm', 'coolant_flow_norm', 'containment_stress_norm'];
+    const rows = snapshot.trendHistory.map((pt) => [
+      pt.t.toFixed(3),
+      (pt.t * activeScenario.durationSec).toFixed(2),
+      pt.thermalNorm.toFixed(4),
+      pt.reactivityNorm.toFixed(4),
+      pt.coolantFlowNorm.toFixed(4),
+      pt.containmentStressNorm.toFixed(4),
+    ]);
+    const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const filename = `nuclear_${modelId}_${activeScenario.id}.csv`;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatusNotice(`Đã xuất ${rows.length} điểm dữ liệu CSV ra ${filename}`);
+  };
+
+  const handleExportNuclearJson = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      modelId,
+      scenarioId: activeScenario.id,
+      scenarioTitleVi: activeScenario.titleVi,
+      progress,
+      params,
+      provenancePolicy: PROVENANCE_LABELS,
+      initialState: {
+        operatingState: initialSnapshot.operatingState,
+        metrics: initialSnapshot.metrics,
+      },
+      currentSnapshot: {
+        simTimeSec: snapshot.simTimeSec,
+        operatingState: snapshot.operatingState,
+        metrics: snapshot.metrics,
+      },
+      trendHistory: snapshot.trendHistory,
+      eventLogs,
+    };
+    const filename = `nuclear_${modelId}_${activeScenario.id}.json`;
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatusNotice(`Đã xuất toàn bộ phiên mô phỏng Hạt nhân JSON ra ${filename}`);
+  };
 
   const stateMeta = OPERATING_STATE_META[snapshot.operatingState];
 
@@ -1029,6 +1095,7 @@ export function NuclearSimulatorPage() {
                 history={snapshot.trendHistory}
                 durationSec={activeScenario.durationSec}
                 modelId={modelId}
+                progressMarker={progress}
               />
             )}
 
@@ -1055,33 +1122,91 @@ export function NuclearSimulatorPage() {
             )}
 
             {bottomTab === 'compare' && (
-              <div className="grid gap-3 md:grid-cols-2 rounded-xl border border-cyan-500/20 bg-[#040814] p-3 text-xs">
-                <div className="rounded-lg border border-amber-400/35 bg-[#0A1224] p-3 space-y-1">
-                  <div className="font-mono text-[11px] font-semibold text-amber-300">
-                    CHERNOBYL RBMK-1986 (PHẢN HỒI RỖNG DƯƠNG)
+              <div className="space-y-3 rounded-xl border border-cyan-500/20 bg-[#040814] p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-semibold text-cyan-300">
+                    ĐỐI CHIẾU ĐẦU–CUỐI (t = 0s ↔ {snapshot.simTimeSec.toFixed(1)}s) & MÔ HÌNH RBMK vs PWR
+                  </span>
+                  <div className="flex items-center gap-2 font-mono text-[11px]">
+                    <button
+                      type="button"
+                      onClick={handleExportNuclearCsv}
+                      className="inline-flex items-center gap-1 rounded border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 text-cyan-200 hover:bg-cyan-400 hover:text-[#040814]"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                      <span>Xuất CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportNuclearJson}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1 text-emerald-200 hover:bg-emerald-400 hover:text-[#040814]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Xuất JSON</span>
+                    </button>
                   </div>
-                  <p className="text-slate-300">
-                    Nhiệt chuẩn hóa: <strong>{comparePair.ch.metrics[0]?.formattedValue}%</strong> · Độ phản ứng:{' '}
-                    <strong>{comparePair.ch.metrics[1]?.formattedValue}</strong> · Trạng thái:{' '}
-                    <strong>{comparePair.ch.operatingState}</strong>
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    Thiếu vòm ngăn chặn áp suất toàn phần; sinh hơi làm tăng độ phản ứng nếu không kiểm soát chặt.
-                  </p>
                 </div>
 
-                <div className="rounded-lg border border-emerald-400/35 bg-[#0A1224] p-3 space-y-1">
-                  <div className="font-mono text-[11px] font-semibold text-emerald-300">
-                    LÒ PWR HIỆN ĐẠI (IAEA INSAG-10 DEFENCE IN DEPTH)
+                <div className="overflow-x-auto rounded-lg border border-cyan-500/15 bg-[#0A1224]">
+                  <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
+                    <thead>
+                      <tr className="border-b border-cyan-500/20 text-slate-400">
+                        <th className="px-2.5 py-1.5 text-left">Thông số</th>
+                        <th className="px-2.5 py-1.5 text-right">Ban đầu (t=0s)</th>
+                        <th className="px-2.5 py-1.5 text-right">Hiện tại ({snapshot.simTimeSec.toFixed(1)}s)</th>
+                        <th className="px-2.5 py-1.5 text-right">Nguồn</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-cyan-500/10">
+                      {snapshot.metrics.map((m, i) => {
+                        const m0 = initialSnapshot.metrics[i];
+                        return (
+                          <tr key={m.id}>
+                            <td className="px-2.5 py-1.5 font-sans text-cyan-100">{m.labelVi}</td>
+                            <td className="px-2.5 py-1.5 text-right text-slate-300">
+                              {m0 ? `${m0.formattedValue} ${m0.unitOrScale}` : '—'}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right font-semibold text-emerald-300">
+                              {m.formattedValue} {m.unitOrScale}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right text-[10px] text-cyan-400 uppercase">
+                              {m.provenance}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="rounded-lg border border-amber-400/35 bg-[#0A1224] p-3 space-y-1">
+                    <div className="font-mono text-[11px] font-semibold text-amber-300">
+                      CHERNOBYL RBMK-1986 (PHẢN HỒI RỖNG DƯƠNG)
+                    </div>
+                    <p className="text-slate-300">
+                      Nhiệt chuẩn hóa: <strong>{comparePair.ch.metrics[0]?.formattedValue}%</strong> · Độ phản ứng:{' '}
+                      <strong>{comparePair.ch.metrics[1]?.formattedValue}</strong> · Trạng thái:{' '}
+                      <strong>{comparePair.ch.operatingState}</strong>
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Thiếu vòm ngăn chặn áp suất toàn phần; sinh hơi làm tăng độ phản ứng nếu không kiểm soát chặt.
+                    </p>
                   </div>
-                  <p className="text-slate-300">
-                    Nhiệt chuẩn hóa: <strong>{comparePair.mod.metrics[0]?.formattedValue}%</strong> · Mức chèn SCRAM:{' '}
-                    <strong>{comparePair.mod.metrics[3]?.formattedValue}%</strong> · Trạng thái:{' '}
-                    <strong>{comparePair.mod.operatingState}</strong>
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    Phản hồi nhiệt âm tự ổn định, tách biệt sơ cấp–thứ cấp, SCRAM trọng lực và vòm bê tông kín khí.
-                  </p>
+
+                  <div className="rounded-lg border border-emerald-400/35 bg-[#0A1224] p-3 space-y-1">
+                    <div className="font-mono text-[11px] font-semibold text-emerald-300">
+                      LÒ PWR HIỆN ĐẠI (IAEA INSAG-10 DEFENCE IN DEPTH)
+                    </div>
+                    <p className="text-slate-300">
+                      Nhiệt chuẩn hóa: <strong>{comparePair.mod.metrics[0]?.formattedValue}%</strong> · Mức chèn SCRAM:{' '}
+                      <strong>{comparePair.mod.metrics[3]?.formattedValue}%</strong> · Trạng thái:{' '}
+                      <strong>{comparePair.mod.operatingState}</strong>
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Phản hồi nhiệt âm tự ổn định, tách biệt sơ cấp–thứ cấp, SCRAM trọng lực và vòm bê tông kín khí.
+                    </p>
+                  </div>
                 </div>
               </div>
             )}

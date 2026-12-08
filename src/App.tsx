@@ -41,6 +41,9 @@ const MicroWorldLabPage = lazy(() =>
 const NuclearSimulatorPage = lazy(() =>
   import('./pages/NuclearSimulatorPage').then((m) => ({ default: m.NuclearSimulatorPage }))
 );
+const BiologyLabPage = lazy(() =>
+  import('./pages/BiologyLabPage').then((m) => ({ default: m.BiologyLabPage }))
+);
 const TermsPage = lazy(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.TermsPage }))
 );
@@ -260,6 +263,44 @@ function AppShell() {
     if (route.startsWith('/chemistry')) {
       return <ChemDashboardPage onNavigate={navigate} />;
     }
+    if (route.startsWith('/biology')) {
+      const sub = route.replace('/biology', '').replace(/^\/+/, '');
+      const initialTab =
+        sub === 'genome'
+          ? 'genome_explorer'
+          : sub === 'gene'
+            ? 'gene_builder'
+            : sub === 'replication'
+              ? 'replication'
+              : sub === 'transcription'
+                ? 'transcription'
+                : sub === 'translation'
+                  ? 'translation'
+                  : sub === 'integrated'
+                    ? 'integrated'
+                    : sub === 'validation'
+                      ? 'validation'
+                      : 'cells_viruses';
+      return (
+        <BiologyLabPage
+          initialTab={initialTab}
+          onSyncRouteTab={(tab) => {
+            const tabPath =
+              tab === 'cells_viruses'
+                ? '/biology'
+                : tab === 'genome_explorer'
+                  ? '/biology/genome'
+                  : tab === 'gene_builder'
+                    ? '/biology/gene'
+                    : `/biology/${tab}`;
+            if (route !== tabPath) {
+              window.location.hash = `#${tabPath}`;
+              setRoute(tabPath);
+            }
+          }}
+        />
+      );
+    }
     if (route.startsWith('/sims/')) {
       const modelId = route.replace('/sims/', '').split('/')[0] || 'projectile';
       return <SimulationLabPage modelId={modelId} onNavigate={navigate} />;
@@ -280,12 +321,12 @@ function AppShell() {
     return <HomePage onNavigate={navigate} />;
   };
 
-  const isChemRoute = route.startsWith('/chemistry');
+  const isDarkLabRoute = route.startsWith('/chemistry') || route.startsWith('/biology');
 
   return (
     <div
       className={`min-h-screen flex flex-col ${
-        isChemRoute ? 'bg-[#040814] text-slate-100' : 'bg-background text-foreground'
+        isDarkLabRoute ? 'bg-[#040814] text-slate-100' : 'bg-background text-foreground'
       }`}
     >
       <SiteHeader

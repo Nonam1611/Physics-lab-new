@@ -1,10 +1,50 @@
 interface BrandLogoProps {
-  variant: 'physics' | 'chemistry';
+  variant: 'physics' | 'chemistry' | 'biology';
   className?: string;
 }
 
 export function BrandLogo({ variant, className = 'h-8 w-8' }: BrandLogoProps) {
   const isChem = variant === 'chemistry';
+  const isBio = variant === 'biology';
+
+  if (isBio) {
+    return (
+      <svg
+        viewBox="0 0 36 36"
+        fill="none"
+        className={`shrink-0 ${className}`}
+        aria-hidden="true"
+      >
+        <rect
+          x="1"
+          y="1"
+          width="34"
+          height="34"
+          rx="9"
+          fill="#040916"
+          stroke="#10B981"
+          strokeOpacity={0.55}
+          strokeWidth="1.2"
+        />
+        <path
+          d="M11 8C11 14 25 14 25 18C25 22 11 22 11 28"
+          stroke="#34D399"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M25 8C25 14 11 14 11 18C11 22 25 22 25 28"
+          stroke="#22D3EE"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+        <line x1="13" y1="11" x2="23" y2="11" stroke="#A7F3D0" strokeWidth="1.2" />
+        <line x1="14" y1="18" x2="22" y2="18" stroke="#67E8F9" strokeWidth="1.2" />
+        <line x1="13" y1="25" x2="23" y2="25" stroke="#A7F3D0" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 36 36"
