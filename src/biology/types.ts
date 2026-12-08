@@ -39,7 +39,8 @@ export type CameraMacroPreset =
   | 'cutaway'
   | 'nucleoid_focus'
   | 'front'
-  | 'top';
+  | 'top'
+  | 'reset';
 
 export type CameraMolecularPreset =
   | 'helix_overview'
@@ -48,11 +49,32 @@ export type CameraMolecularPreset =
   | 'hbond_macro'
   | 'single_nucleotide';
 
+export type ProkaryoteMorphology = 'bacillus' | 'coccus' | 'spirillum';
+
+export type GramStainType = 'gram_negative' | 'gram_positive';
+
+export type GramComparisonMode = 'single' | 'side_by_side';
+
+export type ScalePrecisionTag = 'textbook_reference' | 'estimated' | 'illustrative';
+
+export type StructureTreeGroupId = 'external' | 'envelope' | 'cytoplasm' | 'genetic';
+
+export interface ProkaryoteStrainConfig {
+  morphology: ProkaryoteMorphology;
+  gramType: GramStainType;
+  comparisonMode: GramComparisonMode;
+  hasPili: boolean;
+  hasFlagellum: boolean;
+  hasPlasmid: boolean;
+  hasCapsule: boolean;
+}
+
 export interface AnatomicalPart {
   id: string;
   nameVi: string;
   nameEn: string;
   layerGroup: 'envelope' | 'surface' | 'cytoplasm' | 'genome' | 'machinery';
+  treeGroup?: StructureTreeGroupId;
   categoryLabelVi: string;
   categoryLabelEn: string;
   descriptionVi: string;
@@ -65,6 +87,25 @@ export interface AnatomicalPart {
   keyFeaturesEn: string;
   molecularNoteVi: string;
   molecularNoteEn: string;
+  // Extended 9-field Scientific Inspector metadata
+  locationVi?: string;
+  locationEn?: string;
+  sizeScaleVi?: string;
+  sizeScaleEn?: string;
+  scalePrecision?: ScalePrecisionTag;
+  scientificRefVi?: string;
+  scientificRefEn?: string;
+  relatedPartIds?: string[];
+  // Gram-positive strain contrast metadata (never mixes Gram+ and Gram- traits)
+  gramPositiveExclude?: boolean;
+  gramPositiveCompositionVi?: string;
+  gramPositiveCompositionEn?: string;
+  gramPositiveFunctionVi?: string;
+  gramPositiveFunctionEn?: string;
+  gramPositiveSizeVi?: string;
+  gramPositiveSizeEn?: string;
+  gramPositiveNoteVi?: string;
+  gramPositiveNoteEn?: string;
   isGenomeTrigger?: boolean;
   optionalStrain?: boolean;
 }

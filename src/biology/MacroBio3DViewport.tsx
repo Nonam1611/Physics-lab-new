@@ -5,18 +5,31 @@ import { ORGANISM_PROFILES } from './bioCatalog';
 import {
   createCapsidFacetTextures,
   createCapsuleTextures,
+  createGramPositiveWallTextures,
   createLipidEnvelopeTextures,
   createOuterMembraneTextures,
   createPeptidoglycanTextures,
   createPlasmaMembraneTextures,
+  createProteinSurfaceBumpMap,
+  createStorageGranuleTextures,
 } from './bioProceduralTextures';
 import {
+  computeObjectFocusFraming,
+  createBioPbrMaterial,
   createBioStudioStage,
   disposeObjectTree,
   scheduleAfterDraw,
   tagPartHierarchy,
+  type BioPbrPreset,
 } from './threeStageHelper';
-import type { AnatomicalPart, CameraMacroPreset, OrganismId } from './types';
+import type {
+  AnatomicalPart,
+  CameraMacroPreset,
+  GramComparisonMode,
+  GramStainType,
+  OrganismId,
+  ProkaryoteMorphology,
+} from './types';
 
 interface MacroBio3DViewportProps {
   organismId: OrganismId;
@@ -27,7 +40,11 @@ interface MacroBio3DViewportProps {
   cutawayDepth: number; // 0..1
   explodeAmount: number; // 0..1
   cameraPresetReq: { preset: CameraMacroPreset; nonce: number } | null;
+  focusPartReq?: { partId: string; nonce: number } | null;
   autoRotate: boolean;
+  morphology?: ProkaryoteMorphology;
+  gramType?: GramStainType;
+  gramComparisonMode?: GramComparisonMode;
 }
 
 interface AnimatedPartEntry {
@@ -60,13 +77,23 @@ export function MacroBio3DViewport({
   cutawayDepth,
   explodeAmount,
   cameraPresetReq,
+  focusPartReq,
   autoRotate,
+  morphology = 'bacillus',
+  gramType = 'gram_negative',
+  gramComparisonMode = 'single',
 }: MacroBio3DViewportProps) {
   const { lang } = useI18n();
   const isEn = lang === 'en';
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   const [hoverInfo, setHoverInfo] = useState<HoverState | null>(null);
+  const [scaleReadout, setScaleReadout] = useState<{ barLabel: string; magLabel: string; barPx: number }>({
+    barLabel: '1 µm',
+    magLabel: '~25,000×',
+    barPx: 68,
+  });
 
   const liveRef = useRef({
     organismId,
@@ -76,6 +103,9 @@ export function MacroBio3DViewport({
     cutawayDepth,
     explodeAmount,
     autoRotate,
+    morphology,
+    gramType,
+    gramComparisonMode,
     onSelectPart,
     onEnterGenomeExplorer,
   });
@@ -85,12 +115,16 @@ export function MacroBio3DViewport({
   liveRef.current.cutawayDepth = cutawayDepth;
   liveRef.current.explodeAmount = explodeAmount;
   liveRef.current.autoRotate = autoRotate;
+  liveRef.current.morphology = morphology;
+  liveRef.current.gramType = gramType;
+  liveRef.current.gramComparisonMode = gramComparisonMode;
   liveRef.current.onSelectPart = onSelectPart;
   liveRef.current.onEnterGenomeExplorer = onEnterGenomeExplorer;
 
   const controllerRef = useRef<{
-    rebuildOrganism: (org: OrganismId) => void;
-    applyCameraPreset: (preset: CameraMacroPreset, org: OrganismId) => void;
+    rebuildScene: () => void;
+    applyCameraPreset: (preset: CameraMacroPreset) => void;
+    focusOnPart: (partId: string) => void;
     requestRender: () => void;
   } | null>(null);
 
@@ -100,9 +134,14 @@ export function MacroBio3DViewport({
 
     const stage = createBioStudioStage(container, {
       cameraPos: [7.6, 4.2, 8.6],
-      target: [0, 0.2, 0],
-      minDistance: 2.5,
-      maxDistance: 24,
+      target: [0, 0.1, 0],
+      minDistance: 2.3,
+      maxDistance: 26,
+      onContextLost: () => setContextLost(true),
+      onContextRestored: () => {
+        setContextLost(false);
+        controllerRef.current?.rebuildScene();
+      },
     });
     if (!stage) {
       setWebglUnavailable(true);
@@ -121,49 +160,35 @@ export function MacroBio3DViewport({
     let currentExplode = liveRef.current.explodeAmount;
     let animCamPos: THREE.Vector3 | null = null;
     let animCamTarget: THREE.Vector3 | null = null;
-    let nucleoidMeshGroup: THREE.Object3D | null = null;
-    let flagellumMeshGroup: THREE.Object3D | null = null;
+    let nucleoidMeshGroups: THREE.Object3D[] = [];
+    let flagellumMeshGroups: THREE.Object3D[] = [];
 
     let rafId = 0;
     const timerIds: number[] = [];
     let renderBusy = false;
     let renderDirty = false;
     let unmounted = false;
+    let lastScaleUpdateTs = 0;
 
     const registerTimer = (id: number) => {
       timerIds.push(id);
     };
 
-    const makeStdMat = (
-      params: THREE.MeshStandardMaterialParameters & { cutaway?: boolean }
-    ) => {
-      return new THREE.MeshStandardMaterial({
-        ...params,
-        clippingPlanes: params.cutaway ? [clipPlane] : [],
-        clipShadows: Boolean(params.cutaway),
-        side: params.cutaway ? THREE.DoubleSide : (params.side ?? THREE.FrontSide),
-      });
-    };
-
-    const makePhysicalMat = (
+    const makePbr = (
+      preset: BioPbrPreset,
       params: THREE.MeshPhysicalMaterialParameters & { cutaway?: boolean }
-    ) => {
-      if (isSoftwareGl) {
-        return makeStdMat(params);
-      }
-      return new THREE.MeshPhysicalMaterial({
+    ) =>
+      createBioPbrMaterial(preset, {
         ...params,
-        clippingPlanes: params.cutaway ? [clipPlane] : [],
-        clipShadows: Boolean(params.cutaway),
-        side: params.cutaway ? THREE.DoubleSide : (params.side ?? THREE.FrontSide),
+        clipPlanes: [clipPlane],
+        isSoftwareGl,
       });
-    };
 
     const registerPart = (
       partId: string,
       group: THREE.Group,
       explodeOffset: THREE.Vector3,
-      opts?: { shellFade?: boolean; baseOpacity?: number }
+      opts?: { shellFade?: boolean; baseOpacity?: number; attachTo?: THREE.Group }
     ) => {
       const mats: THREE.MeshStandardMaterial[] = [];
       group.traverse((obj) => {
@@ -194,354 +219,443 @@ export function MacroBio3DViewport({
         baseOpacity: opts?.baseOpacity ?? 1,
         materials: mats,
       });
-      modelRoot.add(group);
+      (opts?.attachTo ?? modelRoot).add(group);
     };
 
-    const buildEColi = () => {
+    const buildProkaryoteUnit = (
+      parentGroup: THREE.Group,
+      unitMorphology: ProkaryoteMorphology,
+      unitGram: GramStainType,
+      isCompactSideBySide: boolean
+    ) => {
       const capsuleTex = createCapsuleTextures(anisotropy);
       const outerTex = createOuterMembraneTextures(anisotropy);
       const peptidoTex = createPeptidoglycanTextures(anisotropy);
+      const gramPosTex = createGramPositiveWallTextures(anisotropy);
       const plasmaTex = createPlasmaMembraneTextures(anisotropy);
+      const granTex = createStorageGranuleTextures(anisotropy);
+      const proteinBump = createProteinSurfaceBumpMap(anisotropy);
       const dummy = new THREE.Object3D();
       const upVec = new THREE.Vector3(0, 1, 0);
 
-      // 1. Hydrated Polysaccharide Capsule (outer translucent gel sheath with physical sheen)
+      const isGramPos = unitGram === 'gram_positive';
+      const isCoccus = unitMorphology === 'coccus';
+      const isSpirillum = unitMorphology === 'spirillum';
+
+      // Helper for Bacillus vs Coccus capsule/sphere geometry
+      const makeShellGeo = (radius: number, length: number, segU = 22, segV = 34) => {
+        if (isCoccus) {
+          return new THREE.SphereGeometry(radius * 1.18, segV, segU);
+        }
+        return new THREE.CapsuleGeometry(radius, length, segU, segV);
+      };
+
+      // Helper for Spirillum helical backbone path
+      const spirillumCurve = isSpirillum
+        ? (() => {
+            const pts: THREE.Vector3[] = [];
+            const segs = 56;
+            for (let i = 0; i <= segs; i++) {
+              const t = i / segs;
+              const x = (t - 0.5) * 5.2;
+              const angle = t * Math.PI * 3.4;
+              const amp = 0.62 * Math.sin(t * Math.PI * 0.8 + 0.3);
+              pts.push(new THREE.Vector3(x, Math.cos(angle) * amp, Math.sin(angle) * amp));
+            }
+            return new THREE.CatmullRomCurve3(pts);
+          })()
+        : null;
+
+      const makeBodyGeo = (radius: number, rodLen: number, segU = 22, segV = 34) => {
+        if (spirillumCurve) {
+          return new THREE.TubeGeometry(spirillumCurve, 76, radius * 0.68, 22, false);
+        }
+        return makeShellGeo(radius, rodLen, segU, segV);
+      };
+
+      const orientBodyMesh = (mesh: THREE.Mesh) => {
+        if (!isCoccus && !isSpirillum) {
+          mesh.rotation.z = Math.PI / 2;
+        }
+      };
+
+      // 1. Hydrated Polysaccharide Capsule (strain-dependent)
       const capsuleGrp = new THREE.Group();
-      const capsuleMat = makePhysicalMat({
+      const capsuleMat = makePbr('capsule_gel', {
         color: '#10B981',
         map: capsuleTex.map,
         bumpMap: capsuleTex.bumpMap,
         bumpScale: 0.032,
         transparent: true,
-        opacity: 0.17,
-        roughness: 0.24,
-        metalness: 0.04,
-        clearcoat: 0.45,
-        clearcoatRoughness: 0.22,
+        opacity: 0.16,
         depthWrite: false,
         cutaway: true,
       });
-      const capsuleMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(1.48, 3.6, 22, 36),
-        capsuleMat
-      );
-      capsuleMesh.rotation.z = Math.PI / 2;
-      capsuleMesh.renderOrder = 4;
+      const capsuleMesh = new THREE.Mesh(makeBodyGeo(1.52, 3.62, 20, 32), capsuleMat);
+      orientBodyMesh(capsuleMesh);
+      capsuleMesh.renderOrder = 5;
       capsuleGrp.add(capsuleMesh);
-      registerPart('capsule', capsuleGrp, new THREE.Vector3(0, 1.38, 0), {
+      registerPart('capsule', capsuleGrp, new THREE.Vector3(0, 1.35, 0), {
         shellFade: true,
-        baseOpacity: 0.17,
+        baseOpacity: 0.16,
+        attachTo: parentGroup,
       });
 
-      // 2. Gram-negative Outer Membrane + Trimeric OmpF/OmpC Porins + LPS O-antigen bristles
-      const outerMemGrp = new THREE.Group();
-      const outerMemMat = makePhysicalMat({
-        color: '#0D9488',
-        map: outerTex.map,
-        bumpMap: outerTex.bumpMap,
-        bumpScale: 0.048,
-        transparent: true,
-        opacity: 0.58,
-        roughness: 0.4,
-        metalness: 0.1,
-        clearcoat: 0.2,
-        depthWrite: false,
-        cutaway: true,
-      });
-      const outerMemMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(1.32, 3.55, 22, 36),
-        outerMemMat
-      );
-      outerMemMesh.rotation.z = Math.PI / 2;
-      outerMemMesh.renderOrder = 3;
-      outerMemGrp.add(outerMemMesh);
+      // 2. Gram-Negative Outer Membrane (Strictly EXCLUDED for Gram-Positive!)
+      if (!isGramPos) {
+        const outerMemGrp = new THREE.Group();
+        const outerMemMat = makePbr('lipid_bilayer', {
+          color: '#0D9488',
+          map: outerTex.map,
+          bumpMap: outerTex.bumpMap,
+          bumpScale: 0.052,
+          transparent: true,
+          opacity: 0.56,
+          depthWrite: false,
+          cutaway: true,
+        });
+        const outerOuter = new THREE.Mesh(makeBodyGeo(1.36, 3.55, 22, 34), outerMemMat);
+        orientBodyMesh(outerOuter);
+        outerOuter.renderOrder = 4;
 
-      // Trimeric β-barrel Porin channels embedded on outer membrane
-      const porinCount = 26;
-      const porinGeo = new THREE.CylinderGeometry(0.068, 0.075, 0.07, 12, 1, true);
-      const porinMat = makeStdMat({
-        color: '#5EEAD4',
-        emissive: '#0F766E',
-        emissiveIntensity: 0.25,
-        roughness: 0.32,
-        metalness: 0.35,
-        side: THREE.DoubleSide,
-        cutaway: true,
-      });
-      const porinInst = new THREE.InstancedMesh(porinGeo, porinMat, porinCount);
-      for (let i = 0; i < porinCount; i++) {
-        const theta = i * 2.39996 + 0.3;
-        const x = ((i / porinCount) - 0.5) * 3.35;
-        const ny = Math.cos(theta);
-        const nz = Math.sin(theta);
-        dummy.position.set(x, ny * 1.32, nz * 1.32);
-        _tmpVec.set(0, ny, nz).normalize();
-        dummy.quaternion.setFromUnitVectors(upVec, _tmpVec);
-        dummy.scale.setScalar(0.95);
-        dummy.updateMatrix();
-        porinInst.setMatrixAt(i, dummy.matrix);
+        // Inner leaflet face for visible cross-section bilayer thickness
+        const outerInner = new THREE.Mesh(
+          makeBodyGeo(1.31, 3.52, 18, 28),
+          makePbr('lipid_bilayer', {
+            color: '#115E59',
+            transparent: true,
+            opacity: 0.44,
+            depthWrite: false,
+            cutaway: true,
+          })
+        );
+        orientBodyMesh(outerInner);
+        outerInner.renderOrder = 3;
+        outerMemGrp.add(outerOuter, outerInner);
+
+        // Trimeric Porin β-barrel channels + LPS O-antigen tufts (on Bacillus/Coccus)
+        if (!isSpirillum) {
+          const surfaceR = isCoccus ? 1.36 * 1.18 : 1.36;
+          const porinCount = isCompactSideBySide ? 16 : 26;
+          const porinGeo = new THREE.CylinderGeometry(0.068, 0.075, 0.085, 12, 1, true);
+          const porinMat = makePbr('protein_enzyme', {
+            color: '#5EEAD4',
+            emissive: '#0F766E',
+            emissiveIntensity: 0.25,
+            side: THREE.DoubleSide,
+            cutaway: true,
+          });
+          const porinInst = new THREE.InstancedMesh(porinGeo, porinMat, porinCount);
+          for (let i = 0; i < porinCount; i++) {
+            const theta = i * 2.39996 + 0.3;
+            const u = (i / porinCount - 0.5) * (isCoccus ? 1.55 : 3.25);
+            if (isCoccus) {
+              const phi = Math.acos(Math.max(-0.92, Math.min(0.92, u)));
+              const pos = new THREE.Vector3(
+                Math.cos(theta) * Math.sin(phi) * surfaceR,
+                Math.cos(phi) * surfaceR,
+                Math.sin(theta) * Math.sin(phi) * surfaceR
+              );
+              dummy.position.copy(pos);
+              dummy.quaternion.setFromUnitVectors(upVec, pos.clone().normalize());
+            } else {
+              const ny = Math.cos(theta);
+              const nz = Math.sin(theta);
+              dummy.position.set(u, ny * surfaceR, nz * surfaceR);
+              _tmpVec.set(0, ny, nz).normalize();
+              dummy.quaternion.setFromUnitVectors(upVec, _tmpVec);
+            }
+            dummy.scale.setScalar(0.95);
+            dummy.updateMatrix();
+            porinInst.setMatrixAt(i, dummy.matrix);
+          }
+          porinInst.instanceMatrix.needsUpdate = true;
+          porinInst.computeBoundingSphere();
+          outerMemGrp.add(porinInst);
+
+          const lpsCount = isCompactSideBySide ? 26 : 42;
+          const lpsGeo = new THREE.CylinderGeometry(0.009, 0.015, 0.14, 5);
+          lpsGeo.translate(0, 0.07, 0);
+          const lpsMat = makePbr('capsule_gel', { color: '#2DD4BF', cutaway: true });
+          const lpsInst = new THREE.InstancedMesh(lpsGeo, lpsMat, lpsCount);
+          for (let i = 0; i < lpsCount; i++) {
+            const theta = i * 2.39996 + 1.1;
+            const u = (i / lpsCount - 0.5) * (isCoccus ? 1.65 : 3.45);
+            if (isCoccus) {
+              const phi = Math.acos(Math.max(-0.92, Math.min(0.92, u)));
+              const pos = new THREE.Vector3(
+                Math.cos(theta) * Math.sin(phi) * surfaceR,
+                Math.cos(phi) * surfaceR,
+                Math.sin(theta) * Math.sin(phi) * surfaceR
+              );
+              dummy.position.copy(pos);
+              dummy.quaternion.setFromUnitVectors(upVec, pos.clone().normalize());
+            } else {
+              const ny = Math.cos(theta);
+              const nz = Math.sin(theta);
+              dummy.position.set(u, ny * surfaceR, nz * surfaceR);
+              _tmpVec.set(0, ny, nz).normalize();
+              dummy.quaternion.setFromUnitVectors(upVec, _tmpVec);
+            }
+            dummy.scale.setScalar(0.85 + (i % 3) * 0.15);
+            dummy.updateMatrix();
+            lpsInst.setMatrixAt(i, dummy.matrix);
+          }
+          lpsInst.instanceMatrix.needsUpdate = true;
+          lpsInst.computeBoundingSphere();
+          outerMemGrp.add(lpsInst);
+        }
+
+        registerPart('outer_membrane', outerMemGrp, new THREE.Vector3(0, 0.94, 0), {
+          shellFade: true,
+          baseOpacity: 0.56,
+          attachTo: parentGroup,
+        });
       }
-      porinInst.instanceMatrix.needsUpdate = true;
-      porinInst.computeBoundingSphere();
-      outerMemGrp.add(porinInst);
 
-      // LPS O-antigen delicate outward chain tufts on back/sides
-      const lpsCount = 44;
-      const lpsGeo = new THREE.CylinderGeometry(0.009, 0.014, 0.14, 5);
-      lpsGeo.translate(0, 0.07, 0);
-      const lpsMat = makeStdMat({
-        color: '#2DD4BF',
-        roughness: 0.55,
-        cutaway: true,
-      });
-      const lpsInst = new THREE.InstancedMesh(lpsGeo, lpsMat, lpsCount);
-      for (let i = 0; i < lpsCount; i++) {
-        const theta = i * 2.39996 + 1.1;
-        const x = ((i / lpsCount) - 0.5) * 3.5;
-        const ny = Math.cos(theta);
-        const nz = Math.sin(theta);
-        dummy.position.set(x, ny * 1.32, nz * 1.32);
-        _tmpVec.set(0, ny, nz).normalize();
-        dummy.quaternion.setFromUnitVectors(upVec, _tmpVec);
-        dummy.scale.setScalar(0.85 + (i % 3) * 0.15);
-        dummy.updateMatrix();
-        lpsInst.setMatrixAt(i, dummy.matrix);
-      }
-      lpsInst.instanceMatrix.needsUpdate = true;
-      lpsInst.computeBoundingSphere();
-      outerMemGrp.add(lpsInst);
-
-      registerPart('outer_membrane', outerMemGrp, new THREE.Vector3(0, 0.92, 0), {
-        shellFade: true,
-        baseOpacity: 0.58,
-      });
-
-      // 3. Peptidoglycan Murein Lattice (textured relief lattice instead of raw wireframe)
+      // 3. Peptidoglycan Cell Wall (THIN ~2-7 nm periplasmic in Gram- vs THICK ~20-80 nm exposed + Teichoic Acid in Gram+)
       const peptidoGrp = new THREE.Group();
-      const peptidoMat = makeStdMat({
-        color: '#F59E0B',
-        map: peptidoTex.map,
-        bumpMap: peptidoTex.bumpMap,
-        bumpScale: 0.065,
+      const wallOuterR = isGramPos ? 1.38 : 1.24;
+      const wallInnerR = isGramPos ? 1.18 : 1.19;
+      const wallMap = isGramPos ? gramPosTex : peptidoTex;
+      const peptidoMat = makePbr('peptidoglycan', {
+        color: isGramPos ? '#A78BFA' : '#F59E0B',
+        map: wallMap.map,
+        bumpMap: wallMap.bumpMap,
+        bumpScale: isGramPos ? 0.085 : 0.06,
         transparent: true,
-        opacity: 0.54,
-        roughness: 0.5,
-        metalness: 0.25,
+        opacity: isGramPos ? 0.68 : 0.54,
         depthWrite: false,
         cutaway: true,
       });
-      const peptidoMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(1.22, 3.5, 20, 32),
-        peptidoMat
+      const peptidoOuter = new THREE.Mesh(makeBodyGeo(wallOuterR, 3.52, 20, 32), peptidoMat);
+      orientBodyMesh(peptidoOuter);
+      peptidoOuter.renderOrder = 3;
+      peptidoGrp.add(peptidoOuter);
+
+      // Thick cross-section inner wall surface (clearly highlights wall thickness in Gram+ vs Gram-)
+      const peptidoInner = new THREE.Mesh(
+        makeBodyGeo(wallInnerR, 3.46, 18, 28),
+        makePbr('peptidoglycan', {
+          color: isGramPos ? '#6D28D9' : '#B45309',
+          map: wallMap.map,
+          bumpMap: wallMap.bumpMap,
+          bumpScale: 0.05,
+          transparent: true,
+          opacity: isGramPos ? 0.62 : 0.42,
+          depthWrite: false,
+          cutaway: true,
+        })
       );
-      peptidoMesh.rotation.z = Math.PI / 2;
-      peptidoMesh.renderOrder = 2;
-      peptidoGrp.add(peptidoMesh);
+      orientBodyMesh(peptidoInner);
+      peptidoInner.renderOrder = 2;
+      peptidoGrp.add(peptidoInner);
+
+      // Teichoic Acid & Lipoteichoic Acid chains unique to Gram-Positive Peptidoglycan wall
+      if (isGramPos && !isSpirillum) {
+        const teiCount = isCompactSideBySide ? 24 : 38;
+        const surfaceR = isCoccus ? wallOuterR * 1.18 : wallOuterR;
+        const teiGeo = new THREE.CylinderGeometry(0.012, 0.016, 0.2, 6);
+        teiGeo.translate(0, 0.02, 0);
+        const teiMat = makePbr('protein_enzyme', {
+          color: '#DDD6FE',
+          emissive: '#6D28D9',
+          emissiveIntensity: 0.25,
+          cutaway: true,
+        });
+        const teiInst = new THREE.InstancedMesh(teiGeo, teiMat, teiCount);
+        for (let i = 0; i < teiCount; i++) {
+          const theta = i * 2.39996 + 0.6;
+          const u = (i / teiCount - 0.5) * (isCoccus ? 1.55 : 3.3);
+          if (isCoccus) {
+            const phi = Math.acos(Math.max(-0.92, Math.min(0.92, u)));
+            const pos = new THREE.Vector3(
+              Math.cos(theta) * Math.sin(phi) * surfaceR,
+              Math.cos(phi) * surfaceR,
+              Math.sin(theta) * Math.sin(phi) * surfaceR
+            );
+            dummy.position.copy(pos);
+            dummy.quaternion.setFromUnitVectors(upVec, pos.clone().normalize());
+          } else {
+            const ny = Math.cos(theta);
+            const nz = Math.sin(theta);
+            dummy.position.set(u, ny * surfaceR, nz * surfaceR);
+            _tmpVec.set(0, ny, nz).normalize();
+            dummy.quaternion.setFromUnitVectors(upVec, _tmpVec);
+          }
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          teiInst.setMatrixAt(i, dummy.matrix);
+        }
+        teiInst.instanceMatrix.needsUpdate = true;
+        teiInst.computeBoundingSphere();
+        peptidoGrp.add(teiInst);
+      }
+
       registerPart('peptidoglycan', peptidoGrp, new THREE.Vector3(0, 0.5, 0), {
         shellFade: true,
-        baseOpacity: 0.54,
+        baseOpacity: isGramPos ? 0.68 : 0.54,
+        attachTo: parentGroup,
       });
 
-      // 4. Inner Plasma Membrane + Embedded ATP Synthase / Respiratory Complexes
+      // 4. Plasma Membrane + Embedded F0F1-ATPase & Respiratory Complexes
       const plasmaGrp = new THREE.Group();
-      const plasmaMat = makePhysicalMat({
+      const plasmaMat = makePbr('lipid_bilayer', {
         color: '#22D3EE',
         map: plasmaTex.map,
         bumpMap: plasmaTex.bumpMap,
-        bumpScale: 0.04,
+        bumpScale: 0.042,
         transparent: true,
-        opacity: 0.5,
-        roughness: 0.3,
-        metalness: 0.12,
-        clearcoat: 0.25,
+        opacity: 0.48,
         depthWrite: false,
         cutaway: true,
       });
-      const plasmaMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(1.13, 3.45, 20, 32),
-        plasmaMat
-      );
-      plasmaMesh.rotation.z = Math.PI / 2;
+      const plasmaMesh = new THREE.Mesh(makeBodyGeo(1.13, 3.42, 20, 32), plasmaMat);
+      orientBodyMesh(plasmaMesh);
       plasmaMesh.renderOrder = 2;
       plasmaGrp.add(plasmaMesh);
 
-      // Embedded F0F1-ATP synthase / permease knobs facing inward
-      const atpCount = 22;
-      const atpGeo = new THREE.SphereGeometry(0.055, 8, 8);
-      const atpMat = makeStdMat({
-        color: '#38BDF8',
-        emissive: '#0284C7',
-        emissiveIntensity: 0.3,
-        roughness: 0.32,
-        cutaway: true,
-      });
-      const atpInst = new THREE.InstancedMesh(atpGeo, atpMat, atpCount);
-      for (let i = 0; i < atpCount; i++) {
-        const theta = i * 2.39996 + 0.7;
-        const x = ((i / atpCount) - 0.5) * 3.2;
-        const ny = Math.cos(theta);
-        const nz = Math.sin(theta);
-        dummy.position.set(x, ny * 1.09, nz * 1.09);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        atpInst.setMatrixAt(i, dummy.matrix);
+      if (!isSpirillum) {
+        const atpCount = isCompactSideBySide ? 14 : 22;
+        const innerR = isCoccus ? 1.09 * 1.18 : 1.09;
+        const atpGeo = new THREE.SphereGeometry(0.052, 8, 8);
+        const atpMat = makePbr('protein_enzyme', {
+          color: '#38BDF8',
+          emissive: '#0284C7',
+          emissiveIntensity: 0.28,
+          cutaway: true,
+        });
+        const atpInst = new THREE.InstancedMesh(atpGeo, atpMat, atpCount);
+        for (let i = 0; i < atpCount; i++) {
+          const theta = i * 2.39996 + 0.7;
+          const u = (i / atpCount - 0.5) * (isCoccus ? 1.45 : 3.1);
+          if (isCoccus) {
+            const phi = Math.acos(Math.max(-0.9, Math.min(0.9, u)));
+            dummy.position.set(
+              Math.cos(theta) * Math.sin(phi) * innerR,
+              Math.cos(phi) * innerR,
+              Math.sin(theta) * Math.sin(phi) * innerR
+            );
+          } else {
+            dummy.position.set(u, Math.cos(theta) * innerR, Math.sin(theta) * innerR);
+          }
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          atpInst.setMatrixAt(i, dummy.matrix);
+        }
+        atpInst.instanceMatrix.needsUpdate = true;
+        atpInst.computeBoundingSphere();
+        plasmaGrp.add(atpInst);
       }
-      atpInst.instanceMatrix.needsUpdate = true;
-      atpInst.computeBoundingSphere();
-      plasmaGrp.add(atpInst);
 
       registerPart('plasma_membrane', plasmaGrp, new THREE.Vector3(0, -0.58, 0), {
         shellFade: true,
-        baseOpacity: 0.5,
+        baseOpacity: 0.48,
+        attachTo: parentGroup,
       });
 
-      // 5. Cytoplasm matrix + cytosolic macromolecular granules
+      // 5. Cytosol (Cytoplasmic Matrix)
       const cytoGrp = new THREE.Group();
-      const cytoMat = makeStdMat({
+      const cytoMat = makePbr('capsule_gel', {
         color: '#064E3B',
         transparent: true,
-        opacity: 0.26,
+        opacity: 0.22,
         roughness: 0.65,
+        metalness: 0.02,
+        clearcoat: 0.1,
         depthWrite: false,
         cutaway: true,
       });
-      const cytoMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(1.05, 3.35, 16, 28),
-        cytoMat
-      );
-      cytoMesh.rotation.z = Math.PI / 2;
+      const cytoMesh = new THREE.Mesh(makeBodyGeo(1.04, 3.34, 16, 28), cytoMat);
+      orientBodyMesh(cytoMesh);
       cytoMesh.renderOrder = 1;
       cytoGrp.add(cytoMesh);
 
-      // Subtle cytosolic enzyme inclusions & glycogen/polyphosphate granules
-      const granCount = 28;
-      const granGeo = new THREE.IcosahedronGeometry(0.042, 0);
-      const granMat = makeStdMat({
-        color: '#34D399',
-        transparent: true,
-        opacity: 0.45,
-        roughness: 0.5,
-      });
-      const granInst = new THREE.InstancedMesh(granGeo, granMat, granCount);
-      for (let i = 0; i < granCount; i++) {
-        const theta = i * 2.39996 + 0.5;
-        const x = ((i / granCount) - 0.5) * 4.1;
-        const rad = 0.65 + (i % 3) * 0.1;
-        dummy.position.set(x, Math.cos(theta) * rad, Math.sin(theta) * rad);
-        dummy.scale.setScalar(0.75 + (i % 4) * 0.22);
-        dummy.updateMatrix();
-        granInst.setMatrixAt(i, dummy.matrix);
-      }
-      granInst.instanceMatrix.needsUpdate = true;
-      granInst.computeBoundingSphere();
-      cytoGrp.add(granInst);
-
       registerPart('cytoplasm', cytoGrp, new THREE.Vector3(0, -1.04, 0), {
         shellFade: true,
-        baseOpacity: 0.26,
+        baseOpacity: 0.22,
+        attachTo: parentGroup,
       });
 
-      // 6. Nucleoid (Supercoiled circular dsDNA loop + HU/IHF NAP beads, NO nuclear membrane!)
-      const nucleoidGrp = new THREE.Group();
-      const nucPoints: THREE.Vector3[] = [];
-      const loops = 88;
-      for (let i = 0; i < loops; i++) {
-        const t = (i / loops) * Math.PI * 2;
-        const x = Math.sin(t * 2) * 1.42 + Math.cos(t * 5) * 0.26;
-        const y = Math.cos(t * 3) * 0.48 + Math.sin(t * 7) * 0.15;
-        const z = Math.sin(t * 4) * 0.48 + Math.cos(t * 6) * 0.15;
-        nucPoints.push(new THREE.Vector3(x, y, z));
-      }
-      const nucCurve = new THREE.CatmullRomCurve3(nucPoints, true);
-      const nucTube = new THREE.Mesh(
-        new THREE.TubeGeometry(nucCurve, 260, 0.068, 12, true),
-        makeStdMat({
-          color: '#34D399',
-          emissive: '#059669',
-          emissiveIntensity: 0.48,
-          roughness: 0.32,
-          metalness: 0.24,
-        })
-      );
-      const nucComplementary = new THREE.Mesh(
-        new THREE.TubeGeometry(nucCurve, 200, 0.032, 8, true),
-        makeStdMat({
-          color: '#67E8F9',
-          emissive: '#0891B2',
-          emissiveIntensity: 0.58,
-          roughness: 0.28,
-          metalness: 0.22,
-        })
-      );
-      nucComplementary.rotation.x = 0.09;
-      nucComplementary.position.y = 0.035;
+      // Helper to scatter cytosolic structures safely inside Coccus, Bacillus, or Spirillum
+      const placeInCytoplasm = (index: number, total: number, radialFrac: number): THREE.Vector3 => {
+        if (spirillumCurve) {
+          const u = 0.08 + (index / Math.max(1, total - 1)) * 0.84;
+          const pt = spirillumCurve.getPointAt(u);
+          const a = index * 2.39996;
+          return pt.add(new THREE.Vector3(0, Math.cos(a) * 0.34 * radialFrac, Math.sin(a) * 0.34 * radialFrac));
+        }
+        if (isCoccus) {
+          const y = (1 - (index / Math.max(1, total - 1)) * 2) * 0.82;
+          const rSlice = Math.sqrt(Math.max(0.05, 1 - (y / 0.92) ** 2)) * 0.88 * radialFrac;
+          const a = index * 2.39996;
+          return new THREE.Vector3(Math.cos(a) * rSlice, y, Math.sin(a) * rSlice);
+        }
+        const x = (index / Math.max(1, total - 1) - 0.5) * 4.1;
+        const a = index * 2.39996;
+        const r = (0.48 + (index % 3) * 0.14) * radialFrac;
+        return new THREE.Vector3(x, Math.cos(a) * r, Math.sin(a) * r);
+      };
 
-      // Nucleoid-Associated Proteins (HU / H-NS compaction dimers)
-      const napCount = 24;
-      const napGeo = new THREE.SphereGeometry(0.088, 10, 10);
-      const napMat = makeStdMat({
-        color: '#22D3EE',
-        emissive: '#0E7490',
-        emissiveIntensity: 0.35,
-        roughness: 0.35,
-        metalness: 0.2,
+      // 6. NEW: Storage Granules (Glycogen carbohydrate clusters + PHB lipid spheres)
+      const granGrp = new THREE.Group();
+      const granCount = isCompactSideBySide ? 10 : 16;
+      const phbGeo = new THREE.SphereGeometry(0.11, 14, 12);
+      const phbMat = makePbr('storage_granule', {
+        color: '#FB923C',
+        map: granTex.map,
+        bumpMap: granTex.bumpMap,
+        bumpScale: 0.05,
+        emissive: '#7C2D12',
+        emissiveIntensity: 0.22,
       });
-      const napInst = new THREE.InstancedMesh(napGeo, napMat, napCount);
-      for (let i = 0; i < napCount; i++) {
-        const pt = nucCurve.getPointAt(i / napCount);
+      const phbInst = new THREE.InstancedMesh(phbGeo, phbMat, granCount);
+      for (let i = 0; i < granCount; i++) {
+        const pt = placeInCytoplasm(i, granCount, 0.86);
         dummy.position.copy(pt);
-        dummy.rotation.set(i * 0.4, i * 0.7, 0);
-        dummy.scale.set(1.15, 0.85, 0.9);
+        dummy.rotation.set(i * 0.5, i * 0.8, 0);
+        dummy.scale.setScalar(0.75 + (i % 3) * 0.28);
         dummy.updateMatrix();
-        napInst.setMatrixAt(i, dummy.matrix);
+        phbInst.setMatrixAt(i, dummy.matrix);
       }
-      napInst.instanceMatrix.needsUpdate = true;
-      napInst.computeBoundingSphere();
-      nucleoidGrp.add(nucTube, nucComplementary, napInst);
-      nucleoidMeshGroup = nucleoidGrp;
-      registerPart('nucleoid', nucleoidGrp, new THREE.Vector3(0, 0, 0.95));
-
-      // 7. 70S Ribosomes (Dual-subunit 50S + 30S bilobed complexes)
-      const riboGrp = new THREE.Group();
-      const riboCount = 38;
-      const geo50S = new THREE.SphereGeometry(0.062, 10, 10);
-      const geo30S = new THREE.SphereGeometry(0.044, 10, 10);
-      const mat50S = makeStdMat({
-        color: '#F59E0B',
-        emissive: '#92400E',
-        emissiveIntensity: 0.28,
-        roughness: 0.4,
-        metalness: 0.16,
+      phbInst.instanceMatrix.needsUpdate = true;
+      phbInst.computeBoundingSphere();
+      granGrp.add(phbInst);
+      registerPart('storage_granules', granGrp, new THREE.Vector3(-0.35, -0.62, 0.72), {
+        attachTo: parentGroup,
       });
-      const mat30S = makeStdMat({
+
+      // 7. 70S Ribosomes (Instanced 50S + 30S bilobed complexes)
+      const riboGrp = new THREE.Group();
+      const riboCount = isCompactSideBySide ? 24 : isSoftwareGl ? 28 : 42;
+      const geo50S = new THREE.SphereGeometry(0.06, 10, 10);
+      const geo30S = new THREE.SphereGeometry(0.042, 10, 10);
+      const mat50S = makePbr('protein_enzyme', {
+        color: '#F59E0B',
+        bumpMap: proteinBump,
+        bumpScale: 0.025,
+        emissive: '#92400E',
+        emissiveIntensity: 0.26,
+      });
+      const mat30S = makePbr('protein_enzyme', {
         color: '#FDE68A',
+        bumpMap: proteinBump,
+        bumpScale: 0.02,
         emissive: '#B45309',
-        emissiveIntensity: 0.2,
-        roughness: 0.38,
-        metalness: 0.14,
+        emissiveIntensity: 0.18,
       });
       const inst50S = new THREE.InstancedMesh(geo50S, mat50S, riboCount);
       const inst30S = new THREE.InstancedMesh(geo30S, mat30S, riboCount);
       for (let i = 0; i < riboCount; i++) {
-        const angle = i * 2.39996;
-        const x = ((i / riboCount) - 0.5) * 4.25;
-        const rad = 0.56 + (i % 4) * 0.1;
-        const cx = x;
-        const cy = Math.cos(angle) * rad;
-        const cz = Math.sin(angle) * rad;
-
-        dummy.position.set(cx, cy, cz);
-        dummy.rotation.set(angle, i * 0.5, 0);
+        const pt = placeInCytoplasm(i, riboCount, 0.72);
+        dummy.position.copy(pt);
+        dummy.rotation.set(i * 0.7, i * 0.5, 0);
         dummy.scale.set(1.15, 0.92, 0.95);
         dummy.updateMatrix();
         inst50S.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(
-          cx + Math.cos(i) * 0.045,
-          cy + 0.055,
-          cz + Math.sin(i) * 0.045
-        );
-        dummy.scale.set(1.1, 0.8, 0.85);
+        dummy.position.set(pt.x + Math.cos(i) * 0.042, pt.y + 0.052, pt.z + Math.sin(i) * 0.042);
+        dummy.scale.set(1.08, 0.82, 0.85);
         dummy.updateMatrix();
         inst30S.setMatrixAt(i, dummy.matrix);
       }
@@ -550,11 +664,94 @@ export function MacroBio3DViewport({
       inst50S.computeBoundingSphere();
       inst30S.computeBoundingSphere();
       riboGrp.add(inst50S, inst30S);
-      registerPart('ribosomes', riboGrp, new THREE.Vector3(0, -0.32, -0.78));
+      registerPart('ribosomes', riboGrp, new THREE.Vector3(0, -0.32, -0.78), {
+        attachTo: parentGroup,
+      });
 
-      // 8. Extrachromosomal Supercoiled Plasmid DNA loop
+      // 8. Nucleoid (Membrane-less supercoiled circular dsDNA + NAP proteins)
+      const nucleoidGrp = new THREE.Group();
+      const nucPoints: THREE.Vector3[] = [];
+      const loops = 88;
+      for (let i = 0; i < loops; i++) {
+        const t = (i / loops) * Math.PI * 2;
+        if (spirillumCurve) {
+          const u = 0.15 + ((Math.sin(t) + 1) * 0.5) * 0.7;
+          const pt = spirillumCurve.getPointAt(u);
+          nucPoints.push(
+            new THREE.Vector3(
+              pt.x + Math.cos(t * 4) * 0.14,
+              pt.y + Math.sin(t * 6) * 0.18,
+              pt.z + Math.cos(t * 5) * 0.18
+            )
+          );
+        } else if (isCoccus) {
+          nucPoints.push(
+            new THREE.Vector3(
+              Math.sin(t * 2) * 0.62 + Math.cos(t * 5) * 0.16,
+              Math.cos(t * 3) * 0.56 + Math.sin(t * 7) * 0.14,
+              Math.sin(t * 4) * 0.54 + Math.cos(t * 6) * 0.14
+            )
+          );
+        } else {
+          nucPoints.push(
+            new THREE.Vector3(
+              Math.sin(t * 2) * 1.42 + Math.cos(t * 5) * 0.26,
+              Math.cos(t * 3) * 0.48 + Math.sin(t * 7) * 0.15,
+              Math.sin(t * 4) * 0.48 + Math.cos(t * 6) * 0.15
+            )
+          );
+        }
+      }
+      const nucCurve = new THREE.CatmullRomCurve3(nucPoints, true);
+      const nucTube = new THREE.Mesh(
+        new THREE.TubeGeometry(nucCurve, 240, 0.066, 12, true),
+        makePbr('nucleic_acid', {
+          color: '#34D399',
+          emissive: '#059669',
+          emissiveIntensity: 0.45,
+        })
+      );
+      const nucComplementary = new THREE.Mesh(
+        new THREE.TubeGeometry(nucCurve, 180, 0.032, 8, true),
+        makePbr('nucleic_acid', {
+          color: '#67E8F9',
+          emissive: '#0891B2',
+          emissiveIntensity: 0.55,
+        })
+      );
+      nucComplementary.rotation.x = 0.09;
+      nucComplementary.position.y = 0.035;
+
+      const napCount = isCompactSideBySide ? 14 : 22;
+      const napGeo = new THREE.SphereGeometry(0.084, 10, 10);
+      const napMat = makePbr('protein_enzyme', {
+        color: '#22D3EE',
+        emissive: '#0E7490',
+        emissiveIntensity: 0.34,
+      });
+      const napInst = new THREE.InstancedMesh(napGeo, napMat, napCount);
+      for (let i = 0; i < napCount; i++) {
+        const pt = nucCurve.getPointAt(i / napCount);
+        dummy.position.copy(pt);
+        dummy.rotation.set(i * 0.4, i * 0.7, 0);
+        dummy.scale.set(1.12, 0.85, 0.9);
+        dummy.updateMatrix();
+        napInst.setMatrixAt(i, dummy.matrix);
+      }
+      napInst.instanceMatrix.needsUpdate = true;
+      napInst.computeBoundingSphere();
+      nucleoidGrp.add(nucTube, nucComplementary, napInst);
+      nucleoidMeshGroups.push(nucleoidGrp);
+      registerPart('nucleoid', nucleoidGrp, new THREE.Vector3(0, 0, 0.95), {
+        attachTo: parentGroup,
+      });
+
+      // 9. Extrachromosomal Plasmid (Illustrative accessory circular dsDNA)
       const plasmidGrp = new THREE.Group();
-      plasmidGrp.position.set(1.58, 0.26, 0.42);
+      if (isCoccus) plasmidGrp.position.set(0.62, -0.35, 0.42);
+      else if (isSpirillum) plasmidGrp.position.set(1.05, 0.15, 0.35);
+      else plasmidGrp.position.set(1.58, 0.26, 0.42);
+
       const plasmidPts: THREE.Vector3[] = [];
       for (let i = 0; i < 40; i++) {
         const t = (i / 40) * Math.PI * 2;
@@ -566,50 +763,59 @@ export function MacroBio3DViewport({
           )
         );
       }
-      const plasmidCurve = new THREE.CatmullRomCurve3(plasmidPts, true);
       const plasmidRing = new THREE.Mesh(
-        new THREE.TubeGeometry(plasmidCurve, 64, 0.03, 10, true),
-        makeStdMat({
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(plasmidPts, true), 64, 0.032, 10, true),
+        makePbr('nucleic_acid', {
           color: '#A78BFA',
           emissive: '#6D28D9',
           emissiveIntensity: 0.42,
-          roughness: 0.3,
-          metalness: 0.25,
         })
       );
       plasmidRing.rotation.set(0.55, 0.35, 0.2);
       plasmidGrp.add(plasmidRing);
-      registerPart('plasmid', plasmidGrp, new THREE.Vector3(1.18, 0.45, 0.95));
+      registerPart('plasmid', plasmidGrp, new THREE.Vector3(1.18, 0.45, 0.95), {
+        attachTo: parentGroup,
+      });
 
-      // 9. Pili / Fimbriae with distal adhesin receptor tips
+      // 10. Pili / Fimbriae (Toggleable filamentous surface appendages)
       const piliGrp = new THREE.Group();
-      const piliCount = 28;
-      const piliGeo = new THREE.CylinderGeometry(0.011, 0.022, 0.64, 6);
-      piliGeo.translate(0, 0.32, 0);
+      const piliCount = isCompactSideBySide ? 18 : 28;
+      const piliGeo = new THREE.CylinderGeometry(0.011, 0.022, 0.62, 6);
+      piliGeo.translate(0, 0.31, 0);
       const piliTipGeo = new THREE.SphereGeometry(0.022, 6, 6);
-      const piliMat = makeStdMat({ color: '#6EE7B7', roughness: 0.5, metalness: 0.12 });
-      const piliTipMat = makeStdMat({
+      const piliMat = makePbr('protein_enzyme', { color: '#6EE7B7', roughness: 0.46 });
+      const piliTipMat = makePbr('protein_enzyme', {
         color: '#A7F3D0',
         emissive: '#059669',
-        emissiveIntensity: 0.3,
-        roughness: 0.4,
+        emissiveIntensity: 0.28,
       });
       const piliInst = new THREE.InstancedMesh(piliGeo, piliMat, piliCount);
       const piliTipInst = new THREE.InstancedMesh(piliTipGeo, piliTipMat, piliCount);
+      const basePiliR = isCoccus ? 1.44 * 1.18 : 1.44;
       for (let i = 0; i < piliCount; i++) {
         const theta = i * 2.39996;
-        const x = ((i / piliCount) - 0.5) * 4.4;
-        const ny = Math.cos(theta);
-        const nz = Math.sin(theta);
+        const u = (i / piliCount - 0.5) * (isCoccus ? 1.7 : 4.2);
         const lenScale = 0.85 + (i % 3) * 0.14;
-        dummy.position.set(x, ny * 1.44, nz * 1.44);
-        _tmpVec.set(0.16 * (i % 2 === 0 ? 1 : -1), ny, nz).normalize();
+        if (spirillumCurve) {
+          const cPt = spirillumCurve.getPointAt(0.08 + (i / piliCount) * 0.84);
+          _tmpVec.set(0.1, Math.cos(theta), Math.sin(theta)).normalize();
+          dummy.position.copy(cPt).addScaledVector(_tmpVec, 0.92);
+        } else if (isCoccus) {
+          const phi = Math.acos(Math.max(-0.92, Math.min(0.92, u)));
+          _tmpVec.set(Math.cos(theta) * Math.sin(phi), Math.cos(phi), Math.sin(theta) * Math.sin(phi)).normalize();
+          dummy.position.copy(_tmpVec).multiplyScalar(basePiliR);
+        } else {
+          const ny = Math.cos(theta);
+          const nz = Math.sin(theta);
+          _tmpVec.set(0.16 * (i % 2 === 0 ? 1 : -1), ny, nz).normalize();
+          dummy.position.set(u, ny * basePiliR, nz * basePiliR);
+        }
         dummy.quaternion.setFromUnitVectors(upVec, _tmpVec);
         dummy.scale.set(1, lenScale, 1);
         dummy.updateMatrix();
         piliInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, ny * 1.44, nz * 1.44).addScaledVector(_tmpVec, 0.64 * lenScale);
+        dummy.position.addScaledVector(_tmpVec, 0.62 * lenScale);
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
         piliTipInst.setMatrixAt(i, dummy.matrix);
@@ -619,31 +825,43 @@ export function MacroBio3DViewport({
       piliInst.computeBoundingSphere();
       piliTipInst.computeBoundingSphere();
       piliGrp.add(piliInst, piliTipInst);
-      registerPart('pili', piliGrp, new THREE.Vector3(0, 0.68, 0.58));
-
-      // 10. Bacterial Flagellum (Basal MS/P/L anchor rings + curved hook + tapered helical whip)
-      const flagGrp = new THREE.Group();
-      flagGrp.position.set(-2.88, 0, 0);
-      const ringMat = makeStdMat({
-        color: '#F59E0B',
-        roughness: 0.32,
-        metalness: 0.48,
+      registerPart('pili', piliGrp, new THREE.Vector3(0, 0.68, 0.58), {
+        attachTo: parentGroup,
       });
+
+      // 11. Bacterial Flagellum (Gram- adapts MS/P/L rings; Gram+ uses MS/C rings only)
+      const flagGrp = new THREE.Group();
+      if (spirillumCurve) {
+        const endPt = spirillumCurve.getPointAt(0);
+        flagGrp.position.copy(endPt);
+      } else if (isCoccus) {
+        flagGrp.position.set(-1.62, 0, 0);
+      } else {
+        flagGrp.position.set(-2.9, 0, 0);
+      }
+      const ringMat = makePbr('structural_metal', { color: '#F59E0B' });
       const msRing = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 20), ringMat);
       msRing.rotation.z = Math.PI / 2;
       msRing.position.x = 0.26;
       const pRing = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 18), ringMat);
       pRing.rotation.z = Math.PI / 2;
       pRing.position.x = 0.14;
-      const lRing = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.18, 0.05, 18),
-        makeStdMat({ color: '#38BDF8', roughness: 0.3, metalness: 0.5 })
-      );
-      lRing.rotation.z = Math.PI / 2;
-      lRing.position.x = 0.02;
+      flagGrp.add(msRing, pRing);
+
+      if (!isGramPos) {
+        // Outer membrane L-ring only exists in Gram-negative cells
+        const lRing = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.18, 0.05, 18),
+          makePbr('structural_metal', { color: '#38BDF8' })
+        );
+        lRing.rotation.z = Math.PI / 2;
+        lRing.position.x = 0.02;
+        flagGrp.add(lRing);
+      }
+
       const rodMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.065, 0.065, 0.36, 12),
-        makeStdMat({ color: '#94A3B8', roughness: 0.35, metalness: 0.55 })
+        new THREE.CylinderGeometry(0.064, 0.064, 0.36, 12),
+        makePbr('structural_metal', { color: '#94A3B8' })
       );
       rodMesh.rotation.z = Math.PI / 2;
       rodMesh.position.x = 0.1;
@@ -651,37 +869,59 @@ export function MacroBio3DViewport({
       const fPts: THREE.Vector3[] = [];
       for (let i = 0; i <= 54; i++) {
         const t = i / 54;
-        const x = -0.06 - t * 3.55;
-        const r = 0.3 * Math.sin(Math.min(1, t * 2.1) * Math.PI * 0.5);
+        const x = -0.06 - t * (isCompactSideBySide ? 2.5 : 3.45);
+        const r = 0.28 * Math.sin(Math.min(1, t * 2.1) * Math.PI * 0.5);
         const y = Math.cos(t * Math.PI * 5.4) * r;
         const z = Math.sin(t * Math.PI * 5.4) * r;
         fPts.push(new THREE.Vector3(x, y, z));
       }
       const whipMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(fPts), 96, 0.044, 10, false),
-        makeStdMat({ color: '#22D3EE', roughness: 0.36, metalness: 0.28 })
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(fPts), 88, 0.042, 10, false),
+        makePbr('protein_enzyme', { color: '#22D3EE', bumpMap: proteinBump, bumpScale: 0.02 })
       );
-      flagGrp.add(msRing, pRing, lRing, rodMesh, whipMesh);
-      flagellumMeshGroup = flagGrp;
-      registerPart('flagellum', flagGrp, new THREE.Vector3(-1.35, 0, 0));
+      flagGrp.add(rodMesh, whipMesh);
+      flagellumMeshGroups.push(flagGrp);
+      registerPart('flagellum', flagGrp, new THREE.Vector3(-1.35, 0, 0), {
+        attachTo: parentGroup,
+      });
+    };
+
+    const buildProkaryoteOrganism = (
+      unitMorphology: ProkaryoteMorphology,
+      unitGram: GramStainType,
+      comparison: GramComparisonMode
+    ) => {
+      if (comparison === 'side_by_side') {
+        const leftGramPos = new THREE.Group();
+        leftGramPos.position.set(-2.55, 0.1, 0);
+        leftGramPos.scale.setScalar(0.58);
+        modelRoot.add(leftGramPos);
+        buildProkaryoteUnit(leftGramPos, unitMorphology, 'gram_positive', true);
+
+        const rightGramNeg = new THREE.Group();
+        rightGramNeg.position.set(2.55, 0.1, 0);
+        rightGramNeg.scale.setScalar(0.58);
+        modelRoot.add(rightGramNeg);
+        buildProkaryoteUnit(rightGramNeg, unitMorphology, 'gram_negative', true);
+      } else {
+        buildProkaryoteUnit(modelRoot, unitMorphology, unitGram, false);
+      }
     };
 
     const buildPhageT4 = () => {
       const capsidTex = createCapsidFacetTextures(anisotropy);
+      const proteinBump = createProteinSurfaceBumpMap(anisotropy);
 
-      // 1. Prolate Icosahedral Capsid Head with hexon capsomere bump relief + penton vertex nodes
+      // 1. Prolate Icosahedral Capsid Head with hexon capsomere bump relief
       const capsidGrp = new THREE.Group();
       capsidGrp.position.set(0, 1.55, 0);
-      const capsidMat = makePhysicalMat({
+      const capsidMat = makePbr('protein_enzyme', {
         color: '#10B981',
         map: capsidTex.map,
         bumpMap: capsidTex.bumpMap,
-        bumpScale: 0.06,
+        bumpScale: 0.065,
         transparent: true,
         opacity: 0.78,
-        roughness: 0.3,
-        metalness: 0.24,
-        clearcoat: 0.3,
         flatShading: true,
         cutaway: true,
       });
@@ -690,7 +930,7 @@ export function MacroBio3DViewport({
       capsidMesh.scale.set(0.95, 1.28, 0.95);
       const wireOverlay = new THREE.LineSegments(
         new THREE.EdgesGeometry(icoGeo),
-        new THREE.LineBasicMaterial({ color: '#6EE7B7', transparent: true, opacity: 0.68 })
+        new THREE.LineBasicMaterial({ color: '#6EE7B7', transparent: true, opacity: 0.65 })
       );
       wireOverlay.scale.copy(capsidMesh.scale).multiplyScalar(1.006);
       capsidGrp.add(capsidMesh, wireOverlay);
@@ -699,7 +939,7 @@ export function MacroBio3DViewport({
         baseOpacity: 0.78,
       });
 
-      // 2. Densely Layered Toroidal-Solenoidal dsDNA Core inside prolate head
+      // 2. Densely Layered Toroidal-Solenoidal dsDNA Core
       const coreGrp = new THREE.Group();
       coreGrp.position.set(0, 1.55, 0);
       const dnaPts: THREE.Vector3[] = [];
@@ -712,35 +952,29 @@ export function MacroBio3DViewport({
       }
       const coreMesh = new THREE.Mesh(
         new THREE.TubeGeometry(new THREE.CatmullRomCurve3(dnaPts), 200, 0.052, 10, false),
-        makeStdMat({
+        makePbr('nucleic_acid', {
           color: '#22D3EE',
           emissive: '#0891B2',
-          emissiveIntensity: 0.58,
-          roughness: 0.26,
-          metalness: 0.24,
+          emissiveIntensity: 0.56,
         })
       );
       coreGrp.add(coreMesh);
-      nucleoidMeshGroup = coreGrp;
+      nucleoidMeshGroups.push(coreGrp);
       registerPart('nucleic_core', coreGrp, new THREE.Vector3(0, 0.35, 0.98));
 
-      // 3. Portal Collar + 6 Fibritin Collar Whiskers
+      // 3. Portal Collar + 6 Fibritin Whiskers
       const collarGrp = new THREE.Group();
       collarGrp.position.set(0, 0.18, 0);
-      const collarMat = makeStdMat({ color: '#F59E0B', roughness: 0.32, metalness: 0.45 });
-      const collarDisc = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.34, 0.14, 24),
-        collarMat
-      );
+      const collarMat = makePbr('structural_metal', { color: '#F59E0B', bumpMap: proteinBump, bumpScale: 0.02 });
+      const collarDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.14, 24), collarMat);
       const collarRing = new THREE.Mesh(
         new THREE.TorusGeometry(0.38, 0.04, 10, 24),
-        makeStdMat({ color: '#FDE68A', roughness: 0.3, metalness: 0.5 })
+        makePbr('structural_metal', { color: '#FDE68A' })
       );
       collarRing.rotation.x = Math.PI / 2;
       collarGrp.add(collarDisc, collarRing);
 
-      // 6 fibritin whiskers radiating outward & slightly upward
-      const whiskerMat = makeStdMat({ color: '#FBBF24', roughness: 0.38, metalness: 0.25 });
+      const whiskerMat = makePbr('protein_enzyme', { color: '#FBBF24' });
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2 + 0.25;
         const wPts = [
@@ -749,59 +983,55 @@ export function MacroBio3DViewport({
           new THREE.Vector3(Math.cos(a) * 0.88, 0.04, Math.sin(a) * 0.88),
         ];
         collarGrp.add(
-          new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wPts), 14, 0.016, 6, false),
-            whiskerMat
-          )
+          new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wPts), 14, 0.016, 6, false), whiskerMat)
         );
       }
       registerPart('collar', collarGrp, new THREE.Vector3(0, 0.22, 0));
 
-      // 4. Contractile Tail Sheath (14 striated gp18 hexameric rings + inner gp19 tube)
+      // 4. Contractile Tail Sheath
       const tailGrp = new THREE.Group();
       tailGrp.position.set(0, -0.78, 0);
       const innerTube = new THREE.Mesh(
         new THREE.CylinderGeometry(0.11, 0.11, 1.88, 18),
-        makeStdMat({ color: '#38BDF8', roughness: 0.28, metalness: 0.52 })
+        makePbr('structural_metal', { color: '#38BDF8' })
       );
       tailGrp.add(innerTube);
 
       const ringGeo = new THREE.TorusGeometry(0.245, 0.056, 10, 6);
-      const ringMatA = makeStdMat({ color: '#059669', roughness: 0.35, metalness: 0.34 });
-      const ringMatB = makeStdMat({ color: '#10B981', roughness: 0.35, metalness: 0.34 });
+      const ringMatA = makePbr('protein_enzyme', { color: '#059669', bumpMap: proteinBump, bumpScale: 0.025 });
+      const ringMatB = makePbr('protein_enzyme', { color: '#10B981', bumpMap: proteinBump, bumpScale: 0.025 });
       for (let r = 0; r < 14; r++) {
         const ring = new THREE.Mesh(ringGeo, r % 2 === 0 ? ringMatA : ringMatB);
         ring.rotation.x = Math.PI / 2;
-        ring.rotation.z = r * 0.3; // realistic helical 17.2° offset stack
+        ring.rotation.z = r * 0.3;
         ring.position.y = 0.78 - r * 0.12;
         tailGrp.add(ring);
       }
       registerPart('tail_sheath', tailGrp, new THREE.Vector3(0, -0.35, 0));
 
-      // 5. Hexagonal Baseplate + Wedge Pins + Central gp5 Lysozyme Needle Spike
+      // 5. Hexagonal Baseplate + gp5 Lysozyme Needle
       const baseGrp = new THREE.Group();
       baseGrp.position.set(0, -1.78, 0);
-      const baseMat = makeStdMat({ color: '#F59E0B', roughness: 0.38, metalness: 0.42 });
+      const baseMat = makePbr('structural_metal', { color: '#F59E0B' });
       const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 0.2, 6), baseMat);
       const baseRim = new THREE.Mesh(
         new THREE.CylinderGeometry(0.54, 0.62, 0.08, 6),
-        makeStdMat({ color: '#D97706', roughness: 0.4, metalness: 0.45 })
+        makePbr('structural_metal', { color: '#D97706' })
       );
       baseRim.position.y = -0.09;
       const spike = new THREE.Mesh(
         new THREE.ConeGeometry(0.085, 0.36, 8),
-        makeStdMat({ color: '#22D3EE', roughness: 0.25, metalness: 0.65 })
+        makePbr('structural_metal', { color: '#22D3EE', metalness: 0.62 })
       );
       spike.rotation.x = Math.PI;
       spike.position.y = -0.26;
       baseGrp.add(basePlate, baseRim, spike);
 
-      // 6 short tail pins under baseplate perimeter
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
         const pin = new THREE.Mesh(
           new THREE.ConeGeometry(0.036, 0.2, 6),
-          makeStdMat({ color: '#FDE68A', roughness: 0.35, metalness: 0.4 })
+          makePbr('structural_metal', { color: '#FDE68A' })
         );
         pin.rotation.x = Math.PI;
         pin.position.set(Math.cos(a) * 0.42, -0.18, Math.sin(a) * 0.42);
@@ -809,11 +1039,11 @@ export function MacroBio3DViewport({
       }
       registerPart('baseplate', baseGrp, new THREE.Vector3(0, -0.82, 0));
 
-      // 6. Articulated Knee-Hinged Long Tail Fibers (gp34 + gp35 knee joint + gp36/gp37 tip)
+      // 6. Articulated Long Tail Fibers
       const fibersGrp = new THREE.Group();
       fibersGrp.position.set(0, -1.78, 0);
-      const fiberMat = makeStdMat({ color: '#34D399', roughness: 0.34, metalness: 0.3 });
-      const jointMat = makeStdMat({ color: '#FBBF24', roughness: 0.3, metalness: 0.45 });
+      const fiberMat = makePbr('protein_enzyme', { color: '#34D399' });
+      const jointMat = makePbr('structural_metal', { color: '#FBBF24' });
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
         const pHip = new THREE.Vector3(Math.cos(a) * 0.46, 0.02, Math.sin(a) * 0.46);
@@ -833,49 +1063,43 @@ export function MacroBio3DViewport({
     };
 
     const buildEnvelopedSsRnaVirus = () => {
-      // High-detail cross-section matching the coronavirus diagram:
-      // 3/4 textured Lipid Bilayer Envelope with thick cross-section rim + trimeric 3-lobed Spike (S) +
-      // Membrane (M) + Envelope (E) viroporin rings + HE dimers + coiled +ssRNA with Nucleocapsid (N) beads.
       const R = 1.62;
       const lipidTex = createLipidEnvelopeTextures(anisotropy);
+      const proteinBump = createProteinSurfaceBumpMap(anisotropy);
       const dummy = new THREE.Object3D();
       const upVec = new THREE.Vector3(0, 1, 0);
 
-      // 1. Lipid Bilayer Membrane (Outer leaflet + Inner leaflet + Cutaway Phospholipid rim wall)
+      // 1. Lipid Bilayer Membrane with thick bilayer core wall
       const envGrp = new THREE.Group();
-      const envMat = makeStdMat({
+      const envMat = makePbr('lipid_bilayer', {
         color: '#64748B',
         map: lipidTex.map,
         bumpMap: lipidTex.bumpMap,
-        bumpScale: 0.075,
+        bumpScale: 0.08,
         transparent: true,
         opacity: 0.86,
-        roughness: 0.62,
-        metalness: 0.08,
         cutaway: true,
       });
       const envOuter = new THREE.Mesh(new THREE.SphereGeometry(R, 42, 32), envMat);
       const envInnerRim = new THREE.Mesh(
         new THREE.SphereGeometry(R * 0.88, 36, 26),
-        makeStdMat({
+        makePbr('lipid_bilayer', {
           color: '#334155',
           map: lipidTex.map,
           bumpMap: lipidTex.bumpMap,
           bumpScale: 0.055,
           transparent: true,
           opacity: 0.78,
-          roughness: 0.72,
           cutaway: true,
         })
       );
-      // Interior lipid bilayer hydrophobic core shell for thick cross-section depth
       const envCoreWall = new THREE.Mesh(
         new THREE.SphereGeometry(R * 0.94, 34, 24),
-        makeStdMat({
+        makePbr('lipid_bilayer', {
           color: '#94A3B8',
           transparent: true,
           opacity: 0.42,
-          roughness: 0.8,
+          roughness: 0.78,
           cutaway: true,
         })
       );
@@ -892,17 +1116,16 @@ export function MacroBio3DViewport({
         return new THREE.Vector3(Math.cos(theta) * rad * r, y * r, Math.sin(theta) * rad * r);
       };
 
-      // 2. Spike Glycoproteins (S) - Sculpted 3-lobed homotrimeric S1 crown + S2 fusion stalk
+      // 2. Spike Glycoproteins (S)
       const spikeGrp = new THREE.Group();
       const spikeStalkGeo = new THREE.CylinderGeometry(0.048, 0.068, 0.28, 10);
       const spikeLobeGeo = new THREE.DodecahedronGeometry(0.115, 1);
-      const spikeMat = makePhysicalMat({
+      const spikeMat = makePbr('protein_enzyme', {
         color: '#E11D48',
+        bumpMap: proteinBump,
+        bumpScale: 0.035,
         emissive: '#881337',
         emissiveIntensity: 0.14,
-        roughness: 0.36,
-        metalness: 0.12,
-        clearcoat: 0.25,
       });
       for (let i = 0; i < 28; i++) {
         const pos = fibPoint(i, 28, R);
@@ -915,7 +1138,6 @@ export function MacroBio3DViewport({
         stalk.position.y = 0.12;
         spikeUnit.add(stalk);
 
-        // 3 trimeric S1 RBD lobes arranged 120° apart on top of the stalk
         for (let k = 0; k < 3; k++) {
           const ka = (k / 3) * Math.PI * 2;
           const lobe = new THREE.Mesh(spikeLobeGeo, spikeMat);
@@ -927,15 +1149,13 @@ export function MacroBio3DViewport({
       }
       registerPart('spike_s', spikeGrp, new THREE.Vector3(0, 1.12, 0));
 
-      // 3. Membrane Protein (M) - Abundant orange transmembrane triple-span dimers
+      // 3. Membrane Protein (M)
       const mGrp = new THREE.Group();
       const mGeo = new THREE.CapsuleGeometry(0.055, 0.13, 6, 10);
-      const mMat = makeStdMat({
+      const mMat = makePbr('protein_enzyme', {
         color: '#F59E0B',
         emissive: '#92400E',
         emissiveIntensity: 0.18,
-        roughness: 0.36,
-        metalness: 0.22,
       });
       const mInst = new THREE.InstancedMesh(mGeo, mMat, 30);
       let mIdx = 0;
@@ -954,14 +1174,12 @@ export function MacroBio3DViewport({
       mGrp.add(mInst);
       registerPart('membrane_m', mGrp, new THREE.Vector3(-0.98, 0.26, 0));
 
-      // 4. Envelope Protein (E) - Sparse yellow-green pentameric viroporin ring channels
+      // 4. Envelope Protein (E)
       const eGrp = new THREE.Group();
-      const eMat = makeStdMat({
+      const eMat = makePbr('protein_enzyme', {
         color: '#A3E635',
         emissive: '#4D7C0F',
         emissiveIntensity: 0.2,
-        roughness: 0.34,
-        metalness: 0.15,
       });
       for (let i = 0; i < 9; i++) {
         const pos = fibPoint(i * 3 + 2, 28, R + 0.03);
@@ -974,9 +1192,9 @@ export function MacroBio3DViewport({
       }
       registerPart('envelope_e', eGrp, new THREE.Vector3(0.98, -0.36, 0));
 
-      // 5. Hemagglutinin Esterase (HE) - Paired silver-cyan surface dimers
+      // 5. Hemagglutinin Esterase (HE)
       const heGrp = new THREE.Group();
-      const heMat = makeStdMat({ color: '#E2E8F0', roughness: 0.28, metalness: 0.32 });
+      const heMat = makePbr('protein_enzyme', { color: '#E2E8F0' });
       for (let i = 0; i < 11; i++) {
         const pos = fibPoint(i * 2 + 5, 25, R + 0.07);
         if (pos.z > 0.92) continue;
@@ -992,7 +1210,7 @@ export function MacroBio3DViewport({
       }
       registerPart('he_protein', heGrp, new THREE.Vector3(0.82, 0.86, 0));
 
-      // 6. Helical +ssRNA Genome + Bound Nucleocapsid (N) Oligomer Beads inside cavity
+      // 6. Helical +ssRNA Genome + Bound Nucleocapsid (N) Oligomers
       const rnpGrp = new THREE.Group();
       const rnaPts: THREE.Vector3[] = [];
       for (let i = 0; i <= 140; i++) {
@@ -1000,33 +1218,26 @@ export function MacroBio3DViewport({
         const theta = u * Math.PI * 11.5;
         const phi = u * Math.PI;
         const rad = Math.sin(phi) * 0.98;
-        rnaPts.push(
-          new THREE.Vector3(
-            Math.cos(theta) * rad,
-            Math.cos(phi) * 0.96,
-            Math.sin(theta) * rad
-          )
-        );
+        rnaPts.push(new THREE.Vector3(Math.cos(theta) * rad, Math.cos(phi) * 0.96, Math.sin(theta) * rad));
       }
       const rnaCurve = new THREE.CatmullRomCurve3(rnaPts, false);
       const rnaTube = new THREE.Mesh(
         new THREE.TubeGeometry(rnaCurve, 220, 0.042, 10, false),
-        makeStdMat({
+        makePbr('nucleic_acid', {
           color: '#22D3EE',
           emissive: '#0891B2',
           emissiveIntensity: 0.52,
-          roughness: 0.28,
         })
       );
       rnpGrp.add(rnaTube);
 
       const nGeo = new THREE.SphereGeometry(0.082, 10, 10);
-      const nMat = makeStdMat({
+      const nMat = makePbr('protein_enzyme', {
         color: '#FBBF24',
+        bumpMap: proteinBump,
+        bumpScale: 0.03,
         emissive: '#92400E',
-        emissiveIntensity: 0.26,
-        roughness: 0.38,
-        metalness: 0.16,
+        emissiveIntensity: 0.25,
       });
       const nBeads = 58;
       const nInst = new THREE.InstancedMesh(nGeo, nMat, nBeads);
@@ -1041,22 +1252,28 @@ export function MacroBio3DViewport({
       nInst.instanceMatrix.needsUpdate = true;
       nInst.computeBoundingSphere();
       rnpGrp.add(nInst);
-      nucleoidMeshGroup = rnpGrp;
+      nucleoidMeshGroups.push(rnpGrp);
       registerPart('nucleocapsid_rna', rnpGrp, new THREE.Vector3(0, 0, 1.38));
     };
 
-    const rebuildOrganism = (org: OrganismId) => {
-      nucleoidMeshGroup = null;
-      flagellumMeshGroup = null;
+    const rebuildScene = () => {
+      nucleoidMeshGroups = [];
+      flagellumMeshGroups = [];
       partEntries = [];
       liveRef.current.hoveredPartId = null;
       setHoverInfo(null);
       disposeObjectTree(modelRoot);
       modelRoot.clear();
+      modelRoot.rotation.set(0, 0, 0);
 
-      if (org === 'ecoli') buildEColi();
-      else if (org === 'phage_t4') buildPhageT4();
-      else buildEnvelopedSsRnaVirus();
+      const state = liveRef.current;
+      if (state.organismId === 'ecoli') {
+        buildProkaryoteOrganism(state.morphology, state.gramType, state.gramComparisonMode);
+      } else if (state.organismId === 'phage_t4') {
+        buildPhageT4();
+      } else {
+        buildEnvelopedSsRnaVirus();
+      }
 
       if (!isSoftwareGl) {
         renderer.compile(scene, camera);
@@ -1064,32 +1281,52 @@ export function MacroBio3DViewport({
       requestRender();
     };
 
-    const applyCameraPreset = (preset: CameraMacroPreset, org: OrganismId) => {
+    const applyCameraPreset = (preset: CameraMacroPreset) => {
+      const state = liveRef.current;
+      const isSide = state.organismId === 'ecoli' && state.gramComparisonMode === 'side_by_side';
+      if (preset === 'reset') {
+        modelRoot.rotation.set(0, 0, 0);
+      }
+
       if (preset === 'nucleoid_focus') {
         animCamPos =
-          org === 'phage_t4'
+          state.organismId === 'phage_t4'
             ? new THREE.Vector3(2.4, 2.1, 3.0)
-            : new THREE.Vector3(2.6, 1.3, 3.3);
+            : isSide
+              ? new THREE.Vector3(2.55, 1.3, 4.4)
+              : new THREE.Vector3(2.6, 1.3, 3.3);
         animCamTarget =
-          org === 'phage_t4'
+          state.organismId === 'phage_t4'
             ? new THREE.Vector3(0, 1.45, 0)
-            : new THREE.Vector3(0, 0, 0);
+            : isSide
+              ? new THREE.Vector3(2.55, 0.1, 0)
+              : new THREE.Vector3(0, 0, 0);
       } else if (preset === 'cutaway') {
-        animCamPos = new THREE.Vector3(0.4, 1.8, 7.6);
+        animCamPos = isSide ? new THREE.Vector3(0, 1.6, 9.6) : new THREE.Vector3(0.4, 1.8, 7.6);
         animCamTarget = new THREE.Vector3(0, 0.1, 0);
       } else if (preset === 'front') {
-        animCamPos = new THREE.Vector3(0, 0.4, 8.8);
+        animCamPos = isSide ? new THREE.Vector3(0, 0.4, 10.6) : new THREE.Vector3(0, 0.4, 8.8);
         animCamTarget = new THREE.Vector3(0, 0.1, 0);
       } else if (preset === 'top') {
-        animCamPos = new THREE.Vector3(0.1, 9.2, 0.6);
+        animCamPos = new THREE.Vector3(0.1, 9.4, 0.6);
         animCamTarget = new THREE.Vector3(0, 0, 0);
       } else {
-        animCamPos =
-          org === 'ecoli'
+        animCamPos = isSide
+          ? new THREE.Vector3(0.3, 3.2, 10.2)
+          : state.organismId === 'ecoli'
             ? new THREE.Vector3(6.2, 3.4, 7.2)
             : new THREE.Vector3(5.8, 3.2, 6.8);
         animCamTarget = new THREE.Vector3(0, 0.1, 0);
       }
+      requestRender();
+    };
+
+    const focusOnPart = (partId: string) => {
+      const targetEntry = partEntries.find((e) => e.partId === partId && e.group.visible);
+      if (!targetEntry) return;
+      const framing = computeObjectFocusFraming(targetEntry.group, camera, 2.3);
+      animCamPos = framing.camPos;
+      animCamTarget = framing.target;
       requestRender();
     };
 
@@ -1111,7 +1348,15 @@ export function MacroBio3DViewport({
         currentExplode = state.explodeAmount;
       }
 
-      clipPlane.constant = THREE.MathUtils.lerp(4.0, 0.05, currentCutaway);
+      clipPlane.constant = THREE.MathUtils.lerp(4.0, 0.02, currentCutaway);
+
+      const inspectingInterior =
+        state.selectedPartId === 'nucleoid' ||
+        state.selectedPartId === 'plasmid' ||
+        state.selectedPartId === 'storage_granules' ||
+        state.selectedPartId === 'ribosomes' ||
+        state.selectedPartId === 'nucleic_core' ||
+        state.selectedPartId === 'nucleocapsid_rna';
 
       partEntries.forEach((entry) => {
         const isVis = state.visibleParts[entry.partId] !== false;
@@ -1125,9 +1370,9 @@ export function MacroBio3DViewport({
         const isHovered = state.hoveredPartId === entry.partId;
         entry.materials.forEach((mat) => {
           if (entry.shellFade && entry.baseOpacity !== undefined) {
-            mat.opacity =
-              entry.baseOpacity *
-              (currentCutaway > 0.1 ? THREE.MathUtils.lerp(1, 0.55, currentCutaway) : 1);
+            const cutFactor = currentCutaway > 0.1 ? THREE.MathUtils.lerp(1, 0.56, currentCutaway) : 1;
+            const focusDim = inspectingInterior && !isSelected && !isHovered ? 0.62 : 1;
+            mat.opacity = entry.baseOpacity * cutFactor * focusDim;
           }
           const orig = (mat.userData.origEmissive as number | undefined) ?? 0x000000;
           mat.emissive.setHex(orig);
@@ -1136,19 +1381,23 @@ export function MacroBio3DViewport({
             mat.emissive.lerp(_tmpColor, 0.36);
           } else if (isSelected) {
             _tmpColor.set('#10B981');
-            mat.emissive.lerp(_tmpColor, 0.45);
+            mat.emissive.lerp(_tmpColor, 0.48);
           }
         });
       });
 
-      if (state.autoRotate && !isSoftwareGl) {
-        modelRoot.rotation.y += dt * 0.25;
+      if (state.autoRotate && !isSoftwareGl && state.gramComparisonMode !== 'side_by_side') {
+        modelRoot.rotation.y += dt * 0.24;
       }
-      if (flagellumMeshGroup && !isSoftwareGl) {
-        flagellumMeshGroup.rotation.x += dt * 1.4;
-      }
-      if (nucleoidMeshGroup && state.autoRotate && !isSoftwareGl) {
-        nucleoidMeshGroup.rotation.y -= dt * 0.12;
+      if (!isSoftwareGl) {
+        flagellumMeshGroups.forEach((fg) => {
+          fg.rotation.x += dt * 1.4;
+        });
+        if (state.autoRotate) {
+          nucleoidMeshGroups.forEach((ng) => {
+            ng.rotation.y -= dt * 0.12;
+          });
+        }
       }
 
       if (animCamPos && animCamTarget) {
@@ -1164,6 +1413,32 @@ export function MacroBio3DViewport({
       }
 
       controls.update();
+
+      // Throttled live Scale Bar & Magnification update based on camera distance
+      const now = performance.now();
+      if (now - lastScaleUpdateTs > 140) {
+        lastScaleUpdateTs = now;
+        const dist = camera.position.distanceTo(controls.target);
+        const norm = 9.5 / Math.max(2.3, dist);
+        if (state.organismId === 'ecoli') {
+          const px = Math.round(THREE.MathUtils.clamp(62 * norm, 36, 128));
+          const mag = Math.round((25000 * norm) / 1000) * 1000;
+          setScaleReadout({
+            barLabel: '1 µm',
+            magLabel: `~${mag.toLocaleString()}×`,
+            barPx: px,
+          });
+        } else {
+          const px = Math.round(THREE.MathUtils.clamp(64 * norm, 36, 128));
+          const mag = Math.round((420000 * norm) / 10000) * 10000;
+          setScaleReadout({
+            barLabel: '50 nm',
+            magLabel: `~${mag.toLocaleString()}×`,
+            barPx: px,
+          });
+        }
+      }
+
       return stillDamping || (!isSoftwareGl && state.autoRotate);
     };
 
@@ -1224,7 +1499,6 @@ export function MacroBio3DViewport({
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(modelRoot.children, true);
       for (let i = 0; i < hits.length; i++) {
-        // Respect active cutaway clipping plane so clipped front shell polygons don't block hidden interior hits
         if (clipPlane.distanceToPoint(hits[i].point) < -0.02) {
           const m = hits[i].object as THREE.Mesh;
           const mat = Array.isArray(m.material) ? m.material[0] : m.material;
@@ -1336,9 +1610,9 @@ export function MacroBio3DViewport({
     });
     ro.observe(container);
 
-    controllerRef.current = { rebuildOrganism, applyCameraPreset, requestRender };
-    rebuildOrganism(liveRef.current.organismId);
-    applyCameraPreset('isometric', liveRef.current.organismId);
+    controllerRef.current = { rebuildScene, applyCameraPreset, focusOnPart, requestRender };
+    rebuildScene();
+    applyCameraPreset('isometric');
 
     return () => {
       unmounted = true;
@@ -1359,9 +1633,9 @@ export function MacroBio3DViewport({
   }, []);
 
   useEffect(() => {
-    controllerRef.current?.rebuildOrganism(organismId);
-    controllerRef.current?.applyCameraPreset('isometric', organismId);
-  }, [organismId]);
+    controllerRef.current?.rebuildScene();
+    controllerRef.current?.applyCameraPreset('isometric');
+  }, [organismId, morphology, gramType, gramComparisonMode]);
 
   useEffect(() => {
     controllerRef.current?.requestRender();
@@ -1369,9 +1643,15 @@ export function MacroBio3DViewport({
 
   useEffect(() => {
     if (cameraPresetReq) {
-      controllerRef.current?.applyCameraPreset(cameraPresetReq.preset, organismId);
+      controllerRef.current?.applyCameraPreset(cameraPresetReq.preset);
     }
-  }, [cameraPresetReq, organismId]);
+  }, [cameraPresetReq]);
+
+  useEffect(() => {
+    if (focusPartReq?.partId) {
+      controllerRef.current?.focusOnPart(focusPartReq.partId);
+    }
+  }, [focusPartReq]);
 
   const hoveredPart: AnatomicalPart | null = useMemo(() => {
     if (!hoverInfo) return null;
@@ -1386,9 +1666,8 @@ export function MacroBio3DViewport({
     );
   }
 
-  // Clamp tooltip position safely inside viewport bounds
   const tooltipW = 310;
-  const tooltipH = 210;
+  const tooltipH = 215;
   let tipLeft = 16;
   let tipTop = 16;
   if (hoverInfo) {
@@ -1402,11 +1681,68 @@ export function MacroBio3DViewport({
         : Math.max(12, hoverInfo.y + 12);
   }
 
+  const showSideBySideLabels = organismId === 'ecoli' && gramComparisonMode === 'side_by_side';
+
   return (
     <div className="relative h-full w-full select-none">
       <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
 
-      {/* Solid High-Contrast Floating Anatomical Hover Callout (Zero backdrop-blur for smooth WebGL) */}
+      {contextLost && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#040814]/90 p-6 text-center text-xs text-amber-300">
+          {isEn
+            ? 'GPU WebGL context was interrupted and is restoring...'
+            : 'Kết nối đồ họa WebGL tạm gián đoạn, đang tự động khôi phục...'}
+        </div>
+      )}
+
+      {/* Side-by-Side Gram+ vs Gram- Non-Occluding Header Labels (UI-only, never baked on texture) */}
+      {showSideBySideLabels && (
+        <div className="pointer-events-none absolute top-[66px] left-4 right-4 z-10 grid grid-cols-2 gap-4">
+          <div className="rounded-lg border border-violet-400/45 bg-[#0A1224] px-3 py-1.5 text-center">
+            <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-violet-300">
+              {isEn ? 'Gram-Positive (Gram+)' : 'Vi khuẩn Gram Dương (Gram+)'}
+            </div>
+            <div className="text-[11px] text-slate-300">
+              {isEn
+                ? 'Thick multi-layer Peptidoglycan + Teichoic acid · NO Outer Membrane'
+                : 'Thành Peptidoglycan dày + Acid Teichoic · KHÔNG có màng ngoài'}
+            </div>
+          </div>
+          <div className="rounded-lg border border-teal-400/45 bg-[#0A1224] px-3 py-1.5 text-center">
+            <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-teal-300">
+              {isEn ? 'Gram-Negative (Gram−)' : 'Vi khuẩn Gram Âm (Gram−)'}
+            </div>
+            <div className="text-[11px] text-slate-300">
+              {isEn
+                ? 'Outer Membrane (LPS + Porins) + Thin Peptidoglycan in Periplasm'
+                : 'Màng ngoài (LPS + Porin) + Peptidoglycan mỏng trong chu chất'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dynamic Scale Bar & Scientific Magnification Disclaimer HUD */}
+      <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-lg border border-emerald-500/25 bg-[#0A1224] px-3 py-1.5 text-right">
+        <div className="flex items-center justify-end gap-2 font-mono text-[10.5px] tabular-nums text-emerald-300">
+          <span>{scaleReadout.barLabel}</span>
+          <span
+            className="inline-block h-1.5 border-x border-b border-emerald-400"
+            style={{ width: `${scaleReadout.barPx}px` }}
+          />
+          <span className="text-slate-400">{scaleReadout.magLabel}</span>
+        </div>
+        <div className="mt-0.5 font-mono text-[9.5px] text-slate-400">
+          {organismId === 'ecoli'
+            ? isEn
+              ? 'Magnified scientific scale · Ref cell: 1–5 µm'
+              : 'Tỷ lệ phóng đại minh họa · Tế bào chuẩn: 1–5 µm'
+            : isEn
+              ? 'Nanoscale magnified model · Ref: ~80–160 nm'
+              : 'Tỷ lệ phóng đại nano · Tham chiếu: ~80–160 nm'}
+        </div>
+      </div>
+
+      {/* Pure UI Anatomical Hover Callout (Zero text baked into textures) */}
       {hoverInfo && hoveredPart && (
         <div
           className="pointer-events-none absolute z-20 w-[310px] rounded-xl border border-cyan-400/55 bg-[#0A1224] p-3 text-xs shadow-2xl"
@@ -1434,7 +1770,15 @@ export function MacroBio3DViewport({
                 {isEn ? 'Composition: ' : 'Thành phần: '}
               </span>
               <span className="text-slate-200">
-                {isEn ? hoveredPart.compositionEn : hoveredPart.compositionVi}
+                {organismId === 'ecoli' &&
+                gramType === 'gram_positive' &&
+                hoveredPart.gramPositiveCompositionEn
+                  ? isEn
+                    ? hoveredPart.gramPositiveCompositionEn
+                    : hoveredPart.gramPositiveCompositionVi
+                  : isEn
+                    ? hoveredPart.compositionEn
+                    : hoveredPart.compositionVi}
               </span>
             </div>
             <div>
@@ -1447,10 +1791,11 @@ export function MacroBio3DViewport({
             </div>
             <div>
               <span className="font-semibold text-amber-300">
-                {isEn ? 'Features: ' : 'Đặc điểm: '}
+                {isEn ? 'Scale & Ref: ' : 'Tỷ lệ & Tham chiếu: '}
               </span>
               <span className="text-slate-300">
-                {isEn ? hoveredPart.keyFeaturesEn : hoveredPart.keyFeaturesVi}
+                {(isEn ? hoveredPart.sizeScaleEn : hoveredPart.sizeScaleVi) ??
+                  (isEn ? hoveredPart.keyFeaturesEn : hoveredPart.keyFeaturesVi)}
               </span>
             </div>
           </div>
@@ -1458,11 +1803,11 @@ export function MacroBio3DViewport({
           <div className="mt-2 border-t border-slate-800/80 pt-1 font-mono text-[10px] text-slate-400">
             {hoveredPart.isGenomeTrigger
               ? isEn
-                ? 'Click to lock · Double-click to zoom Genome 3D'
+                ? 'Click to inspect · Double-click to zoom Genome 3D'
                 : 'Nhấn để chọn · Nhấn đúp để mở Genome 3D'
               : isEn
-                ? 'Click to lock structure details'
-                : 'Nhấn chuột để khóa thông tin cấu trúc'}
+                ? 'Click to lock 9-field Scientific Inspector'
+                : 'Nhấn chuột để khóa bảng 9 trường khoa học'}
           </div>
         </div>
       )}

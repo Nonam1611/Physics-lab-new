@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useI18n } from '../i18n/translations';
 import { getHydrogenBondCount, inspectNucleotideAt } from './bioEngine';
 import {
+  createBioPbrMaterial,
   createBioStudioStage,
   disposeObjectTree,
   scheduleAfterDraw,
@@ -73,25 +74,22 @@ function addBondCylinder(
   parent.add(cyl);
 }
 
-function buildPentoseRing(isRna: boolean): THREE.Group {
+function buildPentoseRing(isRna: boolean, isSoftwareGl = false): THREE.Group {
   const grp = new THREE.Group();
   const radius = 0.22;
-  const ringMat = new THREE.MeshStandardMaterial({
+  const ringMat = createBioPbrMaterial('structural_metal', {
     color: '#94A3B8',
-    roughness: 0.36,
-    metalness: 0.28,
+    isSoftwareGl,
   });
-  const oxygenMat = new THREE.MeshStandardMaterial({
+  const oxygenMat = createBioPbrMaterial('protein_enzyme', {
     color: '#EF4444',
     emissive: '#7F1D1D',
     emissiveIntensity: 0.2,
-    roughness: 0.32,
-    metalness: 0.16,
+    isSoftwareGl,
   });
-  const carbonMat = new THREE.MeshStandardMaterial({
+  const carbonMat = createBioPbrMaterial('structural_metal', {
     color: '#CBD5E1',
-    roughness: 0.4,
-    metalness: 0.22,
+    isSoftwareGl,
   });
 
   // Ring envelope pucker for 3D depth (O4' slightly raised out of plane)
@@ -134,7 +132,7 @@ function buildPentoseRing(isRna: boolean): THREE.Group {
     const hPos = new THREE.Vector3(c2Pos.x + 0.02, c2Pos.y - 0.12, 0.09);
     const hMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.034, 8, 8),
-      new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.45 })
+      createBioPbrMaterial('structural_metal', { color: '#E2E8F0', roughness: 0.45, isSoftwareGl })
     );
     hMesh.position.copy(hPos);
     grp.add(hMesh);
@@ -145,27 +143,24 @@ function buildPentoseRing(isRna: boolean): THREE.Group {
   return grp;
 }
 
-function buildPhosphateGroup(): THREE.Group {
+function buildPhosphateGroup(isSoftwareGl = false): THREE.Group {
   const grp = new THREE.Group();
   const pCore = new THREE.Mesh(
     new THREE.SphereGeometry(0.115, 14, 14),
-    new THREE.MeshStandardMaterial({
+    createBioPbrMaterial('nucleic_acid', {
       color: '#F59E0B',
       emissive: '#78350F',
       emissiveIntensity: 0.3,
-      roughness: 0.28,
-      metalness: 0.28,
+      isSoftwareGl,
     })
   );
-  const oxMat = new THREE.MeshStandardMaterial({
+  const oxMat = createBioPbrMaterial('protein_enzyme', {
     color: '#EF4444',
-    roughness: 0.35,
-    metalness: 0.18,
+    isSoftwareGl,
   });
-  const bondMat = new THREE.MeshStandardMaterial({
+  const bondMat = createBioPbrMaterial('structural_metal', {
     color: '#FBBF24',
-    roughness: 0.4,
-    metalness: 0.25,
+    isSoftwareGl,
   });
   const oxOffsets = [
     new THREE.Vector3(0.14, 0.09, 0),
@@ -187,17 +182,16 @@ function buildPhosphateGroup(): THREE.Group {
   return grp;
 }
 
-function buildBaseRing(base: NucleotideBase, selected: boolean): THREE.Group {
+function buildBaseRing(base: NucleotideBase, selected: boolean, isSoftwareGl = false): THREE.Group {
   const grp = new THREE.Group();
   const isPurine = base === 'A' || base === 'G';
   const color = BASE_HEX[base] || '#10B981';
 
-  const baseMat = new THREE.MeshStandardMaterial({
+  const baseMat = createBioPbrMaterial('nucleic_acid', {
     color,
     emissive: selected ? color : '#000000',
     emissiveIntensity: selected ? 0.55 : 0.08,
-    roughness: 0.3,
-    metalness: 0.24,
+    isSoftwareGl,
   });
 
   // 6-membered heterocyclic ring
@@ -292,6 +286,7 @@ export function GenomeMolecule3DViewport({
   const isEn = lang === 'en';
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   const [hoverState, setHoverState] = useState<MolHoverState | null>(null);
 
   const liveRef = useRef({
@@ -326,6 +321,11 @@ export function GenomeMolecule3DViewport({
       target: [0, 0, 0],
       minDistance: 1.4,
       maxDistance: 22,
+      onContextLost: () => setContextLost(true),
+      onContextRestored: () => {
+        setContextLost(false);
+        ctrlRef.current?.rebuildScene();
+      },
     });
     if (!stage) {
       setWebglUnavailable(true);
@@ -369,22 +369,21 @@ export function GenomeMolecule3DViewport({
         const base = seq[clampedIdx] as NucleotideBase;
 
         const unitGrp = new THREE.Group();
-        const phos = buildPhosphateGroup();
+        const phos = buildPhosphateGroup(isSoftwareGl);
         phos.position.set(-1.35, 0.72, 0);
         phos.scale.setScalar(2.15);
 
-        const sugar = buildPentoseRing(isRna);
+        const sugar = buildPentoseRing(isRna, isSoftwareGl);
         sugar.position.set(-0.45, 0, 0);
         sugar.scale.setScalar(2.25);
 
-        const baseGrp = buildBaseRing(base, true);
+        const baseGrp = buildBaseRing(base, true, isSoftwareGl);
         baseGrp.position.set(0.62, 0.1, 0);
         baseGrp.scale.setScalar(2.35);
 
-        const bondMat = new THREE.MeshStandardMaterial({
+        const bondMat = createBioPbrMaterial('structural_metal', {
           color: '#CBD5E1',
-          roughness: 0.35,
-          metalness: 0.28,
+          isSoftwareGl,
         });
         addBondCylinder(
           unitGrp,
@@ -418,30 +417,27 @@ export function GenomeMolecule3DViewport({
       const backboneR = 1.28;
       const totalH = (visibleCount - 1) * risePerBp;
 
-      const phosMatLine = new THREE.MeshStandardMaterial({
+      const phosMatLine = createBioPbrMaterial('structural_metal', {
         color: '#64748B',
-        roughness: 0.38,
-        metalness: 0.32,
+        isSoftwareGl,
       });
-      const strand1RibbonMat = new THREE.MeshStandardMaterial({
+      const strand1RibbonMat = createBioPbrMaterial('nucleic_acid', {
         color: '#34D399',
         emissive: '#065F46',
         emissiveIntensity: 0.22,
-        roughness: 0.35,
-        metalness: 0.28,
+        isSoftwareGl,
       });
-      const strand2RibbonMat = new THREE.MeshStandardMaterial({
+      const strand2RibbonMat = createBioPbrMaterial('nucleic_acid', {
         color: '#F59E0B',
         emissive: '#78350F',
         emissiveIntensity: 0.18,
-        roughness: 0.35,
-        metalness: 0.28,
+        isSoftwareGl,
       });
-      const hBondMat = new THREE.MeshStandardMaterial({
+      const hBondMat = createBioPbrMaterial('capsule_gel', {
         color: '#67E8F9',
         emissive: '#06B6D4',
         emissiveIntensity: 0.65,
-        roughness: 0.26,
+        isSoftwareGl,
       });
       const hBondDotGeo = new THREE.SphereGeometry(0.026, 6, 6);
       const backboneBondGeo = new THREE.CylinderGeometry(0.032, 0.032, 1, 8);
@@ -476,10 +472,10 @@ export function GenomeMolecule3DViewport({
         s1Anchor.position.set(lx, 0, lz);
         s1Anchor.rotation.y = -theta + Math.PI;
 
-        const pent1 = buildPentoseRing(isRna);
-        const phos1 = buildPhosphateGroup();
+        const pent1 = buildPentoseRing(isRna, isSoftwareGl);
+        const phos1 = buildPhosphateGroup(isSoftwareGl);
         phos1.position.set(-0.24, 0.2, 0);
-        const base1 = buildBaseRing(base, isSelected);
+        const base1 = buildBaseRing(base, isSelected, isSoftwareGl);
         base1.position.set(0.24, 0, 0);
 
         if (step >= 6) {
@@ -487,10 +483,11 @@ export function GenomeMolecule3DViewport({
           if (region) {
             const tagDot = new THREE.Mesh(
               new THREE.SphereGeometry(0.072, 10, 10),
-              new THREE.MeshStandardMaterial({
+              createBioPbrMaterial('nucleic_acid', {
                 color: region.color,
                 emissive: region.color,
                 emissiveIntensity: 0.45,
+                isSoftwareGl,
               })
             );
             tagDot.position.set(-0.36, 0, 0);
@@ -519,10 +516,10 @@ export function GenomeMolecule3DViewport({
           s2Anchor.position.set(rx, 0, rz);
           s2Anchor.rotation.y = -theta;
 
-          const pent2 = buildPentoseRing(false);
-          const phos2 = buildPhosphateGroup();
+          const pent2 = buildPentoseRing(false, isSoftwareGl);
+          const phos2 = buildPhosphateGroup(isSoftwareGl);
           phos2.position.set(-0.24, -0.2, 0);
-          const base2 = buildBaseRing(compBase, isSelected);
+          const base2 = buildBaseRing(compBase, isSelected, isSoftwareGl);
           base2.position.set(0.24, 0, 0);
           s2Anchor.add(pent2, phos2, base2);
           pairGrp.add(s2Anchor);
@@ -833,6 +830,22 @@ export function GenomeMolecule3DViewport({
   return (
     <div className="relative h-full w-full select-none">
       <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+
+      {contextLost && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#040814]/90 p-6 text-center text-xs text-amber-300">
+          {isEn
+            ? 'GPU WebGL context was interrupted and is restoring...'
+            : 'Kết nối đồ họa WebGL tạm gián đoạn, đang tự động khôi phục...'}
+        </div>
+      )}
+
+      {/* Molecular Scale Indicator (Angstrom / Nanometer) */}
+      <div className="pointer-events-none absolute top-14 right-3 z-10 rounded-lg border border-emerald-500/25 bg-[#0A1224] px-2.5 py-1 text-right font-mono text-[10px] tabular-nums text-cyan-300">
+        <div>1 nm (10 Å) · B-DNA pitch 3.4 nm</div>
+        <div className="text-[9.5px] text-slate-400">
+          {isEn ? 'Unified Bio-PBR Atomic Scale' : 'Tỷ lệ phân tử · Vật liệu Bio-PBR'}
+        </div>
+      </div>
 
       {hoverState && inspection && (
         <div

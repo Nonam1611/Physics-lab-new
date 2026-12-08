@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { useI18n } from '../i18n/translations';
 import { computeReplicationGenerations } from './bioEngine';
 import { PROCESS_PART_META } from './processMeta';
+import { createProteinSurfaceBumpMap } from './bioProceduralTextures';
 import {
+  createBioPbrMaterial,
   createBioStudioStage,
   disposeObjectTree,
   scheduleAfterDraw,
@@ -58,6 +60,7 @@ export function Process3DViewport({
   const isEn = lang === 'en';
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   const [hoverState, setHoverState] = useState<ProcessHoverState | null>(null);
 
   const liveRef = useRef({
@@ -90,6 +93,11 @@ export function Process3DViewport({
       target: [0, 0.1, 0],
       minDistance: 2.2,
       maxDistance: 24,
+      onContextLost: () => setContextLost(true),
+      onContextRestored: () => {
+        setContextLost(false);
+        ctrlRef.current?.rebuildAndRender();
+      },
     });
     if (!stage) {
       setWebglUnavailable(true);
@@ -97,6 +105,8 @@ export function Process3DViewport({
     }
 
     const { renderer, scene, camera, controls, isSoftwareGl } = stage;
+    const anisotropy = isSoftwareGl ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const enzymeBump = createProteinSurfaceBumpMap(anisotropy);
     const procRoot = new THREE.Group();
     scene.add(procRoot);
 
@@ -114,23 +124,21 @@ export function Process3DViewport({
     };
 
     const buildReplicationFork = (p: number) => {
-      const parentalMat = new THREE.MeshStandardMaterial({
+      const parentalMat = createBioPbrMaterial('nucleic_acid', {
         color: '#F59E0B',
-        roughness: 0.34,
-        metalness: 0.22,
+        isSoftwareGl,
       });
-      const newMat = new THREE.MeshStandardMaterial({
+      const newMat = createBioPbrMaterial('nucleic_acid', {
         color: '#10B981',
         emissive: '#059669',
         emissiveIntensity: 0.28,
-        roughness: 0.28,
-        metalness: 0.22,
+        isSoftwareGl,
       });
-      const primerMat = new THREE.MeshStandardMaterial({
+      const primerMat = createBioPbrMaterial('nucleic_acid', {
         color: '#22D3EE',
         emissive: '#0891B2',
         emissiveIntensity: 0.42,
-        roughness: 0.28,
+        isSoftwareGl,
       });
 
       const forkX = THREE.MathUtils.lerp(-2.5, 2.4, p);
@@ -198,12 +206,13 @@ export function Process3DViewport({
       const helicaseGrp = new THREE.Group();
       helicaseGrp.position.set(forkX, 0, 0);
       helicaseGrp.rotation.x = p * Math.PI * 4;
-      const helMat = new THREE.MeshStandardMaterial({
+      const helMat = createBioPbrMaterial('protein_enzyme', {
         color: '#38BDF8',
+        bumpMap: enzymeBump,
+        bumpScale: 0.025,
         emissive: '#0284C7',
-        emissiveIntensity: 0.38,
-        roughness: 0.26,
-        metalness: 0.34,
+        emissiveIntensity: 0.35,
+        isSoftwareGl,
       });
       const subGeo = new THREE.SphereGeometry(0.16, 12, 12);
       for (let k = 0; k < 6; k++) {
@@ -215,7 +224,7 @@ export function Process3DViewport({
       }
       const helCollar = new THREE.Mesh(
         new THREE.TorusGeometry(0.36, 0.065, 10, 24),
-        new THREE.MeshStandardMaterial({ color: '#7DD3FC', roughness: 0.3, metalness: 0.4 })
+        createBioPbrMaterial('structural_metal', { color: '#7DD3FC', isSoftwareGl })
       );
       helCollar.rotation.y = Math.PI / 2;
       helicaseGrp.add(helCollar);
@@ -223,12 +232,13 @@ export function Process3DViewport({
 
       // 3. SSB Tetramer Beads stabilizing exposed ssDNA regions
       const ssbGrp = new THREE.Group();
-      const ssbMat = new THREE.MeshStandardMaterial({
+      const ssbMat = createBioPbrMaterial('protein_enzyme', {
         color: '#FB7185',
+        bumpMap: enzymeBump,
+        bumpScale: 0.022,
         emissive: '#9F1239',
         emissiveIntensity: 0.22,
-        roughness: 0.38,
-        metalness: 0.16,
+        isSoftwareGl,
       });
       const ssbGeo = new THREE.SphereGeometry(0.095, 10, 10);
       for (let i = 0; i < 4; i++) {
@@ -252,12 +262,13 @@ export function Process3DViewport({
         -0.78,
         0.26
       );
-      const primMat = new THREE.MeshStandardMaterial({
+      const primMat = createBioPbrMaterial('protein_enzyme', {
         color: '#22D3EE',
+        bumpMap: enzymeBump,
+        bumpScale: 0.025,
         emissive: '#0E7490',
-        emissiveIntensity: 0.25,
-        roughness: 0.32,
-        metalness: 0.22,
+        emissiveIntensity: 0.24,
+        isSoftwareGl,
       });
       const primCore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 1), primMat);
       const primCap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), primMat);
@@ -269,17 +280,17 @@ export function Process3DViewport({
       const newDnaGrp = new THREE.Group();
       const primerGrp = new THREE.Group();
       const polGrp = new THREE.Group();
-      const polMat = new THREE.MeshStandardMaterial({
+      const polMat = createBioPbrMaterial('protein_enzyme', {
         color: '#34D399',
+        bumpMap: enzymeBump,
+        bumpScale: 0.028,
         emissive: '#047857',
-        emissiveIntensity: 0.28,
-        roughness: 0.3,
-        metalness: 0.24,
+        emissiveIntensity: 0.26,
+        isSoftwareGl,
       });
-      const clampMat = new THREE.MeshStandardMaterial({
+      const clampMat = createBioPbrMaterial('structural_metal', {
         color: '#FBBF24',
-        roughness: 0.3,
-        metalness: 0.45,
+        isSoftwareGl,
       });
 
       if (p > 0.1) {
@@ -443,20 +454,21 @@ export function Process3DViewport({
       // 1. Multi-lobed Crab-Claw RNA Polymerase Holoenzyme (α2ββ' + σ cap + active cleft)
       const polGrp = new THREE.Group();
       polGrp.position.set(bubbleX, 0.04, 0);
-      const polShellMat = new THREE.MeshStandardMaterial({
+      const polShellMat = createBioPbrMaterial('capsule_gel', {
         color: '#0EA5E9',
+        bumpMap: enzymeBump,
+        bumpScale: 0.025,
         transparent: true,
-        opacity: 0.36,
-        roughness: 0.28,
-        metalness: 0.16,
+        opacity: 0.38,
         depthWrite: false,
+        isSoftwareGl,
       });
-      const polCoreMat = new THREE.MeshStandardMaterial({
+      const polCoreMat = createBioPbrMaterial('protein_enzyme', {
         color: '#38BDF8',
         transparent: true,
         opacity: 0.52,
-        roughness: 0.32,
         depthWrite: false,
+        isSoftwareGl,
       });
       const upperClamp = new THREE.Mesh(new THREE.SphereGeometry(0.68, 22, 18), polShellMat);
       upperClamp.scale.set(1.45, 0.88, 1.0);
@@ -590,12 +602,14 @@ export function Process3DViewport({
 
       // 1. Sculpted 30S Small Subunit (Body + Head + Platform)
       const sub30Grp = new THREE.Group();
-      const mat30S = new THREE.MeshStandardMaterial({
+      const mat30S = createBioPbrMaterial('protein_enzyme', {
         color: '#0D9488',
+        bumpMap: enzymeBump,
+        bumpScale: 0.028,
         transparent: true,
         opacity: 0.62,
-        roughness: 0.36,
         depthWrite: false,
+        isSoftwareGl,
       });
       const body30 = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.3, 18, 26), mat30S);
       body30.rotation.z = Math.PI / 2;
@@ -609,12 +623,14 @@ export function Process3DViewport({
 
       // 2. Sculpted 50S Large Subunit (Crown + Central Protuberance + L1/L7 Stalks)
       const sub50Grp = new THREE.Group();
-      const mat50S = new THREE.MeshStandardMaterial({
+      const mat50S = createBioPbrMaterial('capsule_gel', {
         color: '#059669',
+        bumpMap: enzymeBump,
+        bumpScale: 0.025,
         transparent: true,
-        opacity: 0.36,
-        roughness: 0.34,
+        opacity: 0.38,
         depthWrite: false,
+        isSoftwareGl,
       });
       const dome50 = new THREE.Mesh(new THREE.SphereGeometry(1.16, 26, 22), mat50S);
       dome50.scale.set(1.24, 0.94, 0.96);
@@ -906,6 +922,28 @@ export function Process3DViewport({
   return (
     <div className="relative h-full w-full select-none">
       <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+
+      {contextLost && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#040814]/90 p-6 text-center text-xs text-amber-300">
+          {isEn
+            ? 'GPU WebGL context was interrupted and is restoring...'
+            : 'Kết nối đồ họa WebGL tạm gián đoạn, đang tự động khôi phục...'}
+        </div>
+      )}
+
+      {/* Unified Process PBR Scale HUD */}
+      <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-lg border border-emerald-500/25 bg-[#0A1224] px-2.5 py-1 text-right font-mono text-[10px] tabular-nums text-emerald-300">
+        <div>
+          {mode === 'translation'
+            ? '70S Ribosome ~21 nm'
+            : mode === 'transcription'
+              ? 'RNAP Complex ~15 nm'
+              : 'Replisome / Duplex ~2–12 nm'}
+        </div>
+        <div className="text-[9.5px] text-slate-400">
+          {isEn ? 'Unified Bio-PBR · Illustrative Process' : 'Bio-PBR đồng bộ · Minh họa cơ chế'}
+        </div>
+      </div>
 
       {hoverState && meta && (
         <div

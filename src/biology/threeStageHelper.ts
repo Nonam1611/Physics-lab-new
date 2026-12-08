@@ -69,6 +69,84 @@ export interface StudioStageHandle {
   dispose: () => void;
 }
 
+export type BioPbrPreset =
+  | 'lipid_bilayer'
+  | 'peptidoglycan'
+  | 'protein_enzyme'
+  | 'nucleic_acid'
+  | 'capsule_gel'
+  | 'storage_granule'
+  | 'structural_metal';
+
+export function createBioPbrMaterial(
+  preset: BioPbrPreset,
+  params: THREE.MeshPhysicalMaterialParameters & {
+    cutaway?: boolean;
+    clipPlanes?: THREE.Plane[];
+    isSoftwareGl?: boolean;
+  }
+): THREE.MeshStandardMaterial {
+  const { cutaway, clipPlanes, isSoftwareGl, ...rest } = params;
+
+  const defaults: Record<
+    BioPbrPreset,
+    { roughness: number; metalness: number; clearcoat: number; clearcoatRoughness: number; envMapIntensity: number }
+  > = {
+    lipid_bilayer: { roughness: 0.42, metalness: 0.08, clearcoat: 0.28, clearcoatRoughness: 0.3, envMapIntensity: 1.05 },
+    peptidoglycan: { roughness: 0.54, metalness: 0.18, clearcoat: 0.08, clearcoatRoughness: 0.45, envMapIntensity: 0.95 },
+    protein_enzyme: { roughness: 0.32, metalness: 0.22, clearcoat: 0.22, clearcoatRoughness: 0.25, envMapIntensity: 1.1 },
+    nucleic_acid: { roughness: 0.26, metalness: 0.26, clearcoat: 0.35, clearcoatRoughness: 0.2, envMapIntensity: 1.15 },
+    capsule_gel: { roughness: 0.22, metalness: 0.04, clearcoat: 0.52, clearcoatRoughness: 0.18, envMapIntensity: 1.2 },
+    storage_granule: { roughness: 0.38, metalness: 0.12, clearcoat: 0.32, clearcoatRoughness: 0.28, envMapIntensity: 1.05 },
+    structural_metal: { roughness: 0.3, metalness: 0.48, clearcoat: 0.15, clearcoatRoughness: 0.25, envMapIntensity: 1.1 },
+  };
+
+  const d = defaults[preset];
+  const common: THREE.MeshStandardMaterialParameters = {
+    roughness: d.roughness,
+    metalness: d.metalness,
+    envMapIntensity: d.envMapIntensity,
+    ...rest,
+    clippingPlanes: cutaway && clipPlanes ? clipPlanes : rest.clippingPlanes ?? [],
+    clipShadows: Boolean(cutaway),
+    side: cutaway ? THREE.DoubleSide : (rest.side ?? THREE.FrontSide),
+  };
+
+  if (isSoftwareGl) {
+    return new THREE.MeshStandardMaterial(common);
+  }
+
+  return new THREE.MeshPhysicalMaterial({
+    ...common,
+    clearcoat: rest.clearcoat ?? d.clearcoat,
+    clearcoatRoughness: rest.clearcoatRoughness ?? d.clearcoatRoughness,
+  });
+}
+
+export function computeObjectFocusFraming(
+  obj: THREE.Object3D,
+  camera: THREE.PerspectiveCamera,
+  distanceScale = 2.4
+): { camPos: THREE.Vector3; target: THREE.Vector3 } {
+  const box = new THREE.Box3().setFromObject(obj);
+  if (box.isEmpty()) {
+    return {
+      camPos: new THREE.Vector3(5.8, 3.2, 6.8),
+      target: new THREE.Vector3(0, 0.1, 0),
+    };
+  }
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const radius = Math.max(0.55, size.length() * 0.5);
+  const fovRad = THREE.MathUtils.degToRad(camera.fov);
+  const dist = Math.max(2.6, (radius / Math.sin(fovRad * 0.5)) * (distanceScale * 0.45));
+  const dir = new THREE.Vector3(0.55, 0.34, 0.76).normalize();
+  return {
+    camPos: center.clone().addScaledVector(dir, dist),
+    target: center,
+  };
+}
+
 export function createBioStudioStage(
   container: HTMLElement,
   opts: {
@@ -77,6 +155,8 @@ export function createBioStudioStage(
     fov?: number;
     minDistance?: number;
     maxDistance?: number;
+    onContextLost?: () => void;
+    onContextRestored?: () => void;
   } = {}
 ): StudioStageHandle | null {
   const isSoftwareGl = detectSoftwareGl();
@@ -93,7 +173,7 @@ export function createBioStudioStage(
 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.12;
   renderer.localClippingEnabled = true;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = !isSoftwareGl;
@@ -108,9 +188,19 @@ export function createBioStudioStage(
   renderer.domElement.style.touchAction = 'none';
   container.appendChild(renderer.domElement);
 
+  const handleContextLost = (e: Event) => {
+    e.preventDefault();
+    opts.onContextLost?.();
+  };
+  const handleContextRestored = () => {
+    opts.onContextRestored?.();
+  };
+  renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+  renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
+
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#040814');
-  scene.fog = new THREE.FogExp2('#040814', 0.018);
+  scene.fog = new THREE.FogExp2('#040814', 0.015);
 
   let envTarget: THREE.WebGLRenderTarget | null = null;
   try {
@@ -119,7 +209,7 @@ export function createBioStudioStage(
     envTarget = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
     if ('environmentIntensity' in scene) {
-      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.65;
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.72;
     }
     roomEnv.dispose();
     pmrem.dispose();
@@ -134,28 +224,28 @@ export function createBioStudioStage(
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = !isSoftwareGl;
   controls.dampingFactor = 0.08;
-  controls.minDistance = opts.minDistance ?? 2.4;
-  controls.maxDistance = opts.maxDistance ?? 26;
-  const [tx, ty, tz] = opts.target ?? [0, 0.4, 0];
+  controls.minDistance = opts.minDistance ?? 2.2;
+  controls.maxDistance = opts.maxDistance ?? 28;
+  const [tx, ty, tz] = opts.target ?? [0, 0.25, 0];
   controls.target.set(tx, ty, tz);
 
-  // Calibrated 3-point bio-laboratory lighting rig with emerald/cyan depth contrast
-  const hemi = new THREE.HemisphereLight('#E6FAF4', '#061124', 0.95);
-  const keyLight = new THREE.DirectionalLight('#FFF8EC', 1.95);
-  keyLight.position.set(8.5, 13, 9.5);
+  // Calibrated 3-point bio-laboratory lighting rig with warm key + emerald rim + cyan fill
+  const hemi = new THREE.HemisphereLight('#E6FAF4', '#061124', 0.92);
+  const keyLight = new THREE.DirectionalLight('#FFF8EC', 2.05);
+  keyLight.position.set(8.5, 13.5, 9.5);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.left = -8;
-    keyLight.shadow.camera.right = 8;
-    keyLight.shadow.camera.top = 8;
-    keyLight.shadow.camera.bottom = -8;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.camera.left = -8.5;
+    keyLight.shadow.camera.right = 8.5;
+    keyLight.shadow.camera.top = 8.5;
+    keyLight.shadow.camera.bottom = -8.5;
+    keyLight.shadow.bias = -0.00045;
     keyLight.shadow.normalBias = 0.02;
   }
-  const rimLight = new THREE.DirectionalLight('#34D399', 0.95);
+  const rimLight = new THREE.DirectionalLight('#34D399', 1.0);
   rimLight.position.set(-8.5, 5.5, -7.5);
-  const fillCyan = new THREE.DirectionalLight('#22D3EE', 0.6);
+  const fillCyan = new THREE.DirectionalLight('#22D3EE', 0.64);
   fillCyan.position.set(0, -5.5, 6.5);
   scene.add(hemi, keyLight, rimLight, fillCyan);
 
@@ -164,7 +254,7 @@ export function createBioStudioStage(
     isSoftwareGl ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy())
   );
   const plinthMesh = new THREE.Mesh(
-    new THREE.CircleGeometry(6.8, 64),
+    new THREE.CircleGeometry(7.2, 64),
     new THREE.MeshStandardMaterial({
       map: plinthTex,
       transparent: true,
@@ -179,14 +269,16 @@ export function createBioStudioStage(
   plinthMesh.receiveShadow = !isSoftwareGl;
   scene.add(plinthMesh);
 
-  const grid = new THREE.GridHelper(22, 22, '#065F46', '#0D1C30');
+  const grid = new THREE.GridHelper(24, 24, '#065F46', '#0D1C30');
   grid.position.y = -2.26;
   const gridMat = grid.material as THREE.Material;
   gridMat.transparent = true;
-  gridMat.opacity = 0.36;
+  gridMat.opacity = 0.34;
   scene.add(grid);
 
   const dispose = () => {
+    renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
     controls.dispose();
     if (envTarget) envTarget.dispose();
     disposeObjectTree(scene);

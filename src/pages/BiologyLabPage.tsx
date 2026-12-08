@@ -32,11 +32,18 @@ import {
   TranscriptionControlPanel,
   TranslationControlPanel,
 } from '../biology/ProcessPanels';
+import {
+  ProkaryoteStructureTree,
+  ScientificInspectorPanel,
+} from '../biology/ProkaryoteExplorerPanels';
 import type {
   BiologyWorkspaceTab,
   CameraMacroPreset,
   CameraMolecularPreset,
+  GramComparisonMode,
+  GramStainType,
   OrganismId,
+  ProkaryoteMorphology,
   ReplicationModel,
   SequenceMutation,
 } from '../biology/types';
@@ -67,13 +74,21 @@ export function BiologyLabPage({
     base: 'G',
   });
 
-  // P1/P2 Macro 3D Controls
+  // P1/P2 Macro 3D Controls & Expanded Prokaryotic Cell Configuration
   const [cutawayDepth, setCutawayDepth] = useState<number>(0.42);
   const [explodeAmount, setExplodeAmount] = useState<number>(0.0);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [visibleParts, setVisibleParts] = useState<Record<string, boolean>>({});
+  const [morphology, setMorphology] = useState<ProkaryoteMorphology>('bacillus');
+  const [gramType, setGramType] = useState<GramStainType>('gram_negative');
+  const [gramComparisonMode, setGramComparisonMode] =
+    useState<GramComparisonMode>('single');
   const [macroCamReq, setMacroCamReq] = useState<{
     preset: CameraMacroPreset;
+    nonce: number;
+  } | null>(null);
+  const [focusPartReq, setFocusPartReq] = useState<{
+    partId: string;
     nonce: number;
   } | null>(null);
   const [showRefDiagram, setShowRefDiagram] = useState<boolean>(false);
@@ -312,267 +327,323 @@ export function BiologyLabPage({
           </span>
         </div>
 
-        {/* MAIN VIEWPORT & SPLIT CONSOLE CONTENT */}
+        {/* MAIN VIEWPORT & SPLIT / 3-COLUMN WORKSPACE CONTENT */}
         {activeTab === 'cells_viruses' && (
-          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
-            {/* Left Structure & Layer Control Column */}
-            <aside className="rounded-xl border border-emerald-500/20 bg-[#0A1224] p-4 flex flex-col gap-4">
-              <div>
-                <div className="text-[11px] font-mono text-emerald-400">
-                  {isEn ? organism.taxonomyEn : organism.taxonomyVi}
-                </div>
-                <h2 className="mt-0.5 text-base font-semibold text-slate-50">
-                  {isEn ? organism.titleEn : organism.titleVi}
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  {isEn ? organism.subtitleEn : organism.subtitleVi}
-                </p>
-              </div>
-
-              {/* Reference Anatomical Diagram Drawer for Enveloped ssRNA Virus */}
-              {organism.referenceDiagramUrl && (
-                <div className="rounded-lg border border-slate-800 bg-[#040814] p-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowRefDiagram((v) => !v)}
-                    className="flex w-full items-center justify-between text-xs font-medium text-cyan-300"
-                  >
-                    <span>
-                      {isEn
-                        ? 'Reference Cross-Section Diagram'
-                        : 'Sơ đồ giải phẫu đối chiếu'}
-                    </span>
-                    <span>{showRefDiagram ? '▾' : '▸'}</span>
-                  </button>
-                  {showRefDiagram && (
-                    <div className="mt-2 overflow-hidden rounded border border-slate-800 bg-black">
-                      <img
-                        src={organism.referenceDiagramUrl}
-                        alt="Enveloped ssRNA coronavirus anatomical cross-section"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-auto object-contain"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Active Selected Component Inspector */}
-              <div className="rounded-lg border border-emerald-500/30 bg-[#040814] p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-300">
-                      {isEn ? activePart.categoryLabelEn : activePart.categoryLabelVi}
-                    </div>
-                    <span className="text-xs font-semibold text-emerald-300">
-                      {isEn ? activePart.nameEn : activePart.nameVi}
-                    </span>
-                  </div>
-                  {activePart.optionalStrain && (
-                    <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                      {isEn ? 'Strain-dependent' : 'Tùy chủng'}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
-                  {isEn ? activePart.descriptionEn : activePart.descriptionVi}
-                </p>
-
-                <div className="mt-2.5 space-y-1.5 border-t border-slate-800/80 pt-2 text-[11px] leading-relaxed">
-                  <div>
-                    <span className="font-semibold text-emerald-300">
-                      {isEn ? 'Composition: ' : 'Thành phần: '}
-                    </span>
-                    <span className="text-slate-300">
-                      {isEn ? activePart.compositionEn : activePart.compositionVi}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-cyan-300">
-                      {isEn ? 'Function: ' : 'Chức năng: '}
-                    </span>
-                    <span className="text-slate-300">
-                      {isEn ? activePart.functionSummaryEn : activePart.functionSummaryVi}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-amber-300">
-                      {isEn ? 'Key Features: ' : 'Đặc điểm: '}
-                    </span>
-                    <span className="text-slate-300">
-                      {isEn ? activePart.keyFeaturesEn : activePart.keyFeaturesVi}
-                    </span>
-                  </div>
-                </div>
-
-                <p className="mt-2 font-mono text-[10.5px] text-cyan-300">
-                  {isEn ? activePart.molecularNoteEn : activePart.molecularNoteVi}
-                </p>
-
-                <button
-                  type="button"
-                  onClick={handleSemanticZoomToGenome}
-                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-[#040814] transition-colors hover:bg-emerald-400"
-                >
-                  <Dna className="h-3.5 w-3.5" />
-                  <span>
-                    {isEn
-                      ? 'Semantic Zoom → Genome Explorer 3D'
-                      : 'Chuyển cảnh phân tử → Genome Explorer 3D'}
+          <div className="mt-4 space-y-3">
+            {/* Prokaryotic Morphology & Gram+ / Gram- Configuration Ribbon */}
+            {organismId === 'ecoli' && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/20 bg-[#0A1224] px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
+                    {isEn ? 'Morphology:' : 'Hình thái:'}
                   </span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              {/* Interactive Anatomical Layers List */}
-              <div className="space-y-1.5 max-h-[300px] overflow-y-auto pr-1">
-                <div className="text-[11px] font-medium text-slate-400">
-                  {isEn
-                    ? 'Anatomical Layers (Select or Toggle Visibility)'
-                    : 'Thành phần cấu tạo (Chọn hoặc Ẩn/Hiện lớp)'}
-                </div>
-                {organism.parts.map((part) => {
-                  const visible = visibleParts[part.id] !== false;
-                  const active = part.id === selectedPartId;
-                  return (
-                    <div
-                      key={part.id}
-                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
-                        active
-                          ? 'border-emerald-400/60 bg-emerald-500/12 text-emerald-50'
-                          : 'border-slate-800 bg-[#040814] text-slate-300'
+                  {(
+                    [
+                      ['bacillus', isEn ? 'Bacillus (Rod · Primary)' : 'Trực khuẩn (Chuẩn)'],
+                      ['coccus', isEn ? 'Coccus (Spherical)' : 'Cầu khuẩn'],
+                      ['spirillum', isEn ? 'Spirillum (Helical)' : 'Xoắn khuẩn'],
+                    ] as const
+                  ).map(([mId, lbl]) => (
+                    <button
+                      key={mId}
+                      type="button"
+                      onClick={() => setMorphology(mId)}
+                      className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                        morphology === mId
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                          : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-emerald-500/40'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPartId(part.id)}
-                        className="flex-1 text-left font-medium truncate"
-                      >
-                        {isEn ? part.nameEn : part.nameVi}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setVisibleParts((prev) => ({
-                            ...prev,
-                            [part.id]: !visible,
-                          }))
-                        }
-                        aria-label={`Toggle ${part.nameEn}`}
-                        className="p-1 text-slate-400 hover:text-emerald-300"
-                      >
-                        {visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </aside>
-
-            {/* Right Unobstructed 3D Stage + Collapsible Bottom Dock */}
-            <div className="relative h-[620px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
-              <MacroBio3DViewport
-                organismId={organismId}
-                selectedPartId={selectedPartId}
-                onSelectPart={(pid) => {
-                  setSelectedPartId(pid);
-                }}
-                onEnterGenomeExplorer={handleSemanticZoomToGenome}
-                visibleParts={visibleParts}
-                cutawayDepth={cutawayDepth}
-                explodeAmount={explodeAmount}
-                cameraPresetReq={macroCamReq}
-                autoRotate={autoRotate}
-              />
-
-              {/* Top-left subtle specimen HUD */}
-              <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
-                <div className="font-mono text-[10px] text-emerald-400">
-                  {isEn ? '3D ANATOMICAL VIEWPORT · HOVER TO ANNOTATE' : 'MÔ HÌNH GIẢI PHẪU 3D · DI CHUỘT ĐỂ XEM CHÚ THÍCH'}
+                      {lbl}
+                    </button>
+                  ))}
                 </div>
-                <div className="font-medium text-slate-100">
-                  {isEn ? activePart.nameEn : activePart.nameVi}
-                </div>
-              </div>
 
-              {/* Collapsible Bottom Control Dock (Zero Viewport Center Occlusion) */}
-              <div className="absolute bottom-3 left-1/2 w-[min(780px,94%)] -translate-x-1/2">
-                <div className="flex justify-center mb-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
+                    {isEn ? 'Cell Wall Mode:' : 'Chế độ thành Gram:'}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setDockCollapsed((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-emerald-500/30 bg-[#0A1224] px-3 py-1 font-mono text-[10.5px] text-emerald-300"
+                    onClick={() => {
+                      setGramComparisonMode('single');
+                      setGramType('gram_negative');
+                    }}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                      gramComparisonMode === 'single' && gramType === 'gram_negative'
+                        ? 'border-teal-400 bg-teal-500/20 text-teal-100'
+                        : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-teal-500/40'
+                    }`}
                   >
-                    {dockCollapsed ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                    <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>
+                    {isEn ? 'Gram-Negative (Gram−)' : 'Gram Âm (Gram−)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGramComparisonMode('single');
+                      setGramType('gram_positive');
+                    }}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                      gramComparisonMode === 'single' && gramType === 'gram_positive'
+                        ? 'border-violet-400 bg-violet-500/20 text-violet-100'
+                        : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-violet-500/40'
+                    }`}
+                  >
+                    {isEn ? 'Gram-Positive (Gram+)' : 'Gram Dương (Gram+)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGramComparisonMode('side_by_side')}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                      gramComparisonMode === 'side_by_side'
+                        ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                        : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-amber-500/40'
+                    }`}
+                  >
+                    {isEn ? 'Side-by-Side (Gram+ | Gram−)' : 'So sánh Song song (Gram+ | Gram−)'}
                   </button>
                 </div>
-                {!dockCollapsed && (
-                  <div className="rounded-xl border border-emerald-500/30 bg-[#0A1224] px-4 py-3 flex flex-wrap items-center justify-between gap-4 text-xs">
-                    <div className="flex items-center gap-3 min-w-[160px] flex-1">
-                      <span className="font-mono text-[11px] text-slate-300 whitespace-nowrap">
-                        {isEn ? 'Cutaway' : 'Mặt cắt'} ({Math.round(cutawayDepth * 100)}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.02}
-                        value={cutawayDepth}
-                        onChange={(e) => setCutawayDepth(Number(e.target.value))}
-                        className="w-full accent-emerald-500"
-                      />
+              </div>
+            )}
+
+            {/* 3-Column Desktop Layout (Prokaryote: Left Tree · Center 3D · Right 9-Field Inspector) */}
+            <div className="grid gap-4 xl:grid-cols-[288px_1fr_340px] lg:grid-cols-[270px_1fr]">
+              {/* Left Column: Hierarchical Structure Explorer Tree (Prokaryote) or Viral Layer List */}
+              {organismId === 'ecoli' ? (
+                <ProkaryoteStructureTree
+                  organism={organism}
+                  selectedPartId={selectedPartId}
+                  visibleParts={visibleParts}
+                  morphology={morphology}
+                  gramType={gramType}
+                  gramComparisonMode={gramComparisonMode}
+                  onSelectAndFocusPart={(pid) => {
+                    setSelectedPartId(pid);
+                    setFocusPartReq((prev) => ({ partId: pid, nonce: (prev?.nonce ?? 0) + 1 }));
+                  }}
+                  onToggleVisibility={(pid) =>
+                    setVisibleParts((prev) => ({
+                      ...prev,
+                      [pid]: prev[pid] === false,
+                    }))
+                  }
+                  onResetAllVisibility={() => setVisibleParts({})}
+                />
+              ) : (
+                <aside className="rounded-xl border border-emerald-500/25 bg-[#0A1224] p-3.5 flex flex-col gap-3">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-400">
+                      {isEn ? organism.taxonomyEn : organism.taxonomyVi}
                     </div>
-                    <div className="flex items-center gap-3 min-w-[160px] flex-1">
-                      <span className="font-mono text-[11px] text-slate-300 whitespace-nowrap">
-                        {isEn ? 'Explode' : 'Tách lớp'} ({Math.round(explodeAmount * 100)}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.02}
-                        value={explodeAmount}
-                        onChange={(e) => setExplodeAmount(Number(e.target.value))}
-                        className="w-full accent-cyan-400"
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(
-                        [
-                          ['isometric', 'Iso'],
-                          ['cutaway', 'Cut'],
-                          ['nucleoid_focus', 'Genome'],
-                        ] as const
-                      ).map(([p, lbl]) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() =>
-                            setMacroCamReq((prev) => ({
-                              preset: p,
-                              nonce: (prev?.nonce ?? 0) + 1,
-                            }))
-                          }
-                          className="rounded border border-slate-700 bg-[#040814] px-2 py-1 font-mono text-[11px] text-slate-200 hover:border-emerald-400"
-                        >
-                          {lbl}
-                        </button>
-                      ))}
+                    <h2 className="mt-0.5 text-sm font-semibold text-slate-50">
+                      {isEn ? organism.titleEn : organism.titleVi}
+                    </h2>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-slate-400">
+                      {isEn ? organism.subtitleEn : organism.subtitleVi}
+                    </p>
+                  </div>
+
+                  {organism.referenceDiagramUrl && (
+                    <div className="rounded-lg border border-slate-800 bg-[#040814] p-2.5">
                       <button
                         type="button"
-                        onClick={() => setAutoRotate((v) => !v)}
-                        className={`rounded border px-2 py-1 font-mono text-[11px] ${
-                          autoRotate
-                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                            : 'border-slate-700 bg-[#040814] text-slate-300'
-                        }`}
+                        onClick={() => setShowRefDiagram((v) => !v)}
+                        className="flex w-full items-center justify-between text-xs font-medium text-cyan-300"
                       >
-                        {isEn ? 'Orbit' : 'Xoay'}
+                        <span>
+                          {isEn
+                            ? 'Reference Cross-Section Diagram'
+                            : 'Sơ đồ giải phẫu đối chiếu'}
+                        </span>
+                        <span>{showRefDiagram ? '▾' : '▸'}</span>
                       </button>
+                      {showRefDiagram && (
+                        <div className="mt-2 overflow-hidden rounded border border-slate-800 bg-black">
+                          <img
+                            src={organism.referenceDiagramUrl}
+                            alt="Enveloped ssRNA coronavirus anatomical cross-section"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-auto object-contain"
+                          />
+                        </div>
+                      )}
                     </div>
+                  )}
+
+                  <div className="space-y-1.5 max-h-[430px] overflow-y-auto pr-1">
+                    <div className="font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
+                      {isEn ? 'Viral Structures' : 'Cấu trúc Virus (Chọn / Ẩn-Hiện)'}
+                    </div>
+                    {organism.parts.map((part) => {
+                      const visible = visibleParts[part.id] !== false;
+                      const active = part.id === selectedPartId;
+                      return (
+                        <div
+                          key={part.id}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                            active
+                              ? 'border-emerald-400/60 bg-emerald-500/12 text-emerald-50'
+                              : 'border-slate-800 bg-[#040814] text-slate-300'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPartId(part.id);
+                              setFocusPartReq((prev) => ({
+                                partId: part.id,
+                                nonce: (prev?.nonce ?? 0) + 1,
+                              }));
+                            }}
+                            className="flex-1 text-left font-medium truncate"
+                          >
+                            {isEn ? part.nameEn : part.nameVi}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVisibleParts((prev) => ({
+                                ...prev,
+                                [part.id]: !visible,
+                              }))
+                            }
+                            aria-label={`Toggle ${part.nameEn}`}
+                            className="p-1 text-slate-400 hover:text-emerald-300"
+                          >
+                            {visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
+                </aside>
+              )}
+
+              {/* Center Column: Unobstructed 3D Studio Viewport + Scale Bar + Bottom Dock */}
+              <div className="relative h-[640px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
+                <MacroBio3DViewport
+                  organismId={organismId}
+                  selectedPartId={selectedPartId}
+                  onSelectPart={(pid) => setSelectedPartId(pid)}
+                  onEnterGenomeExplorer={handleSemanticZoomToGenome}
+                  visibleParts={visibleParts}
+                  cutawayDepth={cutawayDepth}
+                  explodeAmount={explodeAmount}
+                  cameraPresetReq={macroCamReq}
+                  focusPartReq={focusPartReq}
+                  autoRotate={autoRotate}
+                  morphology={morphology}
+                  gramType={gramType}
+                  gramComparisonMode={gramComparisonMode}
+                />
+
+                {/* Top-left specimen HUD */}
+                <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
+                  <div className="font-mono text-[10px] text-emerald-400">
+                    {isEn
+                      ? '3D SCIENTIFIC VIEWPORT · HOVER TO ANNOTATE'
+                      : 'KHUNG 3D KHOA HỌC · DI CHUỘT ĐỂ XEM CHÚ THÍCH'}
+                  </div>
+                  <div className="font-medium text-slate-100">
+                    {isEn ? activePart.nameEn : activePart.nameVi}
+                  </div>
+                </div>
+
+                {/* Collapsible Bottom Control Dock */}
+                <div className="absolute bottom-3 left-1/2 z-10 w-[min(780px,95%)] -translate-x-1/2">
+                  <div className="flex justify-center mb-1">
+                    <button
+                      type="button"
+                      onClick={() => setDockCollapsed((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-emerald-500/30 bg-[#0A1224] px-3 py-1 font-mono text-[10.5px] text-emerald-300"
+                    >
+                      {dockCollapsed ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                      <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>
+                    </button>
+                  </div>
+                  {!dockCollapsed && (
+                    <div className="rounded-xl border border-emerald-500/30 bg-[#0A1224] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-[140px] flex-1">
+                        <span className="font-mono text-[11px] text-slate-300 whitespace-nowrap">
+                          {isEn ? 'Cutaway' : 'Cắt lớp'} ({Math.round(cutawayDepth * 100)}%)
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.02}
+                          value={cutawayDepth}
+                          onChange={(e) => setCutawayDepth(Number(e.target.value))}
+                          className="w-full accent-emerald-500"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2.5 min-w-[140px] flex-1">
+                        <span className="font-mono text-[11px] text-slate-300 whitespace-nowrap">
+                          {isEn ? 'Explode' : 'Tách lớp'} ({Math.round(explodeAmount * 100)}%)
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.02}
+                          value={explodeAmount}
+                          onChange={(e) => setExplodeAmount(Number(e.target.value))}
+                          className="w-full accent-cyan-400"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(
+                          [
+                            ['isometric', 'Iso'],
+                            ['cutaway', 'Cut'],
+                            ['nucleoid_focus', 'Genome'],
+                            ['reset', isEn ? 'Reset Cam' : 'Đặt lại Cam'],
+                          ] as const
+                        ).map(([p, lbl]) => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() =>
+                              setMacroCamReq((prev) => ({
+                                preset: p,
+                                nonce: (prev?.nonce ?? 0) + 1,
+                              }))
+                            }
+                            className="rounded border border-slate-700 bg-[#040814] px-2 py-1 font-mono text-[10.5px] text-slate-200 hover:border-emerald-400"
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setAutoRotate((v) => !v)}
+                          className={`rounded border px-2 py-1 font-mono text-[10.5px] ${
+                            autoRotate
+                              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                              : 'border-slate-700 bg-[#040814] text-slate-300'
+                          }`}
+                        >
+                          {isEn ? 'Orbit' : 'Xoay'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: 9-Field Scientific Inspector */}
+              <div className="lg:col-span-2 xl:col-span-1">
+                <ScientificInspectorPanel
+                  organism={organism}
+                  part={activePart}
+                  gramType={gramType}
+                  gramComparisonMode={gramComparisonMode}
+                  onSelectPart={(pid) => {
+                    setSelectedPartId(pid);
+                    setFocusPartReq((prev) => ({ partId: pid, nonce: (prev?.nonce ?? 0) + 1 }));
+                  }}
+                  onEnterGenomeExplorer={handleSemanticZoomToGenome}
+                />
               </div>
             </div>
           </div>

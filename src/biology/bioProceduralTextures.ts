@@ -379,3 +379,124 @@ export function createStagePlinthTexture(anisotropy = 4): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Gram-Positive Thick Multi-Layer Peptidoglycan + Teichoic Acid Chains Texture
+ */
+export function createGramPositiveWallTextures(anisotropy = 4): BioTexturePair {
+  const [cColor, ctxC] = makeCanvas(256, 256);
+  const [cBump, ctxB] = makeCanvas(256, 256);
+
+  ctxC.fillStyle = '#3b1d6e';
+  ctxC.fillRect(0, 0, 256, 256);
+  ctxB.fillStyle = '#303030';
+  ctxB.fillRect(0, 0, 256, 256);
+
+  // Dense multi-tiered glycan cross-linked cables (purple/violet crystal-violet Gram+ cue + amber murein nodes)
+  const step = 20;
+  for (let y = 10; y < 256; y += step) {
+    ctxC.strokeStyle = y % 40 === 10 ? '#a78bfa' : '#c4b5fd';
+    ctxC.lineWidth = 4.5;
+    ctxC.beginPath();
+    ctxC.moveTo(0, y);
+    ctxC.lineTo(256, y);
+    ctxC.stroke();
+
+    ctxB.strokeStyle = '#e8e8e8';
+    ctxB.lineWidth = 4.5;
+    ctxB.beginPath();
+    ctxB.moveTo(0, y);
+    ctxB.lineTo(256, y);
+    ctxB.stroke();
+  }
+
+  // Vertical teichoic acid polymer anchors & peptide bridges
+  for (let y = 10; y < 256; y += step) {
+    for (let x = 10; x < 256; x += step) {
+      const shift = (y / step) % 2 === 0 ? 0 : step * 0.5;
+      ctxC.strokeStyle = '#7c3aed';
+      ctxC.lineWidth = 2.6;
+      ctxC.beginPath();
+      ctxC.moveTo(x + shift, y);
+      ctxC.lineTo(x + shift, y + step);
+      ctxC.stroke();
+
+      ctxC.fillStyle = '#f59e0b';
+      ctxC.beginPath();
+      ctxC.arc(x + shift, y, 3.2, 0, Math.PI * 2);
+      ctxC.fill();
+
+      ctxB.fillStyle = '#ffffff';
+      ctxB.beginPath();
+      ctxB.arc(x + shift, y, 3.4, 0, Math.PI * 2);
+      ctxB.fill();
+    }
+  }
+
+  return {
+    map: finalizeTexture(cColor, true, 6, 3, anisotropy),
+    bumpMap: finalizeTexture(cBump, false, 6, 3, anisotropy),
+  };
+}
+
+/**
+ * Storage Granules (Glycogen / PHB Lipid Inclusion) micro-globular texture
+ */
+export function createStorageGranuleTextures(anisotropy = 4): BioTexturePair {
+  const [cColor, ctxC] = makeCanvas(128, 128);
+  const [cBump, ctxB] = makeCanvas(128, 128);
+  const rnd = mulberry32(512);
+
+  ctxC.fillStyle = '#9a3412';
+  ctxC.fillRect(0, 0, 128, 128);
+  ctxB.fillStyle = '#7c7c7c';
+  ctxB.fillRect(0, 0, 128, 128);
+
+  for (let i = 0; i < 140; i++) {
+    const x = rnd() * 128;
+    const y = rnd() * 128;
+    const r = 3 + rnd() * 7;
+    const bright = rnd() > 0.4;
+    ctxC.fillStyle = bright ? 'rgba(251, 146, 60, 0.45)' : 'rgba(124, 45, 18, 0.42)';
+    ctxC.beginPath();
+    ctxC.arc(x, y, r, 0, Math.PI * 2);
+    ctxC.fill();
+
+    ctxB.fillStyle = bright ? 'rgba(230, 230, 230, 0.5)' : 'rgba(65, 65, 65, 0.48)';
+    ctxB.beginPath();
+    ctxB.arc(x, y, r, 0, Math.PI * 2);
+    ctxB.fill();
+  }
+
+  return {
+    map: finalizeTexture(cColor, true, 2, 2, anisotropy),
+    bumpMap: finalizeTexture(cBump, false, 2, 2, anisotropy),
+  };
+}
+
+/**
+ * Protein & Enzyme Macromolecular Folded Micro-Relief (shared across Virus, Genome & Process PBR)
+ */
+export function createProteinSurfaceBumpMap(anisotropy = 4): THREE.CanvasTexture {
+  const [cBump, ctxB] = makeCanvas(128, 128);
+  const rnd = mulberry32(733);
+  ctxB.fillStyle = '#808080';
+  ctxB.fillRect(0, 0, 128, 128);
+
+  for (let i = 0; i < 240; i++) {
+    const x = rnd() * 128;
+    const y = rnd() * 128;
+    const r = 2 + rnd() * 6;
+    const g = ctxB.createRadialGradient(x, y, 0.5, x, y, r);
+    const val = rnd() > 0.48 ? 230 : 40;
+    g.addColorStop(0, `rgba(${val},${val},${val},0.46)`);
+    g.addColorStop(1, 'rgba(128,128,128,0)');
+    ctxB.fillStyle = g;
+    ctxB.beginPath();
+    ctxB.arc(x, y, r, 0, Math.PI * 2);
+    ctxB.fill();
+  }
+
+  return finalizeTexture(cBump, false, 2, 2, anisotropy);
+}
+

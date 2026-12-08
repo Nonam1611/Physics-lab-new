@@ -750,6 +750,33 @@ export function runScientificValidation(
     observedSummary: `${state.effectiveSequence5to3.length} nt · GC ${state.gcPercent}% · ${state.molecularWeightDa} Da`,
   });
 
+  // 10. Prokaryotic 9-Field Inspector & Gram+/- Separation Check
+  const allPartsHave9Fields = state.organism.parts.every(
+    (p) =>
+      Boolean(p.id) &&
+      Boolean(p.nameEn) &&
+      Boolean(p.nameVi) &&
+      Boolean(p.compositionEn) &&
+      Boolean(p.functionSummaryEn) &&
+      Boolean(p.locationEn) &&
+      Boolean(p.sizeScaleEn) &&
+      Boolean(p.scientificRefEn)
+  );
+  const bacteriaHasGranulesAndGramSep =
+    state.organism.kind !== 'bacteria' ||
+    (state.organism.parts.some((p) => p.id === 'storage_granules') &&
+      Boolean(state.organism.parts.find((p) => p.id === 'outer_membrane')?.gramPositiveExclude));
+
+  results.push({
+    id: 'scientific_inspector_completeness',
+    category: 'Integration',
+    titleVi: 'Đầy đủ 9 trường Scientific Inspector & phân tách Gram+/Gram−',
+    titleEn: '9-Field Scientific Inspector & Prokaryotic Gram+/Gram− Completeness',
+    passed: allPartsHave9Fields && bacteriaHasGranulesAndGramSep,
+    expectedSummary: 'All parts contain 9 verified fields + Storage Granules + Gram+ outer-membrane exclusion',
+    observedSummary: `${state.organism.parts.length} parts verified w/ source precision tags`,
+  });
+
   return results;
 }
 

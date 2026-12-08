@@ -1,5 +1,5 @@
-import { getElementBySymbol } from './elements';
-import type { AtomRecord, BondRecord, GeometrySourceKind, MoleculeData } from './types';
+import { getElementBySymbol } from './elements.ts';
+import type { AtomRecord, BondRecord, GeometrySourceKind, MoleculeData } from './types.ts';
 
 function computeFormulaFromAtoms(atoms: AtomRecord[]): string {
   if (!atoms.length) return 'Trống';
