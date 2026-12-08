@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createStagePlinthTexture } from './bioProceduralTextures';
 
 export function detectSoftwareGl(): boolean {
   try {
@@ -17,6 +18,18 @@ export function detectSoftwareGl(): boolean {
   }
 }
 
+function disposeMaterial(mat: THREE.Material) {
+  const std = mat as THREE.MeshStandardMaterial;
+  std.map?.dispose();
+  std.bumpMap?.dispose();
+  std.normalMap?.dispose();
+  std.roughnessMap?.dispose();
+  std.metalnessMap?.dispose();
+  std.emissiveMap?.dispose();
+  std.alphaMap?.dispose();
+  mat.dispose();
+}
+
 export function disposeObjectTree(root: THREE.Object3D) {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -25,9 +38,9 @@ export function disposeObjectTree(root: THREE.Object3D) {
     }
     if (mesh.material) {
       if (Array.isArray(mesh.material)) {
-        mesh.material.forEach((m) => m.dispose());
+        mesh.material.forEach((m) => disposeMaterial(m));
       } else {
-        mesh.material.dispose();
+        disposeMaterial(mesh.material);
       }
     }
   });
@@ -126,10 +139,10 @@ export function createBioStudioStage(
   const [tx, ty, tz] = opts.target ?? [0, 0.4, 0];
   controls.target.set(tx, ty, tz);
 
-  // Calibrated 3-point bio-laboratory lighting rig
-  const hemi = new THREE.HemisphereLight('#E2F8F1', '#07101F', 0.9);
-  const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.85);
-  keyLight.position.set(8, 12, 9);
+  // Calibrated 3-point bio-laboratory lighting rig with emerald/cyan depth contrast
+  const hemi = new THREE.HemisphereLight('#E6FAF4', '#061124', 0.95);
+  const keyLight = new THREE.DirectionalLight('#FFF8EC', 1.95);
+  keyLight.position.set(8.5, 13, 9.5);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -140,18 +153,37 @@ export function createBioStudioStage(
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
   }
-  const rimLight = new THREE.DirectionalLight('#34D399', 0.85);
-  rimLight.position.set(-8, 5, -7);
-  const fillCyan = new THREE.DirectionalLight('#22D3EE', 0.55);
-  fillCyan.position.set(0, -5, 6);
+  const rimLight = new THREE.DirectionalLight('#34D399', 0.95);
+  rimLight.position.set(-8.5, 5.5, -7.5);
+  const fillCyan = new THREE.DirectionalLight('#22D3EE', 0.6);
+  fillCyan.position.set(0, -5.5, 6.5);
   scene.add(hemi, keyLight, rimLight, fillCyan);
 
-  // Subtle calibration stage grid
+  // Grounded optical microscope stage plinth disc + subtle laboratory grid
+  const plinthTex = createStagePlinthTexture(
+    isSoftwareGl ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy())
+  );
+  const plinthMesh = new THREE.Mesh(
+    new THREE.CircleGeometry(6.8, 64),
+    new THREE.MeshStandardMaterial({
+      map: plinthTex,
+      transparent: true,
+      opacity: 0.88,
+      roughness: 0.72,
+      metalness: 0.15,
+      depthWrite: false,
+    })
+  );
+  plinthMesh.rotation.x = -Math.PI / 2;
+  plinthMesh.position.y = -2.23;
+  plinthMesh.receiveShadow = !isSoftwareGl;
+  scene.add(plinthMesh);
+
   const grid = new THREE.GridHelper(22, 22, '#065F46', '#0D1C30');
-  grid.position.y = -2.25;
+  grid.position.y = -2.26;
   const gridMat = grid.material as THREE.Material;
   gridMat.transparent = true;
-  gridMat.opacity = 0.42;
+  gridMat.opacity = 0.36;
   scene.add(grid);
 
   const dispose = () => {

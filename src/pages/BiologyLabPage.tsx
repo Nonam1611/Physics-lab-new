@@ -359,12 +359,17 @@ export function BiologyLabPage({
 
               {/* Active Selected Component Inspector */}
               <div className="rounded-lg border border-emerald-500/30 bg-[#040814] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-emerald-300">
-                    {isEn ? activePart.nameEn : activePart.nameVi}
-                  </span>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-300">
+                      {isEn ? activePart.categoryLabelEn : activePart.categoryLabelVi}
+                    </div>
+                    <span className="text-xs font-semibold text-emerald-300">
+                      {isEn ? activePart.nameEn : activePart.nameVi}
+                    </span>
+                  </div>
                   {activePart.optionalStrain && (
-                    <span className="font-mono text-[10px] text-slate-400">
+                    <span className="font-mono text-[10px] text-slate-400 shrink-0">
                       {isEn ? 'Strain-dependent' : 'Tùy chủng'}
                     </span>
                   )}
@@ -372,7 +377,35 @@ export function BiologyLabPage({
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
                   {isEn ? activePart.descriptionEn : activePart.descriptionVi}
                 </p>
-                <p className="mt-1.5 font-mono text-[11px] text-cyan-300">
+
+                <div className="mt-2.5 space-y-1.5 border-t border-slate-800/80 pt-2 text-[11px] leading-relaxed">
+                  <div>
+                    <span className="font-semibold text-emerald-300">
+                      {isEn ? 'Composition: ' : 'Thành phần: '}
+                    </span>
+                    <span className="text-slate-300">
+                      {isEn ? activePart.compositionEn : activePart.compositionVi}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-cyan-300">
+                      {isEn ? 'Function: ' : 'Chức năng: '}
+                    </span>
+                    <span className="text-slate-300">
+                      {isEn ? activePart.functionSummaryEn : activePart.functionSummaryVi}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-amber-300">
+                      {isEn ? 'Key Features: ' : 'Đặc điểm: '}
+                    </span>
+                    <span className="text-slate-300">
+                      {isEn ? activePart.keyFeaturesEn : activePart.keyFeaturesVi}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="mt-2 font-mono text-[10.5px] text-cyan-300">
                   {isEn ? activePart.molecularNoteEn : activePart.molecularNoteVi}
                 </p>
 
@@ -455,7 +488,7 @@ export function BiologyLabPage({
               {/* Top-left subtle specimen HUD */}
               <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
                 <div className="font-mono text-[10px] text-emerald-400">
-                  {isEn ? '3D ANATOMICAL VIEWPORT' : 'MÔ HÌNH GIẢI PHẪU 3D'}
+                  {isEn ? '3D ANATOMICAL VIEWPORT · HOVER TO ANNOTATE' : 'MÔ HÌNH GIẢI PHẪU 3D · DI CHUỘT ĐỂ XEM CHÚ THÍCH'}
                 </div>
                 <div className="font-medium text-slate-100">
                   {isEn ? activePart.nameEn : activePart.nameVi}

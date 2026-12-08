@@ -57,6 +57,12 @@ export interface AnatomicalPart {
   categoryLabelEn: string;
   descriptionVi: string;
   descriptionEn: string;
+  compositionVi: string;
+  compositionEn: string;
+  functionSummaryVi: string;
+  functionSummaryEn: string;
+  keyFeaturesVi: string;
+  keyFeaturesEn: string;
   molecularNoteVi: string;
   molecularNoteEn: string;
   isGenomeTrigger?: boolean;

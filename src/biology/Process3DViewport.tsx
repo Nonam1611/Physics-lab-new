@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { useI18n } from '../i18n/translations';
 import { computeReplicationGenerations } from './bioEngine';
+import { PROCESS_PART_META } from './processMeta';
 import {
   createBioStudioStage,
   disposeObjectTree,
   scheduleAfterDraw,
+  tagPartHierarchy,
 } from './threeStageHelper';
 import type { ComputedGeneState, ReplicationModel } from './types';
 
@@ -22,6 +25,14 @@ interface Process3DViewportProps {
   replicationGeneration: number; // 0..3
   activeCodonIndex: number | null;
   onSelectCodonIndex?: (idx: number) => void;
+}
+
+interface ProcessHoverState {
+  partId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 const AA_CLASS_COLORS: Record<string, string> = {
@@ -43,8 +54,11 @@ export function Process3DViewport({
   replicationGeneration,
   activeCodonIndex,
 }: Process3DViewportProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [hoverState, setHoverState] = useState<ProcessHoverState | null>(null);
 
   const liveRef = useRef({
     mode,
@@ -87,77 +101,81 @@ export function Process3DViewport({
     scene.add(procRoot);
 
     let rafId = 0;
-    let timers: number[] = [];
+    const timers: number[] = [];
     let busy = false;
     let dirty = false;
     let unmounted = false;
 
     const registerTimer = (id: number) => timers.push(id);
 
+    const addTagged = (partId: string, obj: THREE.Object3D) => {
+      tagPartHierarchy(obj, partId);
+      procRoot.add(obj);
+    };
+
     const buildReplicationFork = (p: number) => {
       const parentalMat = new THREE.MeshStandardMaterial({
         color: '#F59E0B',
-        roughness: 0.35,
-        metalness: 0.2,
+        roughness: 0.34,
+        metalness: 0.22,
       });
       const newMat = new THREE.MeshStandardMaterial({
         color: '#10B981',
         emissive: '#059669',
-        emissiveIntensity: 0.25,
-        roughness: 0.3,
-        metalness: 0.2,
+        emissiveIntensity: 0.28,
+        roughness: 0.28,
+        metalness: 0.22,
       });
       const primerMat = new THREE.MeshStandardMaterial({
         color: '#22D3EE',
         emissive: '#0891B2',
-        emissiveIntensity: 0.4,
+        emissiveIntensity: 0.42,
         roughness: 0.28,
       });
 
-      const forkX = THREE.MathUtils.lerp(-2.6, 2.5, p);
+      const forkX = THREE.MathUtils.lerp(-2.5, 2.4, p);
 
-      // Unreplicated parental duplex on the right (x >= forkX)
+      // 1. Unreplicated Parental Duplex + Base-pair Rungs on Right (x >= forkX)
+      const parentalGrp = new THREE.Group();
       if (forkX < 3.4) {
         const len = Math.max(0.4, 3.6 - forkX);
         const ptsA: THREE.Vector3[] = [];
         const ptsB: THREE.Vector3[] = [];
-        const steps = 28;
+        const steps = 32;
+        const rungMat = new THREE.MeshStandardMaterial({ color: '#FDE68A', roughness: 0.45 });
+        const upVec = new THREE.Vector3(0, 1, 0);
         for (let i = 0; i <= steps; i++) {
           const u = i / steps;
           const x = forkX + u * len;
-          const phase = x * 2.3;
-          ptsA.push(new THREE.Vector3(x, Math.sin(phase) * 0.34, Math.cos(phase) * 0.34));
-          ptsB.push(new THREE.Vector3(x, -Math.sin(phase) * 0.34, -Math.cos(phase) * 0.34));
+          const phase = x * 2.4;
+          const pA = new THREE.Vector3(x, Math.sin(phase) * 0.34, Math.cos(phase) * 0.34);
+          const pB = new THREE.Vector3(x, -Math.sin(phase) * 0.34, -Math.cos(phase) * 0.34);
+          ptsA.push(pA);
+          ptsB.push(pB);
+          if (i % 3 === 1) {
+            const diff = pB.clone().sub(pA);
+            const rung = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.02, 0.02, diff.length(), 6),
+              rungMat
+            );
+            rung.position.copy(pA).addScaledVector(diff, 0.5);
+            rung.quaternion.setFromUnitVectors(upVec, diff.normalize());
+            parentalGrp.add(rung);
+          }
         }
-        procRoot.add(
+        parentalGrp.add(
           new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsA), 36, 0.065, 8, false),
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsA), 40, 0.068, 10, false),
             parentalMat
           ),
           new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsB), 36, 0.065, 8, false),
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsB), 40, 0.068, 10, false),
             parentalMat
           )
         );
       }
 
-      // Helicase enzyme complex positioned right at the fork vertex
-      const helicase = new THREE.Mesh(
-        new THREE.TorusGeometry(0.42, 0.14, 14, 24),
-        new THREE.MeshStandardMaterial({
-          color: '#38BDF8',
-          emissive: '#0284C7',
-          emissiveIntensity: 0.35,
-          roughness: 0.28,
-          metalness: 0.3,
-        })
-      );
-      helicase.position.set(forkX, 0, 0);
-      helicase.rotation.y = Math.PI / 2;
-      helicase.rotation.z = p * Math.PI * 4;
-      procRoot.add(helicase);
-
-      // Separated parental templates to the left (-3.6 .. forkX)
+      // Separated Parental Templates on Left (-3.6 .. forkX)
       const upperTemplatePts = [
         new THREE.Vector3(-3.6, 1.35, 0),
         new THREE.Vector3(forkX - 1.2, 1.15, 0),
@@ -170,44 +188,127 @@ export function Process3DViewport({
       ];
       const uCurve = new THREE.CatmullRomCurve3(upperTemplatePts);
       const lCurve = new THREE.CatmullRomCurve3(lowerTemplatePts);
-      procRoot.add(
-        new THREE.Mesh(new THREE.TubeGeometry(uCurve, 32, 0.062, 8, false), parentalMat),
-        new THREE.Mesh(new THREE.TubeGeometry(lCurve, 32, 0.062, 8, false), parentalMat)
+      parentalGrp.add(
+        new THREE.Mesh(new THREE.TubeGeometry(uCurve, 36, 0.064, 10, false), parentalMat),
+        new THREE.Mesh(new THREE.TubeGeometry(lCurve, 36, 0.064, 10, false), parentalMat)
       );
+      addTagged('parental_dna', parentalGrp);
 
-      // Primase complex laying initial RNA primer on leading strand origin & Okazaki starts
-      const primase = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.24, 0),
-        new THREE.MeshStandardMaterial({ color: '#22D3EE', roughness: 0.35 })
+      // 2. Hexameric DnaB Helicase Ring (6 distinct ATPase subunits) at fork vertex
+      const helicaseGrp = new THREE.Group();
+      helicaseGrp.position.set(forkX, 0, 0);
+      helicaseGrp.rotation.x = p * Math.PI * 4;
+      const helMat = new THREE.MeshStandardMaterial({
+        color: '#38BDF8',
+        emissive: '#0284C7',
+        emissiveIntensity: 0.38,
+        roughness: 0.26,
+        metalness: 0.34,
+      });
+      const subGeo = new THREE.SphereGeometry(0.16, 12, 12);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const lobe = new THREE.Mesh(subGeo, helMat);
+        lobe.position.set(0, Math.cos(a) * 0.36, Math.sin(a) * 0.36);
+        lobe.scale.set(1.35, 0.95, 0.95);
+        helicaseGrp.add(lobe);
+      }
+      const helCollar = new THREE.Mesh(
+        new THREE.TorusGeometry(0.36, 0.065, 10, 24),
+        new THREE.MeshStandardMaterial({ color: '#7DD3FC', roughness: 0.3, metalness: 0.4 })
       );
-      primase.position.set(THREE.MathUtils.lerp(-2.5, forkX - 0.5, Math.min(1, p * 1.4)), -0.78, 0.26);
-      procRoot.add(primase);
+      helCollar.rotation.y = Math.PI / 2;
+      helicaseGrp.add(helCollar);
+      addTagged('helicase', helicaseGrp);
 
-      // Leading strand synthesis (continuous 5' -> 3' toward the fork)
-      if (p > 0.12) {
-        const leadEnd = THREE.MathUtils.lerp(-3.5, forkX - 0.25, (p - 0.12) / 0.88);
+      // 3. SSB Tetramer Beads stabilizing exposed ssDNA regions
+      const ssbGrp = new THREE.Group();
+      const ssbMat = new THREE.MeshStandardMaterial({
+        color: '#FB7185',
+        emissive: '#9F1239',
+        emissiveIntensity: 0.22,
+        roughness: 0.38,
+        metalness: 0.16,
+      });
+      const ssbGeo = new THREE.SphereGeometry(0.095, 10, 10);
+      for (let i = 0; i < 4; i++) {
+        const t = 0.62 + i * 0.09;
+        const ptL = lCurve.getPointAt(Math.min(0.92, t));
+        const beadL = new THREE.Mesh(ssbGeo, ssbMat);
+        beadL.position.copy(ptL).add(new THREE.Vector3(0, -0.14, 0.08));
+        ssbGrp.add(beadL);
+
+        const ptU = uCurve.getPointAt(Math.min(0.92, t));
+        const beadU = new THREE.Mesh(ssbGeo, ssbMat);
+        beadU.position.copy(ptU).add(new THREE.Vector3(0, 0.14, -0.08));
+        ssbGrp.add(beadU);
+      }
+      addTagged('ssb', ssbGrp);
+
+      // 4. DnaG Primase docked near lagging fork zone
+      const primaseGrp = new THREE.Group();
+      primaseGrp.position.set(
+        THREE.MathUtils.lerp(-2.4, forkX - 0.55, Math.min(1, p * 1.35)),
+        -0.78,
+        0.26
+      );
+      const primMat = new THREE.MeshStandardMaterial({
+        color: '#22D3EE',
+        emissive: '#0E7490',
+        emissiveIntensity: 0.25,
+        roughness: 0.32,
+        metalness: 0.22,
+      });
+      const primCore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 1), primMat);
+      const primCap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), primMat);
+      primCap.position.set(0.14, 0.12, 0.08);
+      primaseGrp.add(primCore, primCap);
+      addTagged('primase', primaseGrp);
+
+      // 5. Leading DNA Polymerase III + β-Sliding Clamp & Nascent DNA Strands
+      const newDnaGrp = new THREE.Group();
+      const primerGrp = new THREE.Group();
+      const polGrp = new THREE.Group();
+      const polMat = new THREE.MeshStandardMaterial({
+        color: '#34D399',
+        emissive: '#047857',
+        emissiveIntensity: 0.28,
+        roughness: 0.3,
+        metalness: 0.24,
+      });
+      const clampMat = new THREE.MeshStandardMaterial({
+        color: '#FBBF24',
+        roughness: 0.3,
+        metalness: 0.45,
+      });
+
+      if (p > 0.1) {
+        const leadEnd = THREE.MathUtils.lerp(-3.5, forkX - 0.28, (p - 0.1) / 0.9);
         const leadPts = [
           new THREE.Vector3(-3.55, 1.08, 0.12),
-          new THREE.Vector3(((-3.55 + leadEnd) / 2), 0.96, 0.12),
+          new THREE.Vector3((-3.55 + leadEnd) / 2, 0.96, 0.12),
           new THREE.Vector3(leadEnd, 0.44, 0.12),
         ];
-        procRoot.add(
+        newDnaGrp.add(
           new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leadPts), 24, 0.056, 8, false),
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leadPts), 28, 0.058, 10, false),
             newMat
           )
         );
-        // Leading DNA Polymerase at growing 3' tip
-        const polLead = new THREE.Mesh(
-          new THREE.SphereGeometry(0.29, 16, 16),
-          new THREE.MeshStandardMaterial({ color: '#34D399', roughness: 0.32, metalness: 0.22 })
-        );
-        polLead.position.set(leadEnd, 0.56, 0.16);
-        polLead.scale.set(1.2, 0.9, 0.9);
-        procRoot.add(polLead);
+
+        // DNA Pol III palm/fingers dome + β-sliding clamp collar
+        const polLead = new THREE.Group();
+        polLead.position.set(leadEnd, 0.52, 0.15);
+        const palm = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 16), polMat);
+        palm.scale.set(1.25, 0.92, 0.92);
+        const clamp = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.052, 10, 20), clampMat);
+        clamp.rotation.y = Math.PI / 2;
+        clamp.position.x = -0.22;
+        polLead.add(palm, clamp);
+        polGrp.add(polLead);
       }
 
-      // Lagging strand discontinuous Okazaki fragments (synthesized away from fork)
+      // Lagging Okazaki Fragments + RNA Primers
       const fragBoundaries = [
         [-3.5, -2.0],
         [-1.85, -0.35],
@@ -218,40 +319,52 @@ export function Process3DViewport({
         if (p < threshold) return;
         const localFrac = Math.min(1, (p - threshold) / 0.28);
         const curX = THREE.MathUtils.lerp(fEnd, fStart, localFrac);
-        // RNA primer cap on right side of Okazaki fragment
+
         const primerMesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.058, 0.058, 0.26, 8),
+          new THREE.CylinderGeometry(0.06, 0.06, 0.28, 10),
           primerMat
         );
         primerMesh.rotation.z = Math.PI / 2;
         primerMesh.position.set(fEnd - 0.12, -1.04, 0.1);
-        procRoot.add(primerMesh);
+        primerGrp.add(primerMesh);
 
-        // DNA Okazaki segment growing backward
-        const segLen = Math.max(0.15, fEnd - 0.24 - curX);
+        const segLen = Math.max(0.15, fEnd - 0.26 - curX);
         const segMesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.054, 0.054, segLen, 8),
+          new THREE.CylinderGeometry(0.056, 0.056, segLen, 10),
           newMat
         );
         segMesh.rotation.z = Math.PI / 2;
         segMesh.position.set(curX + segLen / 2, -1.04, 0.1);
-        procRoot.add(segMesh);
+        newDnaGrp.add(segMesh);
+
+        if (localFrac < 0.96) {
+          const lagPol = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 14), polMat);
+          lagPol.position.set(curX, -1.04, 0.14);
+          lagPol.scale.set(1.1, 0.85, 0.85);
+          polGrp.add(lagPol);
+        }
       });
 
-      // DNA Ligase ring sealing Okazaki junction when p > 0.65
-      if (p > 0.65) {
-        const ligase = new THREE.Mesh(
-          new THREE.TorusGeometry(0.22, 0.07, 10, 20),
+      addTagged('new_dna', newDnaGrp);
+      addTagged('rna_primer', primerGrp);
+      addTagged('dna_pol_iii', polGrp);
+
+      // 6. DNA Ligase sealing Okazaki junction
+      if (p > 0.62) {
+        const ligaseGrp = new THREE.Group();
+        ligaseGrp.position.set(-1.92, -1.04, 0.1);
+        const ligRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.23, 0.075, 12, 24),
           new THREE.MeshStandardMaterial({
             color: '#A78BFA',
             emissive: '#7C3AED',
-            emissiveIntensity: 0.35,
-            roughness: 0.35,
+            emissiveIntensity: 0.38,
+            roughness: 0.32,
           })
         );
-        ligase.position.set(-1.92, -1.04, 0.1);
-        ligase.rotation.y = Math.PI / 2;
-        procRoot.add(ligase);
+        ligRing.rotation.y = Math.PI / 2;
+        ligaseGrp.add(ligRing);
+        addTagged('dna_ligase', ligaseGrp);
       }
     };
 
@@ -275,6 +388,7 @@ export function Process3DViewport({
         emissiveIntensity: 0.25,
         roughness: 0.3,
       });
+      const rungMat = new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.45 });
 
       molecules.forEach((mol, mIdx) => {
         const cx = mIdx * spacing - totalSpan * 0.5;
@@ -282,7 +396,7 @@ export function Process3DViewport({
         duplexGrp.position.set(cx, 0, 0);
 
         const buildStrand = (kind: 'parental' | 'new' | 'hybrid', phaseOffset: number) => {
-          const segs = 16;
+          const segs = 18;
           for (let s = 0; s < segs; s++) {
             const y0 = -1.6 + (s / segs) * 3.2;
             const y1 = -1.6 + ((s + 1) / segs) * 3.2;
@@ -295,11 +409,12 @@ export function Process3DViewport({
             const useParental =
               kind === 'parental' || (kind === 'hybrid' && s % Math.pow(2, Math.max(1, gen)) === 0);
             const segMesh = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.042, 0.042, diff.length(), 8),
+              new THREE.CylinderGeometry(0.044, 0.044, diff.length(), 8),
               useParental ? parentalMat : newMat
             );
             segMesh.position.copy(p0).addScaledVector(diff, 0.5);
             segMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), diff.normalize());
+            segMesh.userData.partId = useParental ? 'parental_dna' : 'new_dna';
             duplexGrp.add(segMesh);
           }
         };
@@ -307,15 +422,14 @@ export function Process3DViewport({
         buildStrand(mol.left, 0);
         buildStrand(mol.right, Math.PI);
 
-        // Rungs connecting strands
-        const rungMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5 });
-        for (let k = 0; k < 10; k++) {
-          const y = -1.44 + k * 0.32;
-          const t = (k / 10) * Math.PI * 3.2;
-          const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), rungMat);
+        for (let k = 0; k < 11; k++) {
+          const y = -1.45 + k * 0.29;
+          const t = (k / 11) * Math.PI * 3.2;
+          const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.42, 6), rungMat);
           rung.position.set(0, y, 0);
           rung.rotation.z = Math.PI / 2;
           rung.rotation.y = -t;
+          rung.userData.partId = 'parental_dna';
           duplexGrp.add(rung);
         }
 
@@ -326,71 +440,118 @@ export function Process3DViewport({
     const buildTranscriptionBubble = (gs: ComputedGeneState, p: number) => {
       const bubbleX = THREE.MathUtils.lerp(-2.8, 2.8, p);
 
-      // RNA Polymerase translucent capsule centered on active transcription bubble
-      const rnaPol = new THREE.Mesh(
-        new THREE.SphereGeometry(0.92, 24, 20),
+      // 1. Multi-lobed Crab-Claw RNA Polymerase Holoenzyme (α2ββ' + σ cap + active cleft)
+      const polGrp = new THREE.Group();
+      polGrp.position.set(bubbleX, 0.04, 0);
+      const polShellMat = new THREE.MeshStandardMaterial({
+        color: '#0EA5E9',
+        transparent: true,
+        opacity: 0.36,
+        roughness: 0.28,
+        metalness: 0.16,
+        depthWrite: false,
+      });
+      const polCoreMat = new THREE.MeshStandardMaterial({
+        color: '#38BDF8',
+        transparent: true,
+        opacity: 0.52,
+        roughness: 0.32,
+        depthWrite: false,
+      });
+      const upperClamp = new THREE.Mesh(new THREE.SphereGeometry(0.68, 22, 18), polShellMat);
+      upperClamp.scale.set(1.45, 0.88, 1.0);
+      upperClamp.position.set(0, 0.42, 0);
+      upperClamp.renderOrder = 3;
+
+      const lowerJaw = new THREE.Mesh(new THREE.SphereGeometry(0.65, 22, 18), polShellMat);
+      lowerJaw.scale.set(1.45, 0.84, 1.0);
+      lowerJaw.position.set(0, -0.38, 0);
+      lowerJaw.renderOrder = 3;
+
+      const sigmaCap = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 14), polCoreMat);
+      sigmaCap.position.set(0.65, 0.55, 0.22);
+      sigmaCap.renderOrder = 3;
+
+      const activeSiteGlow = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 14, 14),
         new THREE.MeshStandardMaterial({
-          color: '#0EA5E9',
+          color: '#34D399',
+          emissive: '#10B981',
+          emissiveIntensity: 0.75,
           transparent: true,
-          opacity: 0.36,
-          roughness: 0.3,
-          metalness: 0.15,
-          depthWrite: false,
+          opacity: 0.72,
         })
       );
-      rnaPol.position.set(bubbleX, 0.05, 0);
-      rnaPol.scale.set(1.25, 1.0, 0.95);
-      rnaPol.renderOrder = 3;
-      procRoot.add(rnaPol);
+      activeSiteGlow.position.set(0, -0.05, 0.08);
+      polGrp.add(upperClamp, lowerJaw, sigmaCap, activeSiteGlow);
+      addTagged('rna_polymerase', polGrp);
 
-      // Coding DNA strand (top) and Template DNA strand (bottom) with local bubble separation
+      // 2. Coding (5'->3') & Template (3'->5') DNA Strands with unwound bubble
       const topPts: THREE.Vector3[] = [];
       const botPts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 48; i++) {
-        const u = i / 48;
+      for (let i = 0; i <= 54; i++) {
+        const u = i / 54;
         const x = -3.8 + u * 7.6;
         const distFromPol = Math.abs(x - bubbleX);
         const bubbleOpen = Math.exp(-Math.pow(distFromPol / 0.95, 2));
-        const helixAmp = (1 - bubbleOpen) * 0.22;
+        const helixAmp = (1 - bubbleOpen) * 0.23;
         const phase = x * 2.8;
-        topPts.push(new THREE.Vector3(x, bubbleOpen * 0.62 + Math.sin(phase) * helixAmp, Math.cos(phase) * helixAmp));
-        botPts.push(new THREE.Vector3(x, -bubbleOpen * 0.62 - Math.sin(phase) * helixAmp, -Math.cos(phase) * helixAmp));
+        topPts.push(
+          new THREE.Vector3(x, bubbleOpen * 0.64 + Math.sin(phase) * helixAmp, Math.cos(phase) * helixAmp)
+        );
+        botPts.push(
+          new THREE.Vector3(x, -bubbleOpen * 0.64 - Math.sin(phase) * helixAmp, -Math.cos(phase) * helixAmp)
+        );
       }
 
-      procRoot.add(
+      addTagged(
+        'coding_dna',
         new THREE.Mesh(
-          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(topPts), 72, 0.058, 8, false),
-          new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.38 })
-        ),
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(topPts), 84, 0.06, 10, false),
+          new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.35 })
+        )
+      );
+      addTagged(
+        'template_dna',
         new THREE.Mesh(
-          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(botPts), 72, 0.058, 8, false),
-          new THREE.MeshStandardMaterial({ color: '#10B981', roughness: 0.38 })
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(botPts), 84, 0.06, 10, false),
+          new THREE.MeshStandardMaterial({ color: '#10B981', roughness: 0.35 })
         )
       );
 
-      // Growing 5' -> 3' RNA transcript emerging from active site
+      // 3. Growing 5'->3' RNA Transcript with ribonucleotide base ticks
       const synthCount = Math.max(1, Math.round(p * gs.rnaTranscript5to3.length));
       if (synthCount > 0) {
+        const rnaGrp = new THREE.Group();
         const rnaPts: THREE.Vector3[] = [];
-        const tailLen = Math.min(3.4, synthCount * 0.075);
-        for (let k = 0; k <= 24; k++) {
-          const frac = k / 24;
+        const tailLen = Math.min(3.5, synthCount * 0.075);
+        for (let k = 0; k <= 28; k++) {
+          const frac = k / 28;
           const x = bubbleX - frac * tailLen;
-          const y = -0.32 - Math.sin(frac * Math.PI * 0.85) * 1.15;
-          const z = Math.sin(frac * 6) * 0.22;
+          const y = -0.3 - Math.sin(frac * Math.PI * 0.85) * 1.18;
+          const z = Math.sin(frac * 6.5) * 0.24;
           rnaPts.push(new THREE.Vector3(x, y, z));
         }
-        procRoot.add(
+        const rnaCurve = new THREE.CatmullRomCurve3(rnaPts);
+        rnaGrp.add(
           new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rnaPts), 36, 0.055, 8, false),
+            new THREE.TubeGeometry(rnaCurve, 44, 0.056, 10, false),
             new THREE.MeshStandardMaterial({
               color: '#22D3EE',
               emissive: '#06B6D4',
-              emissiveIntensity: 0.45,
-              roughness: 0.28,
+              emissiveIntensity: 0.48,
+              roughness: 0.26,
             })
           )
         );
+        const tickMat = new THREE.MeshStandardMaterial({ color: '#A5F3FC', roughness: 0.3 });
+        for (let k = 1; k < 12; k++) {
+          const pt = rnaCurve.getPointAt(k / 12);
+          const tick = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), tickMat);
+          tick.position.copy(pt).add(new THREE.Vector3(0, 0.075, 0));
+          rnaGrp.add(tick);
+        }
+        addTagged('mrna_transcript', rnaGrp);
       }
     };
 
@@ -400,23 +561,24 @@ export function Process3DViewport({
       highlightedCodonIdx: number | null
     ) => {
       if (gs.gene.category === 'functional_rna' || gs.codons.length === 0) {
-        // Non-coding RNA folded hairpin representation cleanly shown instead of polypeptide
+        const ncGrp = new THREE.Group();
         const pts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 48; i++) {
-          const t = (i / 48) * Math.PI * 2;
-          pts.push(new THREE.Vector3(Math.cos(t) * 1.1, Math.sin(t * 2) * 0.75, Math.sin(t) * 0.9));
+        for (let i = 0; i <= 56; i++) {
+          const t = (i / 56) * Math.PI * 2;
+          pts.push(new THREE.Vector3(Math.cos(t) * 1.15, Math.sin(t * 2) * 0.82, Math.sin(t) * 0.95));
         }
-        procRoot.add(
+        ncGrp.add(
           new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.065, 10, true),
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 110, 0.068, 10, true),
             new THREE.MeshStandardMaterial({
               color: '#22D3EE',
               emissive: '#0891B2',
-              emissiveIntensity: 0.35,
-              roughness: 0.3,
+              emissiveIntensity: 0.38,
+              roughness: 0.28,
             })
           )
         );
+        addTagged('ncrna_fold', ncGrp);
         return;
       }
 
@@ -426,43 +588,56 @@ export function Process3DViewport({
           ? Math.max(0, Math.min(codons.length - 1, highlightedCodonIdx))
           : Math.min(codons.length - 1, Math.floor(p * codons.length));
 
-      // 70S Ribosome: 30S small subunit (bottom cradle) + 50S large subunit (top dome)
-      const sub30S = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.68, 1.35, 16, 24),
-        new THREE.MeshStandardMaterial({
-          color: '#0D9488',
-          transparent: true,
-          opacity: 0.56,
-          roughness: 0.4,
-          depthWrite: false,
-        })
-      );
-      sub30S.rotation.z = Math.PI / 2;
-      sub30S.position.set(0, -0.78, 0);
-      sub30S.renderOrder = 2;
+      // 1. Sculpted 30S Small Subunit (Body + Head + Platform)
+      const sub30Grp = new THREE.Group();
+      const mat30S = new THREE.MeshStandardMaterial({
+        color: '#0D9488',
+        transparent: true,
+        opacity: 0.62,
+        roughness: 0.36,
+        depthWrite: false,
+      });
+      const body30 = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.3, 18, 26), mat30S);
+      body30.rotation.z = Math.PI / 2;
+      body30.position.set(0, -0.82, 0);
+      body30.renderOrder = 2;
+      const head30 = new THREE.Mesh(new THREE.SphereGeometry(0.56, 18, 16), mat30S);
+      head30.position.set(-0.48, -0.62, 0.22);
+      head30.renderOrder = 2;
+      sub30Grp.add(body30, head30);
+      addTagged('ribosome_30s', sub30Grp);
 
-      const sub50S = new THREE.Mesh(
-        new THREE.SphereGeometry(1.18, 24, 20),
-        new THREE.MeshStandardMaterial({
-          color: '#059669',
-          transparent: true,
-          opacity: 0.34,
-          roughness: 0.38,
-          depthWrite: false,
-        })
-      );
-      sub50S.scale.set(1.22, 0.95, 0.95);
-      sub50S.position.set(0, 0.72, 0);
-      sub50S.renderOrder = 3;
-      procRoot.add(sub30S, sub50S);
+      // 2. Sculpted 50S Large Subunit (Crown + Central Protuberance + L1/L7 Stalks)
+      const sub50Grp = new THREE.Group();
+      const mat50S = new THREE.MeshStandardMaterial({
+        color: '#059669',
+        transparent: true,
+        opacity: 0.36,
+        roughness: 0.34,
+        depthWrite: false,
+      });
+      const dome50 = new THREE.Mesh(new THREE.SphereGeometry(1.16, 26, 22), mat50S);
+      dome50.scale.set(1.24, 0.94, 0.96);
+      dome50.position.set(0, 0.72, 0);
+      dome50.renderOrder = 3;
+      const stalkL1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 8, 14), mat50S);
+      stalkL1.position.set(-1.12, 0.95, 0.1);
+      stalkL1.rotation.z = 0.55;
+      stalkL1.renderOrder = 3;
+      const stalkL7 = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.48, 8, 14), mat50S);
+      stalkL7.position.set(1.16, 0.98, 0.08);
+      stalkL7.rotation.z = -0.65;
+      stalkL7.renderOrder = 3;
+      sub50Grp.add(dome50, stalkL1, stalkL7);
+      addTagged('ribosome_50s', sub50Grp);
 
-      // mRNA 5'->3' track sliding leftward through the 30S-50S decoding cleft
+      // 3. Sliding mRNA 5'->3' Track & Codon Triplets
       const mRnaGrp = new THREE.Group();
       const codonSpacing = 0.78;
       const mrnaShiftX = -targetIdx * codonSpacing;
       const backbone = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.04, 0.04, codons.length * codonSpacing + 1.6, 8),
-        new THREE.MeshStandardMaterial({ color: '#22D3EE', roughness: 0.35 })
+        new THREE.CylinderGeometry(0.044, 0.044, codons.length * codonSpacing + 1.8, 10),
+        new THREE.MeshStandardMaterial({ color: '#22D3EE', roughness: 0.34 })
       );
       backbone.rotation.z = Math.PI / 2;
       backbone.position.set(mrnaShiftX + (codons.length * codonSpacing) / 2 - 0.4, -0.32, 0);
@@ -471,59 +646,93 @@ export function Process3DViewport({
       codons.forEach((c, idx) => {
         const cx = mrnaShiftX + idx * codonSpacing;
         const isCurrent = idx === targetIdx;
-        const codonNode = new THREE.Mesh(
-          new THREE.BoxGeometry(0.46, 0.14, 0.18),
-          new THREE.MeshStandardMaterial({
-            color: c.isStop ? '#FB7185' : isCurrent ? '#34D399' : '#0284C7',
-            emissive: isCurrent ? '#10B981' : '#000000',
-            emissiveIntensity: isCurrent ? 0.55 : 0,
-            roughness: 0.32,
-          })
-        );
-        codonNode.position.set(cx, -0.22, 0);
-        mRnaGrp.add(codonNode);
+        const codonBlock = new THREE.Group();
+        codonBlock.position.set(cx, -0.22, 0);
+        for (let b = -1; b <= 1; b++) {
+          const basePeg = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.042, 0.042, 0.2, 8),
+            new THREE.MeshStandardMaterial({
+              color: c.isStop ? '#FB7185' : isCurrent ? '#34D399' : '#0284C7',
+              emissive: isCurrent ? '#10B981' : '#000000',
+              emissiveIntensity: isCurrent ? 0.55 : 0,
+              roughness: 0.3,
+            })
+          );
+          basePeg.position.x = b * 0.13;
+          codonBlock.add(basePeg);
+        }
+        mRnaGrp.add(codonBlock);
       });
-      procRoot.add(mRnaGrp);
+      addTagged('mrna_transcript', mRnaGrp);
 
-      // Active L-shaped tRNA docked in P/A decoding pocket unless stopped
+      // 4. Dual L-Shaped tRNAs (P-site peptidyl-tRNA + A-site incoming aminoacyl-tRNA)
       const activeCodon = codons[targetIdx];
       if (activeCodon && !activeCodon.isStop) {
-        const tRnaGrp = new THREE.Group();
-        const tRnaMat = new THREE.MeshStandardMaterial({
-          color: '#FBBF24',
-          emissive: '#B45309',
-          emissiveIntensity: 0.28,
-          roughness: 0.35,
-        });
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.95, 10), tRnaMat);
-        stem.position.set(0, 0.35, 0);
-        const anticodonLoop = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.048, 8, 16), tRnaMat);
-        anticodonLoop.position.set(0, -0.06, 0);
-        tRnaGrp.add(stem, anticodonLoop);
-        procRoot.add(tRnaGrp);
+        const buildTRnaMesh = (xOff: number, colorHex: string) => {
+          const g = new THREE.Group();
+          g.position.set(xOff, 0.05, 0.02);
+          const mat = new THREE.MeshStandardMaterial({
+            color: colorHex,
+            emissive: '#92400E',
+            emissiveIntensity: 0.26,
+            roughness: 0.32,
+          });
+          const pts = [
+            new THREE.Vector3(0, -0.14, 0),
+            new THREE.Vector3(0, 0.42, 0),
+            new THREE.Vector3(0.32, 0.65, 0.05),
+          ];
+          const arm = new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, 0.068, 8, false),
+            mat
+          );
+          const anticodonLoop = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.042, 8, 16), mat);
+          anticodonLoop.position.set(0, -0.14, 0);
+          g.add(arm, anticodonLoop);
+          return g;
+        };
+        const tRnaContainer = new THREE.Group();
+        tRnaContainer.add(buildTRnaMesh(0, '#FBBF24'));
+        if (targetIdx + 1 < codons.length && !codons[targetIdx + 1].isStop) {
+          tRnaContainer.add(buildTRnaMesh(0.72, '#F59E0B'));
+        }
+        addTagged('trna', tRnaContainer);
       }
 
-      // Growing Polypeptide Chain exiting 50S tunnel
+      // 5. Growing Polypeptide Chain exiting 50S tunnel
+      const polyGrp = new THREE.Group();
       const builtCount = activeCodon?.isStop ? targetIdx : targetIdx + 1;
+      const peptidePts: THREE.Vector3[] = [];
       for (let i = 0; i < builtCount; i++) {
         const entry = gs.polypeptide[i];
         if (!entry) break;
         const age = builtCount - 1 - i;
-        _tmpV.set(-age * 0.26, 0.92 + age * 0.18, Math.sin(age * 0.85) * 0.25);
+        _tmpV.set(-age * 0.24, 0.88 + age * 0.19, Math.sin(age * 0.85) * 0.26);
+        peptidePts.push(_tmpV.clone());
         const aaSphere = new THREE.Mesh(
-          new THREE.SphereGeometry(0.15, 14, 14),
+          new THREE.SphereGeometry(0.145, 14, 14),
           new THREE.MeshStandardMaterial({
             color: AA_CLASS_COLORS[entry.chemicalClass] || '#34D399',
             roughness: 0.28,
-            metalness: 0.2,
+            metalness: 0.22,
           })
         );
         aaSphere.position.copy(_tmpV);
-        procRoot.add(aaSphere);
+        polyGrp.add(aaSphere);
       }
+      if (peptidePts.length >= 2) {
+        polyGrp.add(
+          new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(peptidePts), 40, 0.036, 8, false),
+            new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.4 })
+          )
+        );
+      }
+      addTagged('polypeptide', polyGrp);
     };
 
     const rebuildAndRender = () => {
+      setHoverState(null);
       disposeObjectTree(procRoot);
       procRoot.clear();
       const s = liveRef.current;
@@ -568,6 +777,70 @@ export function Process3DViewport({
     const onControlChange = () => requestRender();
     controls.addEventListener('change', onControlChange);
 
+    // Throttled Hover Raycasting for Enzyme & Complex Callouts
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let isPointerDown = false;
+    let lastHoverTs = 0;
+
+    const findHitPart = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(procRoot.children, true);
+      for (let i = 0; i < hits.length; i++) {
+        let obj: THREE.Object3D | null = hits[i].object;
+        while (obj && !obj.userData.partId) {
+          obj = obj.parent;
+        }
+        if (obj?.userData.partId && PROCESS_PART_META[String(obj.userData.partId)]) {
+          return { partId: String(obj.userData.partId), rect };
+        }
+      }
+      return null;
+    };
+
+    const onDown = () => {
+      isPointerDown = true;
+      setHoverState(null);
+    };
+    const onUp = () => {
+      isPointerDown = false;
+    };
+    const onLeave = () => {
+      isPointerDown = false;
+      renderer.domElement.style.cursor = 'grab';
+      setHoverState(null);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (isPointerDown) return;
+      const now = performance.now();
+      if (now - lastHoverTs < 34) return;
+      lastHoverTs = now;
+
+      const hit = findHitPart(e.clientX, e.clientY);
+      if (hit) {
+        renderer.domElement.style.cursor = 'pointer';
+        setHoverState({
+          partId: hit.partId,
+          x: e.clientX - hit.rect.left,
+          y: e.clientY - hit.rect.top,
+          width: hit.rect.width,
+          height: hit.rect.height,
+        });
+      } else {
+        renderer.domElement.style.cursor = 'grab';
+        setHoverState((prev) => (prev ? null : prev));
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointerup', onUp);
+    renderer.domElement.addEventListener('pointerleave', onLeave);
+    renderer.domElement.addEventListener('pointermove', onMove);
+
     let resizeRaf = 0;
     const ro = new ResizeObserver((entries) => {
       if (unmounted) return;
@@ -595,6 +868,10 @@ export function Process3DViewport({
       timers.forEach((t) => window.clearTimeout(t));
       ro.disconnect();
       controls.removeEventListener('change', onControlChange);
+      renderer.domElement.removeEventListener('pointerdown', onDown);
+      renderer.domElement.removeEventListener('pointerup', onUp);
+      renderer.domElement.removeEventListener('pointerleave', onLeave);
+      renderer.domElement.removeEventListener('pointermove', onMove);
       ctrlRef.current = null;
       stage.dispose();
     };
@@ -612,5 +889,66 @@ export function Process3DViewport({
     );
   }
 
-  return <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />;
+  const meta = hoverState ? PROCESS_PART_META[hoverState.partId] : null;
+  const tipW = 300;
+  const tipH = 195;
+  const left = hoverState
+    ? hoverState.x + 16 + tipW > hoverState.width
+      ? Math.max(12, hoverState.x - tipW - 14)
+      : hoverState.x + 16
+    : 12;
+  const top = hoverState
+    ? hoverState.y + 14 + tipH > hoverState.height
+      ? Math.max(12, hoverState.height - tipH - 12)
+      : Math.max(12, hoverState.y + 12)
+    : 12;
+
+  return (
+    <div className="relative h-full w-full select-none">
+      <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+
+      {hoverState && meta && (
+        <div
+          className="pointer-events-none absolute z-20 w-[300px] rounded-xl border border-cyan-400/55 bg-[#0A1224] p-3 text-xs shadow-2xl"
+          style={{ left: `${left}px`, top: `${top}px` }}
+        >
+          <div className="border-b border-slate-800 pb-1.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-300">
+              {isEn ? meta.roleLabelEn : meta.roleLabelVi}
+            </div>
+            <div className="mt-0.5 text-[13px] font-semibold text-slate-50 leading-snug">
+              {isEn ? meta.nameEn : meta.nameVi}
+            </div>
+          </div>
+
+          <div className="mt-2 space-y-1.5 text-[11px] leading-relaxed">
+            <div>
+              <span className="font-semibold text-emerald-300">
+                {isEn ? 'Composition: ' : 'Cấu tạo: '}
+              </span>
+              <span className="text-slate-200">
+                {isEn ? meta.compositionEn : meta.compositionVi}
+              </span>
+            </div>
+            <div>
+              <span className="font-semibold text-cyan-300">
+                {isEn ? 'Function: ' : 'Chức năng: '}
+              </span>
+              <span className="text-slate-200">
+                {isEn ? meta.functionEn : meta.functionVi}
+              </span>
+            </div>
+            <div>
+              <span className="font-semibold text-amber-300">
+                {isEn ? 'Features: ' : 'Đặc điểm: '}
+              </span>
+              <span className="text-slate-300">
+                {isEn ? meta.featuresEn : meta.featuresVi}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
