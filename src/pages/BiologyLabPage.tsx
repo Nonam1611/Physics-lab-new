@@ -91,6 +91,7 @@ import type {
   CellularActivityId,
   CellularActivityParams,
   ChromatinDrillLevel,
+  ChromatinRemodelingAction,
   ExplorationLevel,
   GramComparisonMode,
   GramStainType,
@@ -98,6 +99,7 @@ import type {
   NuclearActivityKind,
   NuclearFocusSceneId,
   NuclearVisualizationMode,
+  NucleosomeBuilderState,
   OrganismId,
   PlantCellVariant,
   ProkaryoteMorphology,
@@ -267,6 +269,23 @@ export function BiologyLabPage({
     }
     if (node?.chromatinDefaultLevel) {
       setChromatinLevel(node.chromatinDefaultLevel);
+    }
+    const stageBySid: Record<string, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8> = {
+      chrom_dna_helix: 1,
+      chrom_histone_core: 2,
+      chrom_histone_octamer: 3,
+      chrom_nucleosome: 5,
+      chrom_linker_h1: 6,
+      chrom_histone_h1: 7,
+      chrom_euchromatin: 8,
+      chrom_heterochromatin: 8,
+    };
+    if (stageBySid[sid]) {
+      setNucleosomeBuilder((prev) => ({
+        ...prev,
+        stage: stageBySid[sid],
+        compareConfigMode: false,
+      }));
     }
   };
 
