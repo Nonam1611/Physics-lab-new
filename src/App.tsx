@@ -266,21 +266,23 @@ function AppShell() {
     if (route.startsWith('/biology')) {
       const sub = route.replace('/biology', '').replace(/^\/+/, '');
       const initialTab =
-        sub === 'genome'
-          ? 'genome_explorer'
-          : sub === 'gene'
-            ? 'gene_builder'
-            : sub === 'replication'
-              ? 'replication'
-              : sub === 'transcription'
-                ? 'transcription'
-                : sub === 'translation'
-                  ? 'translation'
-                  : sub === 'integrated'
-                    ? 'integrated'
-                    : sub === 'validation'
-                      ? 'validation'
-                      : 'cells_viruses';
+        sub === 'activities'
+          ? 'cellular_activities'
+          : sub === 'genome'
+            ? 'genome_explorer'
+            : sub === 'gene'
+              ? 'gene_builder'
+              : sub === 'replication'
+                ? 'replication'
+                : sub === 'transcription'
+                  ? 'transcription'
+                  : sub === 'translation'
+                    ? 'translation'
+                    : sub === 'integrated'
+                      ? 'integrated'
+                      : sub === 'validation'
+                        ? 'validation'
+                        : 'cells_viruses';
       return (
         <BiologyLabPage
           initialTab={initialTab}
@@ -288,11 +290,13 @@ function AppShell() {
             const tabPath =
               tab === 'cells_viruses'
                 ? '/biology'
-                : tab === 'genome_explorer'
-                  ? '/biology/genome'
-                  : tab === 'gene_builder'
-                    ? '/biology/gene'
-                    : `/biology/${tab}`;
+                : tab === 'cellular_activities'
+                  ? '/biology/activities'
+                  : tab === 'genome_explorer'
+                    ? '/biology/genome'
+                    : tab === 'gene_builder'
+                      ? '/biology/gene'
+                      : `/biology/${tab}`;
             if (route !== tabPath) {
               window.location.hash = `#${tabPath}`;
               setRoute(tabPath);

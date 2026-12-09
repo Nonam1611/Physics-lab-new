@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { MODELS_CATALOG } from '../data/catalog';
 import { useI18n } from '../i18n/translations';
 import { ModelBrowser } from '../components/ModelBrowser';
@@ -9,31 +9,127 @@ interface HomePageProps {
 
 function HeroDiagram() {
   const { lang } = useI18n();
-  const [phase, setPhase] = useState(0.62);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const trailRef = useRef<SVGPathElement | null>(null);
+  const projXRef = useRef<SVGLineElement | null>(null);
+  const projYRef = useRef<SVGLineElement | null>(null);
+  const velLineRef = useRef<SVGLineElement | null>(null);
+  const velTextRef = useRef<SVGTextElement | null>(null);
+  const gravLineRef = useRef<SVGLineElement | null>(null);
+  const gravTextRef = useRef<SVGTextElement | null>(null);
+  const dotRef = useRef<SVGCircleElement | null>(null);
 
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    const svgEl = svgRef.current;
+    if (!svgEl || typeof window === 'undefined') return;
 
+    const applyPhase = (u: number) => {
+      const x = (1 - u) * (1 - u) * 90 + 2 * (1 - u) * u * 280 + u * u * 470;
+      const y = (1 - u) * (1 - u) * 320 + 2 * (1 - u) * u * 30 + u * u * 320;
+      const dx = 2 * (1 - u) * (280 - 90) + 2 * u * (470 - 280);
+      const dy = 2 * (1 - u) * (30 - 320) + 2 * u * (320 - 30);
+      const len = Math.hypot(dx, dy) || 1;
+      const vx = (dx / len) * 68;
+      const vy = (dy / len) * 68;
+
+      const xStr = x.toFixed(2);
+      const yStr = y.toFixed(2);
+      const cxStr = ((1 - u) * 90 + u * 280).toFixed(2);
+      const cyStr = ((1 - u) * 320 + u * 30).toFixed(2);
+
+      trailRef.current?.setAttribute('d', `M 90 320 Q ${cxStr} ${cyStr} ${xStr} ${yStr}`);
+      if (projXRef.current) {
+        projXRef.current.setAttribute('x1', xStr);
+        projXRef.current.setAttribute('y1', yStr);
+        projXRef.current.setAttribute('x2', xStr);
+      }
+      if (projYRef.current) {
+        projYRef.current.setAttribute('y1', yStr);
+        projYRef.current.setAttribute('x2', xStr);
+        projYRef.current.setAttribute('y2', yStr);
+      }
+      if (velLineRef.current) {
+        velLineRef.current.setAttribute('x1', xStr);
+        velLineRef.current.setAttribute('y1', yStr);
+        velLineRef.current.setAttribute('x2', (x + vx).toFixed(2));
+        velLineRef.current.setAttribute('y2', (y + vy).toFixed(2));
+      }
+      if (velTextRef.current) {
+        velTextRef.current.setAttribute('x', (x + vx + 7).toFixed(2));
+        velTextRef.current.setAttribute('y', (y + vy + 4).toFixed(2));
+      }
+      if (gravLineRef.current) {
+        gravLineRef.current.setAttribute('x1', xStr);
+        gravLineRef.current.setAttribute('y1', yStr);
+        gravLineRef.current.setAttribute('x2', xStr);
+        gravLineRef.current.setAttribute('y2', (y + 68).toFixed(2));
+      }
+      if (gravTextRef.current) {
+        gravTextRef.current.setAttribute('x', (x + 9).toFixed(2));
+        gravTextRef.current.setAttribute('y', (y + 74).toFixed(2));
+      }
+      if (dotRef.current) {
+        dotRef.current.setAttribute('cx', xStr);
+        dotRef.current.setAttribute('cy', yStr);
+      }
+    };
+
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      applyPhase(0.62);
+      return;
+    }
+
+    let phase = 0.62;
     let raf = 0;
     let last = performance.now();
+    let inView = true;
+
+    const shouldRun = () => inView && !document.hidden;
+
     const tick = (now: number) => {
+      raf = 0;
+      if (!shouldRun()) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      setPhase((p) => {
-        const next = p + dt * 0.24;
-        return next > 1 ? 0.08 : next;
-      });
+      phase = phase + dt * 0.24;
+      if (phase > 1) phase = 0.08;
+      applyPhase(phase);
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+
+    const syncLoop = () => {
+      if (shouldRun()) {
+        if (!raf) {
+          last = performance.now();
+          raf = requestAnimationFrame(tick);
+        }
+      } else if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        inView = entries[0]?.isIntersecting ?? true;
+        syncLoop();
+      },
+      { threshold: 0.05 }
+    );
+    io.observe(svgEl);
+    document.addEventListener('visibilitychange', syncLoop);
+    syncLoop();
+
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', syncLoop);
+    };
   }, []);
 
-  // Quadratic Bezier P0=(90,320), P1=(280,30), P2=(470,320)
-  const u = phase;
+  // Initial static frame at u = 0.62 (subsequent frames mutate SVG DOM directly via refs)
+  const u = 0.62;
   const x = (1 - u) * (1 - u) * 90 + 2 * (1 - u) * u * 280 + u * u * 470;
   const y = (1 - u) * (1 - u) * 320 + 2 * (1 - u) * u * 30 + u * u * 320;
   const dx = 2 * (1 - u) * (280 - 90) + 2 * u * (470 - 280);
@@ -47,6 +143,7 @@ function HeroDiagram() {
 
   return (
     <svg
+      ref={svgRef}
       viewBox="0 0 520 420"
       className="h-full w-full"
       role="img"
@@ -84,6 +181,7 @@ function HeroDiagram() {
 
       <path d="M 90 320 Q 280 30 470 320" fill="none" stroke="#CBD5E1" strokeWidth="1.6" strokeDasharray="4 5" />
       <path
+        ref={trailRef}
         d={`M 90 320 Q ${(1 - u) * 90 + u * 280} ${(1 - u) * 320 + u * 30} ${x} ${y}`}
         fill="none"
         stroke="#1D4ED8"
@@ -102,21 +200,21 @@ function HeroDiagram() {
       </text>
 
       {/* Coordinate projection */}
-      <line x1={x} y1={y} x2={x} y2={340} stroke="#C2C9D2" strokeWidth="0.9" strokeDasharray="3 4" />
-      <line x1={70} y1={y} x2={x} y2={y} stroke="#C2C9D2" strokeWidth="0.8" strokeDasharray="3 4" />
+      <line ref={projXRef} x1={x} y1={y} x2={x} y2={340} stroke="#C2C9D2" strokeWidth="0.9" strokeDasharray="3 4" />
+      <line ref={projYRef} x1={70} y1={y} x2={x} y2={y} stroke="#C2C9D2" strokeWidth="0.8" strokeDasharray="3 4" />
 
       {/* Velocity & gravity vectors */}
-      <line x1={x} y1={y} x2={x + vx} y2={y + vy} stroke="#1D4ED8" strokeWidth="1.9" markerEnd="url(#hero-v)" />
-      <text x={x + vx + 7} y={y + vy + 4} fontSize="14" fill="#1D4ED8" fontStyle="italic" fontFamily="Fraunces, serif">
+      <line ref={velLineRef} x1={x} y1={y} x2={x + vx} y2={y + vy} stroke="#1D4ED8" strokeWidth="1.9" markerEnd="url(#hero-v)" />
+      <text ref={velTextRef} x={x + vx + 7} y={y + vy + 4} fontSize="14" fill="#1D4ED8" fontStyle="italic" fontFamily="Fraunces, serif">
         v
       </text>
 
-      <line x1={x} y1={y} x2={x} y2={y + 68} stroke="#DC2626" strokeWidth="1.9" markerEnd="url(#hero-a)" />
-      <text x={x + 9} y={y + 74} fontSize="14" fill="#DC2626" fontStyle="italic" fontFamily="Fraunces, serif">
+      <line ref={gravLineRef} x1={x} y1={y} x2={x} y2={y + 68} stroke="#DC2626" strokeWidth="1.9" markerEnd="url(#hero-a)" />
+      <text ref={gravTextRef} x={x + 9} y={y + 74} fontSize="14" fill="#DC2626" fontStyle="italic" fontFamily="Fraunces, serif">
         g
       </text>
 
-      <circle cx={x} cy={y} r="5.5" fill="#0F172A" />
+      <circle ref={dotRef} cx={x} cy={y} r="5.5" fill="#0F172A" />
     </svg>
   );
 }

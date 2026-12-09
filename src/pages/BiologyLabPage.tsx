@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
@@ -13,20 +13,66 @@ import {
   ShieldCheck,
   SkipForward,
 } from 'lucide-react';
-import { ORGANISM_LIST, ORGANISM_PROFILES } from '../biology/bioCatalog';
+import { ORGANISM_PROFILES } from '../biology/bioCatalog';
 import { computeGeneState, runScientificValidation } from '../biology/bioEngine';
+import { CellularActivityPanel } from '../biology/CellularActivityPanel';
+import {
+  CELLULAR_ACTIVITY_CATALOG,
+  DEFAULT_ACTIVITY_PARAMS,
+} from '../biology/cellularActivityCatalog';
+import {
+  EukaryoteStructureTree,
+  EukaryoticScientificInspector,
+} from '../biology/EukaryoteExplorerPanels';
+import { EUKARYOTIC_STRUCTURE_REGISTRY } from '../biology/eukaryoticCatalog';
+import {
+  NuclearBreadcrumbAndModeBar,
+  NuclearSubSceneConsole,
+} from '../biology/NuclearExplorerControls';
 import { GeneBuilderPanel } from '../biology/GeneBuilderPanel';
 import { GenomeMapPanel } from '../biology/GenomeMapPanel';
-import {
-  GenomeMolecule3DViewport,
-  type MolecularDisplayMode,
-} from '../biology/GenomeMolecule3DViewport';
-import { IntegratedValidationPanel } from '../biology/IntegratedValidationPanel';
-import { MacroBio3DViewport } from '../biology/MacroBio3DViewport';
-import {
-  Process3DViewport,
-  type ProcessSceneMode,
-} from '../biology/Process3DViewport';
+import type { MolecularDisplayMode } from '../biology/GenomeMolecule3DViewport';
+import type { ProcessSceneMode } from '../biology/Process3DViewport';
+
+const MacroBio3DViewport = lazy(() =>
+  import('../biology/MacroBio3DViewport').then((m) => ({ default: m.MacroBio3DViewport }))
+);
+const EukaryoticCell3DViewport = lazy(() =>
+  import('../biology/EukaryoticCell3DViewport').then((m) => ({
+    default: m.EukaryoticCell3DViewport,
+  }))
+);
+const NuclearUltrastructure3DViewport = lazy(() =>
+  import('../biology/NuclearUltrastructure3DViewport').then((m) => ({
+    default: m.NuclearUltrastructure3DViewport,
+  }))
+);
+const CellularActivity3DViewport = lazy(() =>
+  import('../biology/CellularActivity3DViewport').then((m) => ({
+    default: m.CellularActivity3DViewport,
+  }))
+);
+const GenomeMolecule3DViewport = lazy(() =>
+  import('../biology/GenomeMolecule3DViewport').then((m) => ({
+    default: m.GenomeMolecule3DViewport,
+  }))
+);
+const Process3DViewport = lazy(() =>
+  import('../biology/Process3DViewport').then((m) => ({ default: m.Process3DViewport }))
+);
+const IntegratedValidationPanel = lazy(() =>
+  import('../biology/IntegratedValidationPanel').then((m) => ({
+    default: m.IntegratedValidationPanel,
+  }))
+);
+
+function ViewportChunkFallback({ label = '3D' }: { label?: string }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center bg-[#040814] font-mono text-xs text-emerald-400/80">
+      Loading {label} viewport...
+    </div>
+  );
+}
 import {
   ReplicationControlPanel,
   TranscriptionControlPanel,
@@ -37,12 +83,23 @@ import {
   ScientificInspectorPanel,
 } from '../biology/ProkaryoteExplorerPanels';
 import type {
+  AnimalCellVariant,
+  BiologySpecimenId,
   BiologyWorkspaceTab,
   CameraMacroPreset,
   CameraMolecularPreset,
+  CellularActivityId,
+  CellularActivityParams,
+  ChromatinDrillLevel,
+  ExplorationLevel,
   GramComparisonMode,
   GramStainType,
+  HistoneModificationKey,
+  NuclearActivityKind,
+  NuclearFocusSceneId,
+  NuclearVisualizationMode,
   OrganismId,
+  PlantCellVariant,
   ProkaryoteMorphology,
   ReplicationModel,
   SequenceMutation,
@@ -61,8 +118,9 @@ export function BiologyLabPage({
   const { lang } = useI18n();
   const isEn = lang === 'en';
 
-  // P0 Unified State Coordinator
+  // P0 Unified State Coordinator + Eukaryotic Specimen Switch
   const [activeTab, setActiveTab] = useState<BiologyWorkspaceTab>(initialTab);
+  const [specimenId, setSpecimenId] = useState<BiologySpecimenId>('ecoli');
   const [organismId, setOrganismId] = useState<OrganismId>('ecoli');
   const [geneId, setGeneId] = useState<string>('lacZ_frag');
   const [selectedPartId, setSelectedPartId] = useState<string>('nucleoid');
@@ -73,6 +131,30 @@ export function BiologyLabPage({
     index: 42,
     base: 'G',
   });
+
+  // Eukaryotic Explorer & Cellular Activity States (Wave 1 + U1 Nuclear Explorer)
+  const [animalVariant, setAnimalVariant] = useState<AnimalCellVariant>('standard');
+  const [plantVariant, setPlantVariant] = useState<PlantCellVariant>('leaf_mesophyll');
+  const [ecmEnabled, setEcmEnabled] = useState<boolean>(false);
+  const [explorationLevel, setExplorationLevel] = useState<ExplorationLevel>(1);
+  const [activeOrganelleId, setActiveOrganelleId] = useState<string>('nucleus');
+  const [selectedEukStructureId, setSelectedEukStructureId] = useState<string>('nucleus');
+  const [isolatedOrganelleId, setIsolatedOrganelleId] = useState<string | null>(null);
+  const [eukVisibleParts, setEukVisibleParts] = useState<Record<string, boolean>>({});
+  const [nuclearFocusScene, setNuclearFocusScene] = useState<NuclearFocusSceneId>('overview');
+  const [nuclearVisualMode, setNuclearVisualMode] =
+    useState<NuclearVisualizationMode>('structural');
+  const [chromatinLevel, setChromatinLevel] = useState<ChromatinDrillLevel>(4);
+  const [activeHistoneMods, setActiveHistoneMods] = useState<HistoneModificationKey[]>([
+    'acetylation',
+  ]);
+  const [activeNuclearActivity, setActiveNuclearActivity] =
+    useState<NuclearActivityKind>('nuclear_transport');
+  const [activeActivityId, setActiveActivityId] =
+    useState<CellularActivityId>('gene_expression');
+  const [activityParams, setActivityParams] = useState<CellularActivityParams>(
+    DEFAULT_ACTIVITY_PARAMS
+  );
 
   // P1/P2 Macro 3D Controls & Expanded Prokaryotic Cell Configuration
   const [cutawayDepth, setCutawayDepth] = useState<number>(0.42);
@@ -135,10 +217,23 @@ export function BiologyLabPage({
   );
   const passCount = validationResults.filter((v) => v.passed).length;
 
-  // Handle organism switch cleanly resetting gene, part & RNA/DNA mutation base
-  const handleSelectOrganism = (nextOrg: OrganismId) => {
-    const profile = ORGANISM_PROFILES[nextOrg];
-    setOrganismId(nextOrg);
+  // Handle unified specimen switch (Prokaryote / Animal Cell / Plant Cell / Viruses)
+  const handleSelectSpecimen = (nextSpec: BiologySpecimenId) => {
+    setSpecimenId(nextSpec);
+    if (nextSpec === 'animal_cell' || nextSpec === 'plant_cell') {
+      const kind = nextSpec === 'animal_cell' ? 'animal' : 'plant';
+      setExplorationLevel(1);
+      setIsolatedOrganelleId(null);
+      setEukVisibleParts({});
+      setActiveOrganelleId('nucleus');
+      setSelectedEukStructureId('nucleus');
+      setNuclearFocusScene('overview');
+      setActivityParams((prev) => ({ ...prev, cellKind: kind }));
+      return;
+    }
+
+    const profile = ORGANISM_PROFILES[nextSpec];
+    setOrganismId(nextSpec);
     setGeneId(profile.genes[0].id);
     const genomeTrigger = profile.parts.find((p) => p.isGenomeTrigger) ?? profile.parts[0];
     setSelectedPartId(genomeTrigger.id);
@@ -152,6 +247,99 @@ export function BiologyLabPage({
     setSelectedCodonIndex(null);
     setShowRefDiagram(false);
     setVisibleParts({});
+  };
+
+  const findLevel2Ancestor = (id: string): string => {
+    let cur = EUKARYOTIC_STRUCTURE_REGISTRY[id];
+    const seen = new Set<string>();
+    while (cur && cur.level > 2 && cur.parentId && !seen.has(cur.structureId)) {
+      seen.add(cur.structureId);
+      cur = EUKARYOTIC_STRUCTURE_REGISTRY[cur.parentId];
+    }
+    return cur?.structureId ?? id;
+  };
+
+  const syncNuclearStateFromStructure = (sid: string) => {
+    setSelectedEukStructureId(sid);
+    const node = EUKARYOTIC_STRUCTURE_REGISTRY[sid];
+    if (node?.nuclearFocusTarget) {
+      setNuclearFocusScene(node.nuclearFocusTarget);
+    }
+    if (node?.chromatinDefaultLevel) {
+      setChromatinLevel(node.chromatinDefaultLevel);
+    }
+  };
+
+  const handleSelectNuclearFocusScene = (scene: NuclearFocusSceneId) => {
+    setNuclearFocusScene(scene);
+    const kind = specimenId === 'plant_cell' ? 'plant' : 'animal';
+    const defaultStructureMap: Record<NuclearFocusSceneId, string> = {
+      overview: 'nucleus',
+      nuclear_envelope: 'nuc_envelope',
+      npc_complex: 'nuc_pores',
+      nuclear_lamina: kind === 'plant' ? 'nuc_lamina_plant_analogs' : 'nuc_lamina',
+      chromatin_nucleosome: 'chrom_nucleosome',
+      nucleolus_tripartite: 'nuc_nucleolus',
+      nuclear_bodies: 'nuc_nucleoplasm',
+    };
+    const nextSid = defaultStructureMap[scene];
+    setSelectedEukStructureId(nextSid);
+    setFocusPartReq((prev) => ({ partId: nextSid, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
+
+  const handleEnterEukOrganelleDetail = (organelleId: string) => {
+    const node = EUKARYOTIC_STRUCTURE_REGISTRY[organelleId];
+    if (!node) return;
+    const targetLevel2Id = findLevel2Ancestor(node.structureId);
+    if (specimenId !== 'animal_cell' && specimenId !== 'plant_cell') {
+      const targetSpec =
+        targetLevel2Id === 'chloroplast' ||
+        targetLevel2Id === 'cell_wall' ||
+        targetLevel2Id === 'central_vacuole' ||
+        targetLevel2Id === 'plasmodesmata'
+          ? 'plant_cell'
+          : 'animal_cell';
+      setSpecimenId(targetSpec);
+      setActivityParams((prev) => ({
+        ...prev,
+        cellKind: targetSpec === 'plant_cell' ? 'plant' : 'animal',
+      }));
+    }
+    setActiveOrganelleId(targetLevel2Id);
+    setSelectedEukStructureId(node.structureId);
+    if (targetLevel2Id === 'nucleus') {
+      setNuclearFocusScene(node.nuclearFocusTarget ?? 'overview');
+      if (node.chromatinDefaultLevel) {
+        setChromatinLevel(node.chromatinDefaultLevel);
+      }
+    }
+    setIsolatedOrganelleId(null);
+    setEukVisibleParts({});
+    setExplorationLevel(node.level >= 3 ? 3 : 2);
+    switchTab('cells_viruses');
+  };
+
+  const handleLaunchCellularActivity = (pid: CellularActivityId) => {
+    const def = CELLULAR_ACTIVITY_CATALOG[pid];
+    if (!def) return;
+    setActiveActivityId(pid);
+    if (
+      pid === 'nuclear_transport' ||
+      pid === 'chromatin_remodeling' ||
+      pid === 'ribosome_biogenesis'
+    ) {
+      setActiveNuclearActivity(pid);
+    }
+    if (pid === 'photosynthesis') {
+      setSpecimenId('plant_cell');
+      setPlantVariant('leaf_mesophyll');
+      setActivityParams((prev) => ({ ...prev, cellKind: 'plant' }));
+    } else if (pid === 'intracellular_digestion' && specimenId === 'plant_cell') {
+      setSpecimenId('animal_cell');
+      setActivityParams((prev) => ({ ...prev, cellKind: 'animal' }));
+    }
+    setProcessProgress(0.2);
+    switchTab('cellular_activities');
   };
 
   const handleSelectGene = (nextGeneId: string) => {
@@ -169,30 +357,61 @@ export function BiologyLabPage({
     });
   };
 
-  // Continuous playback timeline loop for Replication / Transcription / Translation
+  // Continuous playback timeline loop for Replication / Transcription / Translation / Cellular Activities
   useEffect(() => {
     if (!isPlaying) return;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
+      raf = 0;
+      if (document.hidden) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      let reachedEnd = false;
       setProcessProgress((prev) => {
         const next = prev + dt * 0.14 * playbackSpeed;
         if (next >= 1) {
-          setIsPlaying(false);
+          reachedEnd = true;
           return 1;
         }
         return next;
       });
+      if (reachedEnd) {
+        setIsPlaying(false);
+        return;
+      }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    const onVis = () => {
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (!raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    if (!document.hidden) {
+      raf = requestAnimationFrame(tick);
+    }
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [isPlaying, playbackSpeed]);
 
   const activePart =
     organism.parts.find((p) => p.id === selectedPartId) ?? organism.parts[0];
+
+  const isEukaryoticSpecimen =
+    specimenId === 'animal_cell' || specimenId === 'plant_cell';
+  const activeEukKind = specimenId === 'plant_cell' ? 'plant' : 'animal';
+  const activeEukNode =
+    EUKARYOTIC_STRUCTURE_REGISTRY[selectedEukStructureId] ??
+    EUKARYOTIC_STRUCTURE_REGISTRY.nucleus;
 
   const handleSemanticZoomToGenome = () => {
     setMacroCamReq((prev) => ({ preset: 'nucleoid_focus', nonce: (prev?.nonce ?? 0) + 1 }));
@@ -202,14 +421,15 @@ export function BiologyLabPage({
   };
 
   const tabs: Array<{ id: BiologyWorkspaceTab; labelVi: string; labelEn: string }> = [
-    { id: 'cells_viruses', labelVi: '1. Vi khuẩn & Virus 3D', labelEn: '1. Cells & Viruses 3D' },
-    { id: 'genome_explorer', labelVi: '2. Genome Explorer', labelEn: '2. Genome Explorer' },
-    { id: 'gene_builder', labelVi: '3. Gene Builder', labelEn: '3. Gene Builder' },
-    { id: 'replication', labelVi: '4. Nhân đôi DNA', labelEn: '4. Replication' },
-    { id: 'transcription', labelVi: '5. Phiên mã', labelEn: '5. Transcription' },
-    { id: 'translation', labelVi: '6. Dịch mã', labelEn: '6. Translation' },
-    { id: 'integrated', labelVi: '7. Tích hợp & Đột biến', labelEn: '7. Integrated & Export' },
-    { id: 'validation', labelVi: '8. Kiểm định P9', labelEn: '8. Validation' },
+    { id: 'cells_viruses', labelVi: '1. Tế bào & Virus 3D', labelEn: '1. Cells & Viruses 3D' },
+    { id: 'cellular_activities', labelVi: '2. Hoạt động Tế bào 3D', labelEn: '2. Cellular Activities 3D' },
+    { id: 'genome_explorer', labelVi: '3. Genome Explorer', labelEn: '3. Genome Explorer' },
+    { id: 'gene_builder', labelVi: '4. Gene Builder', labelEn: '4. Gene Builder' },
+    { id: 'replication', labelVi: '5. Nhân đôi DNA', labelEn: '5. Replication' },
+    { id: 'transcription', labelVi: '6. Phiên mã', labelEn: '6. Transcription' },
+    { id: 'translation', labelVi: '7. Dịch mã', labelEn: '7. Translation' },
+    { id: 'integrated', labelVi: '8. Tích hợp & Đột biến', labelEn: '8. Integrated & Export' },
+    { id: 'validation', labelVi: '9. Kiểm định P9', labelEn: '9. Validation' },
   ];
 
   const processMode: ProcessSceneMode =
@@ -251,31 +471,35 @@ export function BiologyLabPage({
             </div>
             <h1 className="mt-1 font-display text-2xl font-medium tracking-tight text-slate-50 sm:text-3xl">
               {isEn
-                ? 'Bacterial & Viral 3D — Genome Exploration'
-                : 'Thế giới Vi khuẩn & Virus 3D — Khám phá Bộ Gene'}
+                ? 'Prokaryotic, Eukaryotic & Viral 3D Lab'
+                : 'Phòng thí nghiệm Sinh học 3D — Nhân sơ, Nhân thực & Virus'}
             </h1>
           </div>
 
-          {/* Organism + Gene Quick Selector */}
+          {/* Unified Organism / Specimen + Gene Quick Selector */}
           <div className="flex flex-wrap items-center gap-2">
-            {ORGANISM_LIST.map((org) => {
-              const active = org.id === organismId;
+            {(
+              [
+                ['ecoli', 'E. coli (Prokaryote)'],
+                ['animal_cell', isEn ? 'Animal Cell' : 'Tế bào Động vật'],
+                ['plant_cell', isEn ? 'Plant Cell' : 'Tế bào Thực vật'],
+                ['phage_t4', 'Phage T4 (dsDNA)'],
+                ['enveloped_ssrna', 'ssRNA(+) Virus'],
+              ] as const
+            ).map(([id, label]) => {
+              const active = specimenId === id;
               return (
                 <button
-                  key={org.id}
+                  key={id}
                   type="button"
-                  onClick={() => handleSelectOrganism(org.id)}
+                  onClick={() => handleSelectSpecimen(id)}
                   className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
                       ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
                       : 'border-slate-800 bg-[#0A1224] text-slate-300 hover:border-emerald-500/40'
                   }`}
                 >
-                  {org.id === 'ecoli'
-                    ? 'E. coli (Bacteria)'
-                    : org.id === 'phage_t4'
-                      ? 'Phage T4 (dsDNA)'
-                      : 'ssRNA(+) Virus'}
+                  {label}
                 </button>
               );
             })}
@@ -316,19 +540,445 @@ export function BiologyLabPage({
           })}
         </div>
 
-        {/* Scientific Accuracy Guardrail Banner (organism-specific) */}
+        {/* Scientific Accuracy Guardrail Banner */}
         <div className="mt-2 rounded-lg border border-emerald-500/20 bg-[#0A1224] px-3.5 py-2 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-start gap-2">
             <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span>{isEn ? organism.scientificGuardrailEn : organism.scientificGuardrailVi}</span>
+            <span>
+              {isEukaryoticSpecimen
+                ? specimenId === 'animal_cell'
+                  ? isEn
+                    ? 'Eukaryotic Animal Cell: True double-membrane nucleus, linear DNA chromatin, endomembrane network, centrosomes & lysosomes; strictly NO cellulose cell wall, chloroplasts, or central vacuole.'
+                    : 'Tế bào Nhân thực Động vật: Có nhân màng kép, chất nhiễm sắc DNA mạch thẳng, hệ nội màng, trung thể & lysosome; KHÔNG có thành cellulose, lục lạp hay không bào trung tâm.'
+                  : isEn
+                    ? 'Eukaryotic Plant Cell: Rigid cellulose cell wall, plasmodesmata, giant central vacuole, and chloroplasts in photosynthetic leaf cells (strictly absent in root cells; no animal centrosomes).'
+                    : 'Tế bào Nhân thực Thực vật: Thành cellulose, cầu sinh chất, không bào trung tâm lớn và lục lạp ở mô lá (tế bào rễ không có lục lạp; không có trung thể động vật).'
+                : isEn
+                  ? organism.scientificGuardrailEn
+                  : organism.scientificGuardrailVi}
+            </span>
           </div>
           <span className="font-mono text-[11px] tabular-nums text-cyan-300 shrink-0">
-            {organism.genomeSizeLabel} · {geneState.gene.symbol} ({geneState.effectiveSequence5to3.length} nt)
+            {isEukaryoticSpecimen
+              ? specimenId === 'animal_cell'
+                ? '10–30 µm · Eukaryote (Animal)'
+                : '20–100 µm · Eukaryote (Plant)'
+              : `${organism.genomeSizeLabel} · ${geneState.gene.symbol} (${geneState.effectiveSequence5to3.length} nt)`}
           </span>
         </div>
 
         {/* MAIN VIEWPORT & SPLIT / 3-COLUMN WORKSPACE CONTENT */}
-        {activeTab === 'cells_viruses' && (
+        {activeTab === 'cells_viruses' && isEukaryoticSpecimen && (
+          <div className="mt-4 space-y-3">
+            {/* Eukaryotic Variant, Exploration Level & ECM Configuration Ribbon */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/20 bg-[#0A1224] px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
+                  {specimenId === 'animal_cell'
+                    ? isEn
+                      ? 'Animal Specialization:'
+                      : 'Biến thể Động vật:'
+                    : isEn
+                      ? 'Plant Cell Type:'
+                      : 'Loại Tế bào Thực vật:'}
+                </span>
+                {specimenId === 'animal_cell'
+                  ? (
+                      [
+                        ['standard', isEn ? 'Standard Animal' : 'Động vật chuẩn'],
+                        ['ciliated', isEn ? 'Ciliated Epithelial' : 'Biểu mô Lông bơi'],
+                        ['microvilli', isEn ? 'Microvilli (Brush Border)' : 'Vi nhung mao (Ruột)'],
+                        ['flagellated', isEn ? 'Flagellated Cell' : 'Tế bào có Roi'],
+                      ] as const
+                    ).map(([vId, lbl]) => (
+                      <button
+                        key={vId}
+                        type="button"
+                        onClick={() => {
+                          setAnimalVariant(vId);
+                          setExplorationLevel(1);
+                        }}
+                        className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                          animalVariant === vId
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                            : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-emerald-500/40'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))
+                  : (
+                      [
+                        ['leaf_mesophyll', isEn ? 'Leaf Mesophyll (+Chloroplasts)' : 'Tế bào Mô lá (+Lục lạp)'],
+                        ['root_parenchyma', isEn ? 'Root Cell (No Chloroplasts)' : 'Tế bào Rễ (Không Lục lạp)'],
+                      ] as const
+                    ).map(([vId, lbl]) => (
+                      <button
+                        key={vId}
+                        type="button"
+                        onClick={() => {
+                          setPlantVariant(vId);
+                          setExplorationLevel(1);
+                          if (vId === 'root_parenchyma' && selectedEukStructureId.startsWith('chloro')) {
+                            setSelectedEukStructureId('central_vacuole');
+                            setActiveOrganelleId('central_vacuole');
+                          }
+                        }}
+                        className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                          plantVariant === vId
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                            : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-emerald-500/40'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {specimenId === 'animal_cell' && (
+                  <button
+                    type="button"
+                    onClick={() => setEcmEnabled((v) => !v)}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                      ecmEnabled
+                        ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                        : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-cyan-500/40'
+                    }`}
+                  >
+                    {ecmEnabled ? '● ECM Collagen ON' : '○ ECM Collagen'}
+                  </button>
+                )}
+
+                <span className="font-mono text-[11px] text-emerald-300">
+                  Level {explorationLevel} ·{' '}
+                  {explorationLevel === 1
+                    ? isEn
+                      ? 'Whole Cell'
+                      : 'Toàn tế bào'
+                    : EUKARYOTIC_STRUCTURE_REGISTRY[activeOrganelleId]?.nameEn.split('(')[0].trim()}
+                </span>
+              </div>
+            </div>
+
+            {explorationLevel >= 2 && activeOrganelleId === 'nucleus' && (
+              <NuclearBreadcrumbAndModeBar
+                cellKind={activeEukKind}
+                focusScene={nuclearFocusScene}
+                selectedStructureId={selectedEukStructureId}
+                chromatinLevel={chromatinLevel}
+                visualMode={nuclearVisualMode}
+                onExitToWholeCell={() => {
+                  setExplorationLevel(1);
+                  setEukVisibleParts({});
+                  setNuclearFocusScene('overview');
+                  setSelectedEukStructureId('nucleus');
+                }}
+                onSelectFocusScene={handleSelectNuclearFocusScene}
+                onSelectChromatinLevel={(lvl) => {
+                  setChromatinLevel(lvl);
+                  setNuclearFocusScene('chromatin_nucleosome');
+                  const lvlMap: Record<ChromatinDrillLevel, string> = {
+                    1: 'chrom_dna_helix',
+                    2: 'chrom_histone_core',
+                    3: 'chrom_histone_octamer',
+                    4: 'chrom_nucleosome',
+                    5: 'chrom_linker_h1',
+                    6: 'chrom_euchromatin',
+                    7: 'nuc_chromatin_territories',
+                  };
+                  setSelectedEukStructureId(lvlMap[lvl]);
+                }}
+                onChangeVisualMode={(mode) => {
+                  setNuclearVisualMode(mode);
+                  if (mode !== 'dynamic') setIsPlaying(false);
+                }}
+              />
+            )}
+
+            {/* 3-Column Desktop Layout: Left Structure Tree · Center 3D Viewport · Right Scientific Inspector */}
+            <div className="grid gap-4 xl:grid-cols-[292px_1fr_348px] lg:grid-cols-[270px_1fr]">
+              <EukaryoteStructureTree
+                cellKind={activeEukKind}
+                animalVariant={animalVariant}
+                plantVariant={plantVariant}
+                ecmEnabled={ecmEnabled}
+                explorationLevel={explorationLevel}
+                activeOrganelleId={activeOrganelleId}
+                selectedStructureId={selectedEukStructureId}
+                isolatedOrganelleId={isolatedOrganelleId}
+                visibleParts={eukVisibleParts}
+                onSelectStructure={syncNuclearStateFromStructure}
+                onFocusStructure={(sid) =>
+                  setFocusPartReq((prev) => ({ partId: sid, nonce: (prev?.nonce ?? 0) + 1 }))
+                }
+                onToggleVisibility={(sid) =>
+                  setEukVisibleParts((prev) => ({ ...prev, [sid]: prev[sid] === false }))
+                }
+                onResetAllVisibility={() => {
+                  setEukVisibleParts({});
+                  setIsolatedOrganelleId(null);
+                }}
+                onToggleIsolate={(orgId) =>
+                  setIsolatedOrganelleId((prev) => (prev === orgId ? null : orgId))
+                }
+                onEnterOrganelleDetail={handleEnterEukOrganelleDetail}
+                onExitToWholeCell={() => {
+                  setExplorationLevel(1);
+                  setEukVisibleParts({});
+                  setNuclearFocusScene('overview');
+                  setSelectedEukStructureId(activeOrganelleId);
+                }}
+              />
+
+              <div className="space-y-3">
+                <div className="relative h-[640px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
+                  {explorationLevel >= 2 && activeOrganelleId === 'nucleus' ? (
+                    <Suspense fallback={<ViewportChunkFallback label="Nuclear Ultrastructure 3D" />}>
+                      <NuclearUltrastructure3DViewport
+                        cellKind={activeEukKind}
+                        focusScene={nuclearFocusScene}
+                        visualMode={nuclearVisualMode}
+                        chromatinLevel={chromatinLevel}
+                        activeHistoneMods={activeHistoneMods}
+                        activeNuclearActivity={activeNuclearActivity}
+                        activityProgress={processProgress}
+                        activityParams={activityParams}
+                        selectedStructureId={selectedEukStructureId}
+                        visibleParts={eukVisibleParts}
+                        cutawayDepth={cutawayDepth}
+                        explodeAmount={explodeAmount}
+                        autoRotate={autoRotate}
+                        cameraPresetReq={macroCamReq}
+                        focusPartReq={focusPartReq}
+                        onSelectStructure={syncNuclearStateFromStructure}
+                        onSelectFocusScene={handleSelectNuclearFocusScene}
+                      />
+                    </Suspense>
+                  ) : (
+                    <Suspense fallback={<ViewportChunkFallback label="Eukaryotic Cell 3D" />}>
+                      <EukaryoticCell3DViewport
+                        cellKind={activeEukKind}
+                        animalVariant={animalVariant}
+                        plantVariant={plantVariant}
+                        ecmEnabled={ecmEnabled}
+                        explorationLevel={explorationLevel}
+                        activeOrganelleId={activeOrganelleId}
+                        selectedStructureId={selectedEukStructureId}
+                        isolatedOrganelleId={isolatedOrganelleId}
+                        visibleParts={eukVisibleParts}
+                        cutawayDepth={cutawayDepth}
+                        explodeAmount={explodeAmount}
+                        autoRotate={autoRotate}
+                        cameraPresetReq={macroCamReq}
+                        focusPartReq={focusPartReq}
+                        onSelectStructure={syncNuclearStateFromStructure}
+                        onEnterOrganelleDetail={handleEnterEukOrganelleDetail}
+                      />
+                    </Suspense>
+                  )}
+
+                  <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
+                    <div className="font-mono text-[10px] text-emerald-400">
+                      {explorationLevel === 1
+                        ? isEn
+                          ? 'LEVEL 1 EUKARYOTIC CELL · DOUBLE-CLICK ORGANELLE FOR L2'
+                          : 'CẤP ĐỘ 1 TẾ BÀO NHÂN THỰC · NHẤN ĐÚP BÀO QUAN ĐỂ VÀO CẤP 2'
+                        : activeOrganelleId === 'nucleus'
+                          ? isEn
+                            ? `U1 NUCLEAR ULTRASTRUCTURE · ${nuclearVisualMode.toUpperCase()} MODE`
+                            : `U1 SIÊU CẤU TRÚC NHÂN · CHẾ ĐỘ ${nuclearVisualMode.toUpperCase()}`
+                          : isEn
+                            ? `LEVEL ${explorationLevel} ORGANELLE DETAIL`
+                            : `CẤP ĐỘ ${explorationLevel} CHI TIẾT BÀO QUAN`}
+                    </div>
+                    <div className="font-medium text-slate-100">
+                      {isEn ? activeEukNode.nameEn : activeEukNode.nameVi}
+                    </div>
+                  </div>
+
+                  {/* Collapsible Bottom Control Dock */}
+                  <div className="absolute bottom-3 left-1/2 z-10 w-[min(780px,95%)] -translate-x-1/2">
+                    <div className="flex justify-center mb-1">
+                      <button
+                        type="button"
+                        onClick={() => setDockCollapsed((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-emerald-500/30 bg-[#0A1224] px-3 py-1 font-mono text-[10.5px] text-emerald-300"
+                      >
+                        {dockCollapsed ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                        <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>
+                      </button>
+                    </div>
+                    {!dockCollapsed && (
+                      <div className="rounded-xl border border-emerald-500/30 bg-[#0A1224] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2.5 min-w-[140px] flex-1">
+                          <span className="font-mono text-[11px] text-slate-300 whitespace-nowrap">
+                            {isEn ? 'Cutaway' : 'Cắt lớp'} ({Math.round(cutawayDepth * 100)}%)
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={cutawayDepth}
+                            onChange={(e) => setCutawayDepth(Number(e.target.value))}
+                            className="w-full accent-emerald-500"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2.5 min-w-[140px] flex-1">
+                          <span className="font-mono text-[11px] text-slate-300 whitespace-nowrap">
+                            {isEn ? 'Explode' : 'Tách lớp'} ({Math.round(explodeAmount * 100)}%)
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={explodeAmount}
+                            onChange={(e) => setExplodeAmount(Number(e.target.value))}
+                            className="w-full accent-cyan-400"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              ['isometric', 'Iso'],
+                              ['cutaway', 'Cut'],
+                              ['nucleoid_focus', 'Nucleus'],
+                              ['reset', isEn ? 'Reset Cam' : 'Đặt lại Cam'],
+                            ] as const
+                          ).map(([p, lbl]) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() =>
+                                setMacroCamReq((prev) => ({
+                                  preset: p,
+                                  nonce: (prev?.nonce ?? 0) + 1,
+                                }))
+                              }
+                              className="rounded border border-slate-700 bg-[#040814] px-2 py-1 font-mono text-[10.5px] text-slate-200 hover:border-emerald-400"
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => setAutoRotate((v) => !v)}
+                            className={`rounded border px-2 py-1 font-mono text-[10.5px] ${
+                              autoRotate
+                                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                                : 'border-slate-700 bg-[#040814] text-slate-300'
+                            }`}
+                          >
+                            {isEn ? 'Orbit' : 'Xoay'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {explorationLevel >= 2 && activeOrganelleId === 'nucleus' && (
+                  <NuclearSubSceneConsole
+                    cellKind={activeEukKind}
+                    focusScene={nuclearFocusScene}
+                    chromatinLevel={chromatinLevel}
+                    activeHistoneMods={activeHistoneMods}
+                    activeNuclearActivity={activeNuclearActivity}
+                    isPlaying={isPlaying}
+                    progress={processProgress}
+                    speed={playbackSpeed}
+                    params={activityParams}
+                    onSelectFocusScene={handleSelectNuclearFocusScene}
+                    onSelectChromatinLevel={(lvl) => {
+                      setChromatinLevel(lvl);
+                      setNuclearFocusScene('chromatin_nucleosome');
+                      const lvlMap: Record<ChromatinDrillLevel, string> = {
+                        1: 'chrom_dna_helix',
+                        2: 'chrom_histone_core',
+                        3: 'chrom_histone_octamer',
+                        4: 'chrom_nucleosome',
+                        5: 'chrom_linker_h1',
+                        6: 'chrom_euchromatin',
+                        7: 'nuc_chromatin_territories',
+                      };
+                      setSelectedEukStructureId(lvlMap[lvl]);
+                    }}
+                    onToggleHistoneMod={(key) => {
+                      setActiveHistoneMods((prev) => {
+                        const next = prev.includes(key)
+                          ? prev.filter((k) => k !== key)
+                          : [...prev, key];
+                        setActivityParams((p) => ({
+                          ...p,
+                          histoneAcetylated: next.includes('acetylation'),
+                          chromatinState: next.includes('methylation_repressive')
+                            ? 'heterochromatin'
+                            : 'euchromatin',
+                        }));
+                        return next;
+                      });
+                    }}
+                    onSelectNuclearActivity={(kind) => {
+                      setActiveNuclearActivity(kind);
+                      setActiveActivityId(kind);
+                      setIsPlaying(false);
+                      if (nuclearVisualMode !== 'dynamic') {
+                        setNuclearVisualMode('dynamic');
+                      }
+                    }}
+                    onTogglePlay={() => {
+                      if (nuclearVisualMode !== 'dynamic') {
+                        setNuclearVisualMode('dynamic');
+                      }
+                      if (processProgress >= 0.99) setProcessProgress(0);
+                      setIsPlaying((v) => !v);
+                    }}
+                    onStepForward={() => {
+                      setIsPlaying(false);
+                      if (nuclearVisualMode !== 'dynamic') setNuclearVisualMode('dynamic');
+                      setProcessProgress((p) => Math.min(1, Number((p + 0.1).toFixed(2))));
+                    }}
+                    onResetProgress={() => {
+                      setIsPlaying(false);
+                      setProcessProgress(0);
+                    }}
+                    onChangeProgress={(p) => {
+                      setIsPlaying(false);
+                      if (nuclearVisualMode !== 'dynamic') setNuclearVisualMode('dynamic');
+                      setProcessProgress(p);
+                    }}
+                    onChangeSpeed={setPlaybackSpeed}
+                    onChangeParams={setActivityParams}
+                    onOpenInActivityTab={handleLaunchCellularActivity}
+                    onOpenGenomeExplorer={handleSemanticZoomToGenome}
+                  />
+                )}
+              </div>
+
+              <div className="lg:col-span-2 xl:col-span-1">
+                <EukaryoticScientificInspector
+                  cellKind={activeEukKind}
+                  animalVariant={animalVariant}
+                  plantVariant={plantVariant}
+                  ecmEnabled={ecmEnabled}
+                  explorationLevel={explorationLevel}
+                  node={activeEukNode}
+                  onSelectStructure={(sid) => {
+                    syncNuclearStateFromStructure(sid);
+                    setFocusPartReq((prev) => ({ partId: sid, nonce: (prev?.nonce ?? 0) + 1 }));
+                  }}
+                  onEnterOrganelleDetail={handleEnterEukOrganelleDetail}
+                  onLaunchActivity={handleLaunchCellularActivity}
+                  onOpenGenomeExplorer={handleSemanticZoomToGenome}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'cells_viruses' && !isEukaryoticSpecimen && (
           <div className="mt-4 space-y-3">
             {/* Prokaryotic Morphology & Gram+ / Gram- Configuration Ribbon */}
             {organismId === 'ecoli' && (
@@ -521,21 +1171,23 @@ export function BiologyLabPage({
 
               {/* Center Column: Unobstructed 3D Studio Viewport + Scale Bar + Bottom Dock */}
               <div className="relative h-[640px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
-                <MacroBio3DViewport
-                  organismId={organismId}
-                  selectedPartId={selectedPartId}
-                  onSelectPart={(pid) => setSelectedPartId(pid)}
-                  onEnterGenomeExplorer={handleSemanticZoomToGenome}
-                  visibleParts={visibleParts}
-                  cutawayDepth={cutawayDepth}
-                  explodeAmount={explodeAmount}
-                  cameraPresetReq={macroCamReq}
-                  focusPartReq={focusPartReq}
-                  autoRotate={autoRotate}
-                  morphology={morphology}
-                  gramType={gramType}
-                  gramComparisonMode={gramComparisonMode}
-                />
+                <Suspense fallback={<ViewportChunkFallback label="Cell / Virus 3D" />}>
+                  <MacroBio3DViewport
+                    organismId={organismId}
+                    selectedPartId={selectedPartId}
+                    onSelectPart={(pid) => setSelectedPartId(pid)}
+                    onEnterGenomeExplorer={handleSemanticZoomToGenome}
+                    visibleParts={visibleParts}
+                    cutawayDepth={cutawayDepth}
+                    explodeAmount={explodeAmount}
+                    cameraPresetReq={macroCamReq}
+                    focusPartReq={focusPartReq}
+                    autoRotate={autoRotate}
+                    morphology={morphology}
+                    gramType={gramType}
+                    gramComparisonMode={gramComparisonMode}
+                  />
+                </Suspense>
 
                 {/* Top-left specimen HUD */}
                 <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
@@ -649,20 +1301,156 @@ export function BiologyLabPage({
           </div>
         )}
 
+        {activeTab === 'cellular_activities' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[1.05fr_0.95fr]">
+            {/* Left Dynamic 3D Cellular Activity Viewport + Playback Transport */}
+            <div className="space-y-3">
+              <div className="relative h-[540px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
+                <Suspense fallback={<ViewportChunkFallback label="Cellular Activity 3D" />}>
+                  <CellularActivity3DViewport
+                    processId={activeActivityId}
+                    progress={processProgress}
+                    params={activityParams}
+                    onInspectOrganelle={handleEnterEukOrganelleDetail}
+                  />
+                </Suspense>
+
+                <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
+                  <div className="font-mono text-[10px] text-emerald-400">
+                    LEVEL 4 · CELLULAR ACTIVITY SIMULATION
+                  </div>
+                  <div className="font-medium text-slate-100">
+                    {isEn
+                      ? CELLULAR_ACTIVITY_CATALOG[activeActivityId].titleEn
+                      : CELLULAR_ACTIVITY_CATALOG[activeActivityId].titleVi}
+                  </div>
+                </div>
+
+                {/* Activity Playback Transport Dock */}
+                <div className="absolute bottom-3 left-1/2 w-[min(680px,94%)] -translate-x-1/2 rounded-xl border border-emerald-500/30 bg-[#0A1224] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (processProgress >= 0.99) setProcessProgress(0);
+                        setIsPlaying((v) => !v);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-[#040814] hover:bg-emerald-400"
+                    >
+                      {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      <span>
+                        {isPlaying
+                          ? isEn
+                            ? 'Pause'
+                            : 'Tạm dừng'
+                          : processProgress > 0 && processProgress < 0.99
+                            ? isEn
+                              ? 'Resume'
+                              : 'Tiếp tục'
+                            : isEn
+                              ? 'Start'
+                              : 'Chạy'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlaying(false);
+                        setProcessProgress((p) => Math.min(1, Number((p + 0.1).toFixed(2))));
+                      }}
+                      className="rounded-lg border border-slate-700 bg-[#040814] px-2.5 py-1.5 text-slate-200 hover:border-emerald-400"
+                      title="Step forward"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlaying(false);
+                        setProcessProgress(0);
+                      }}
+                      className="rounded-lg border border-slate-700 bg-[#040814] px-2.5 py-1.5 text-slate-200 hover:border-emerald-400"
+                      title="Reset"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-1 min-w-[140px]">
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={processProgress}
+                      onChange={(e) => {
+                        setIsPlaying(false);
+                        setProcessProgress(Number(e.target.value));
+                      }}
+                      className="w-full accent-emerald-500"
+                    />
+                    <span className="font-mono text-[11px] tabular-nums text-emerald-300 w-9 text-right">
+                      {Math.round(processProgress * 100)}%
+                    </span>
+                  </div>
+
+                  <select
+                    aria-label="Activity simulation speed"
+                    value={playbackSpeed}
+                    onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
+                    className="rounded border border-slate-700 bg-[#040814] px-2 py-1 font-mono text-[11px] text-slate-200"
+                  >
+                    <option value={0.25}>0.25x</option>
+                    <option value={0.5}>0.5x</option>
+                    <option value={1}>1.0x</option>
+                    <option value={2}>2.0x</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Interactive Cellular Activity Telemetry, Controls & Links */}
+            <CellularActivityPanel
+              processId={activeActivityId}
+              progress={processProgress}
+              params={activityParams}
+              activeCellKind={isEukaryoticSpecimen ? activeEukKind : activityParams.cellKind}
+              onSelectProcess={(id) => {
+                setIsPlaying(false);
+                setActiveActivityId(id);
+                setProcessProgress(0.25);
+              }}
+              onChangeParams={setActivityParams}
+              onSwitchToPlantLeaf={() => {
+                setSpecimenId('plant_cell');
+                setPlantVariant('leaf_mesophyll');
+                setActivityParams((prev) => ({ ...prev, cellKind: 'plant' }));
+              }}
+              onSwitchToAnimalCell={() => {
+                setSpecimenId('animal_cell');
+                setActivityParams((prev) => ({ ...prev, cellKind: 'animal' }));
+              }}
+              onInspectOrganelle={handleEnterEukOrganelleDetail}
+            />
+          </div>
+        )}
+
         {(activeTab === 'genome_explorer' || activeTab === 'gene_builder') && (
           <div className="mt-4 grid gap-4 lg:grid-cols-[1.05fr_0.95fr]">
             {/* Left/Top Synchronized 3D Atom & Bond DNA/RNA Stage */}
             <div className="space-y-3">
               <div className="relative h-[540px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
-                <GenomeMolecule3DViewport
-                  geneState={geneState}
-                  displayMode={molecularMode}
-                  constructionStep={activeTab === 'gene_builder' ? constructionStep : 9}
-                  selectedNtIndex={selectedNtIndex}
-                  windowStartIdx={windowStartIdx}
-                  onSelectNtIndex={(idx) => setSelectedNtIndex(idx)}
-                  cameraPresetReq={molCamReq}
-                />
+                <Suspense fallback={<ViewportChunkFallback label="Genome Molecule 3D" />}>
+                  <GenomeMolecule3DViewport
+                    geneState={geneState}
+                    displayMode={molecularMode}
+                    constructionStep={activeTab === 'gene_builder' ? constructionStep : 9}
+                    selectedNtIndex={selectedNtIndex}
+                    windowStartIdx={windowStartIdx}
+                    onSelectNtIndex={(idx) => setSelectedNtIndex(idx)}
+                    cameraPresetReq={molCamReq}
+                  />
+                </Suspense>
 
                 {/* Top-left molecular telemetry */}
                 <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
@@ -813,14 +1601,16 @@ export function BiologyLabPage({
             {/* Left Dynamic 3D Process Viewport + Playback Transport */}
             <div className="space-y-3">
               <div className="relative h-[520px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
-                <Process3DViewport
-                  mode={processMode}
-                  geneState={geneState}
-                  progress={processProgress}
-                  replicationModel={replicationModel}
-                  replicationGeneration={replicationGeneration}
-                  activeCodonIndex={selectedCodonIndex}
-                />
+                <Suspense fallback={<ViewportChunkFallback label="Process 3D" />}>
+                  <Process3DViewport
+                    mode={processMode}
+                    geneState={geneState}
+                    progress={processProgress}
+                    replicationModel={replicationModel}
+                    replicationGeneration={replicationGeneration}
+                    activeCodonIndex={selectedCodonIndex}
+                  />
+                </Suspense>
 
                 <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-emerald-500/25 bg-[#040814]/90 px-3 py-1.5 text-xs">
                   <div className="font-mono text-[10px] text-emerald-400">
@@ -971,19 +1761,21 @@ export function BiologyLabPage({
 
         {(activeTab === 'integrated' || activeTab === 'validation') && (
           <div className="mt-4">
-            <IntegratedValidationPanel
-              mode={activeTab}
-              geneState={geneState}
-              mutation={mutation}
-              onChangeMutation={setMutation}
-              replicationModel={replicationModel}
-              replicationGeneration={replicationGeneration}
-              onNavigateTab={switchTab}
-              onSelectNtIndex={(idx) => {
-                setSelectedNtIndex(idx);
-                setWindowStartIdx(Math.max(0, idx - 4));
-              }}
-            />
+            <Suspense fallback={<ViewportChunkFallback label="Validation" />}>
+              <IntegratedValidationPanel
+                mode={activeTab}
+                geneState={geneState}
+                mutation={mutation}
+                onChangeMutation={setMutation}
+                replicationModel={replicationModel}
+                replicationGeneration={replicationGeneration}
+                onNavigateTab={switchTab}
+                onSelectNtIndex={(idx) => {
+                  setSelectedNtIndex(idx);
+                  setWindowStartIdx(Math.max(0, idx - 4));
+                }}
+              />
+            </Suspense>
           </div>
         )}
       </div>

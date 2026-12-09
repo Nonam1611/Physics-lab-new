@@ -147,7 +147,7 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
 
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 460);

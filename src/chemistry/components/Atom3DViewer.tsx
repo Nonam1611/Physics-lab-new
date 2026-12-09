@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { detectSoftwareGl } from '../../biology/threeStageHelper';
 import type { AtomicElementFull, AtomIsotope } from '../atomicData';
 
 interface Atom3DViewerProps {
@@ -28,9 +29,10 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     }
     setWebglError(null);
 
+    const isSoftwareGl = detectSoftwareGl();
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 440);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -130,8 +132,13 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     });
 
     let rafId = 0;
+    let timerId = 0;
     let lastTime = performance.now();
-    const animate = (now: number) => {
+    let inView = true;
+
+    const shouldRun = () => inView && !document.hidden;
+
+    const stepFrame = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       nucGroup.rotation.y += dt * 0.35;
@@ -140,9 +147,53 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
       }
       controls.update();
       renderer.render(scene, camera);
-      rafId = requestAnimationFrame(animate);
     };
-    rafId = requestAnimationFrame(animate);
+
+    const animate = (now: number) => {
+      rafId = 0;
+      if (!shouldRun()) return;
+      stepFrame(now);
+      if (isSoftwareGl) {
+        timerId = window.setTimeout(() => {
+          timerId = 0;
+          if (shouldRun()) rafId = requestAnimationFrame(animate);
+        }, 90);
+      } else {
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+
+    const syncLoop = () => {
+      if (shouldRun()) {
+        if (!rafId && !timerId) {
+          lastTime = performance.now();
+          rafId = requestAnimationFrame(animate);
+        }
+      } else {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (timerId) {
+          window.clearTimeout(timerId);
+          timerId = 0;
+        }
+      }
+    };
+
+    // Initial render so first frame shows immediately
+    stepFrame(performance.now());
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        inView = entries[0]?.isIntersecting ?? true;
+        syncLoop();
+      },
+      { threshold: 0.05 }
+    );
+    io.observe(container);
+    document.addEventListener('visibilitychange', syncLoop);
+    syncLoop();
 
     let resizeRafId = 0;
     let lastObsW = 0;
@@ -161,13 +212,17 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
         camera.aspect = nw / nh;
         camera.updateProjectionMatrix();
         renderer.setSize(nw, nh, false);
+        renderer.render(scene, camera);
       });
     });
     ro.observe(container);
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (timerId) window.clearTimeout(timerId);
       cancelAnimationFrame(resizeRafId);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', syncLoop);
       ro.disconnect();
       controls.dispose();
       rootGroup.traverse((obj) => {

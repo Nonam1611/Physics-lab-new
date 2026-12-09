@@ -169,6 +169,11 @@ export function MacroBio3DViewport({
     let renderDirty = false;
     let unmounted = false;
     let lastScaleUpdateTs = 0;
+    let lastScaleReadout = { barLabel: '', magLabel: '', barPx: -1 };
+    let entryVisualCache = new Map<
+      string,
+      { selected: boolean; hovered: boolean; opacityMult: number }
+    >();
 
     const registerTimer = (id: number) => {
       timerIds.push(id);
@@ -1260,6 +1265,7 @@ export function MacroBio3DViewport({
       nucleoidMeshGroups = [];
       flagellumMeshGroups = [];
       partEntries = [];
+      entryVisualCache.clear();
       liveRef.current.hoveredPartId = null;
       setHoverInfo(null);
       disposeObjectTree(modelRoot);
@@ -1358,6 +1364,8 @@ export function MacroBio3DViewport({
         state.selectedPartId === 'nucleic_core' ||
         state.selectedPartId === 'nucleocapsid_rna';
 
+      const cutFactor = currentCutaway > 0.1 ? THREE.MathUtils.lerp(1, 0.56, currentCutaway) : 1;
+
       partEntries.forEach((entry) => {
         const isVis = state.visibleParts[entry.partId] !== false;
         entry.group.visible = isVis;
@@ -1368,36 +1376,48 @@ export function MacroBio3DViewport({
 
         const isSelected = state.selectedPartId === entry.partId;
         const isHovered = state.hoveredPartId === entry.partId;
-        entry.materials.forEach((mat) => {
-          if (entry.shellFade && entry.baseOpacity !== undefined) {
-            const cutFactor = currentCutaway > 0.1 ? THREE.MathUtils.lerp(1, 0.56, currentCutaway) : 1;
-            const focusDim = inspectingInterior && !isSelected && !isHovered ? 0.62 : 1;
-            mat.opacity = entry.baseOpacity * cutFactor * focusDim;
-          }
-          const orig = (mat.userData.origEmissive as number | undefined) ?? 0x000000;
-          mat.emissive.setHex(orig);
-          if (isHovered && !isSelected) {
-            _tmpColor.set('#22D3EE');
-            mat.emissive.lerp(_tmpColor, 0.36);
-          } else if (isSelected) {
-            _tmpColor.set('#10B981');
-            mat.emissive.lerp(_tmpColor, 0.48);
-          }
-        });
+        const focusDim = inspectingInterior && !isSelected && !isHovered ? 0.62 : 1;
+        const opacityMult = entry.shellFade ? cutFactor * focusDim : 1;
+        const prevVis = entryVisualCache.get(entry.partId);
+
+        if (
+          !prevVis ||
+          prevVis.selected !== isSelected ||
+          prevVis.hovered !== isHovered ||
+          Math.abs(prevVis.opacityMult - opacityMult) > 0.004
+        ) {
+          entryVisualCache.set(entry.partId, {
+            selected: isSelected,
+            hovered: isHovered,
+            opacityMult,
+          });
+          entry.materials.forEach((mat) => {
+            if (entry.shellFade && entry.baseOpacity !== undefined) {
+              mat.opacity = entry.baseOpacity * opacityMult;
+            }
+            const orig = (mat.userData.origEmissive as number | undefined) ?? 0x000000;
+            mat.emissive.setHex(orig);
+            if (isHovered && !isSelected) {
+              _tmpColor.set('#22D3EE');
+              mat.emissive.lerp(_tmpColor, 0.36);
+            } else if (isSelected) {
+              _tmpColor.set('#10B981');
+              mat.emissive.lerp(_tmpColor, 0.48);
+            }
+          });
+        }
       });
 
       if (state.autoRotate && !isSoftwareGl && state.gramComparisonMode !== 'side_by_side') {
         modelRoot.rotation.y += dt * 0.24;
       }
-      if (!isSoftwareGl) {
+      if (!isSoftwareGl && state.autoRotate) {
         flagellumMeshGroups.forEach((fg) => {
           fg.rotation.x += dt * 1.4;
         });
-        if (state.autoRotate) {
-          nucleoidMeshGroups.forEach((ng) => {
-            ng.rotation.y -= dt * 0.12;
-          });
-        }
+        nucleoidMeshGroups.forEach((ng) => {
+          ng.rotation.y -= dt * 0.12;
+        });
       }
 
       if (animCamPos && animCamTarget) {
@@ -1420,22 +1440,27 @@ export function MacroBio3DViewport({
         lastScaleUpdateTs = now;
         const dist = camera.position.distanceTo(controls.target);
         const norm = 9.5 / Math.max(2.3, dist);
+        let nextBarLabel = '1 µm';
+        let nextMagLabel = '';
+        let nextBarPx = 62;
         if (state.organismId === 'ecoli') {
-          const px = Math.round(THREE.MathUtils.clamp(62 * norm, 36, 128));
+          nextBarPx = Math.round(THREE.MathUtils.clamp(62 * norm, 36, 128));
           const mag = Math.round((25000 * norm) / 1000) * 1000;
-          setScaleReadout({
-            barLabel: '1 µm',
-            magLabel: `~${mag.toLocaleString()}×`,
-            barPx: px,
-          });
+          nextBarLabel = '1 µm';
+          nextMagLabel = `~${mag.toLocaleString()}×`;
         } else {
-          const px = Math.round(THREE.MathUtils.clamp(64 * norm, 36, 128));
+          nextBarPx = Math.round(THREE.MathUtils.clamp(64 * norm, 36, 128));
           const mag = Math.round((420000 * norm) / 10000) * 10000;
-          setScaleReadout({
-            barLabel: '50 nm',
-            magLabel: `~${mag.toLocaleString()}×`,
-            barPx: px,
-          });
+          nextBarLabel = '50 nm';
+          nextMagLabel = `~${mag.toLocaleString()}×`;
+        }
+        if (
+          nextBarLabel !== lastScaleReadout.barLabel ||
+          nextMagLabel !== lastScaleReadout.magLabel ||
+          nextBarPx !== lastScaleReadout.barPx
+        ) {
+          lastScaleReadout = { barLabel: nextBarLabel, magLabel: nextMagLabel, barPx: nextBarPx };
+          setScaleReadout(lastScaleReadout);
         }
       }
 
@@ -1490,6 +1515,8 @@ export function MacroBio3DViewport({
     let downY = 0;
     let isPointerDown = false;
     let lastHoverTime = 0;
+    let lastHoverX = -999;
+    let lastHoverY = -999;
 
     const findHitPartId = (clientX: number, clientY: number): { partId: string; rect: DOMRect } | null => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1527,30 +1554,40 @@ export function MacroBio3DViewport({
       if (isPointerDown) {
         if (liveRef.current.hoveredPartId !== null) {
           liveRef.current.hoveredPartId = null;
+          lastHoverX = -999;
+          lastHoverY = -999;
           setHoverInfo(null);
           requestRender();
         }
         return;
       }
       const now = performance.now();
-      if (now - lastHoverTime < 32) return;
+      if (now - lastHoverTime < 40) return;
       lastHoverTime = now;
 
       const hit = findHitPartId(e.clientX, e.clientY);
       if (hit) {
         const prev = liveRef.current.hoveredPartId;
-        liveRef.current.hoveredPartId = hit.partId;
+        const nextX = e.clientX - hit.rect.left;
+        const nextY = e.clientY - hit.rect.top;
         renderer.domElement.style.cursor = 'pointer';
-        setHoverInfo({
-          partId: hit.partId,
-          x: e.clientX - hit.rect.left,
-          y: e.clientY - hit.rect.top,
-          width: hit.rect.width,
-          height: hit.rect.height,
-        });
-        if (prev !== hit.partId) requestRender();
+        if (prev !== hit.partId || Math.hypot(nextX - lastHoverX, nextY - lastHoverY) >= 6) {
+          liveRef.current.hoveredPartId = hit.partId;
+          lastHoverX = nextX;
+          lastHoverY = nextY;
+          setHoverInfo({
+            partId: hit.partId,
+            x: nextX,
+            y: nextY,
+            width: hit.rect.width,
+            height: hit.rect.height,
+          });
+          if (prev !== hit.partId) requestRender();
+        }
       } else if (liveRef.current.hoveredPartId !== null) {
         liveRef.current.hoveredPartId = null;
+        lastHoverX = -999;
+        lastHoverY = -999;
         renderer.domElement.style.cursor = 'grab';
         setHoverInfo(null);
         requestRender();
@@ -1561,6 +1598,8 @@ export function MacroBio3DViewport({
       isPointerDown = false;
       if (liveRef.current.hoveredPartId !== null) {
         liveRef.current.hoveredPartId = null;
+        lastHoverX = -999;
+        lastHoverY = -999;
         renderer.domElement.style.cursor = 'grab';
         setHoverInfo(null);
         requestRender();

@@ -13,6 +13,38 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [canvas, ctx];
 }
 
+const texturePairCache = new Map<string, BioTexturePair>();
+const singleTextureCache = new Map<string, THREE.CanvasTexture>();
+
+function getCachedPair(
+  key: string,
+  anisotropy: number,
+  factory: () => BioTexturePair
+): BioTexturePair {
+  const fullKey = `${key}:${anisotropy}`;
+  const hit = texturePairCache.get(fullKey);
+  if (hit) return hit;
+  const pair = factory();
+  pair.map.userData.__cached = true;
+  pair.bumpMap.userData.__cached = true;
+  texturePairCache.set(fullKey, pair);
+  return pair;
+}
+
+function getCachedSingle(
+  key: string,
+  anisotropy: number,
+  factory: () => THREE.CanvasTexture
+): THREE.CanvasTexture {
+  const fullKey = `${key}:${anisotropy}`;
+  const hit = singleTextureCache.get(fullKey);
+  if (hit) return hit;
+  const tex = factory();
+  tex.userData.__cached = true;
+  singleTextureCache.set(fullKey, tex);
+  return tex;
+}
+
 function finalizeTexture(
   canvas: HTMLCanvasElement,
   isColor: boolean,
@@ -48,6 +80,7 @@ function mulberry32(seed: number) {
  * Hydrated polysaccharide capsule micro-fibril texture
  */
 export function createCapsuleTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('capsule', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(256, 256);
   const [cBump, ctxB] = makeCanvas(256, 256);
   const rnd = mulberry32(101);
@@ -82,12 +115,14 @@ export function createCapsuleTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 3, 2, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 3, 2, anisotropy),
   };
+  });
 }
 
 /**
  * Gram-negative Outer Membrane: Asymmetric LPS leaflet mosaic + porin trimer dimples
  */
 export function createOuterMembraneTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('outer_membrane', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(256, 256);
   const [cBump, ctxB] = makeCanvas(256, 256);
   const rnd = mulberry32(204);
@@ -136,12 +171,14 @@ export function createOuterMembraneTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 4, 2, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 4, 2, anisotropy),
   };
+  });
 }
 
 /**
  * Peptidoglycan cross-linked NAM–NAG murein lattice texture
  */
 export function createPeptidoglycanTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('peptidoglycan', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(256, 256);
   const [cBump, ctxB] = makeCanvas(256, 256);
 
@@ -204,12 +241,14 @@ export function createPeptidoglycanTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 6, 3, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 6, 3, anisotropy),
   };
+  });
 }
 
 /**
  * Plasma Membrane phospholipid head mosaic
  */
 export function createPlasmaMembraneTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('plasma_membrane', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(256, 256);
   const [cBump, ctxB] = makeCanvas(256, 256);
   const rnd = mulberry32(309);
@@ -238,12 +277,14 @@ export function createPlasmaMembraneTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 5, 3, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 5, 3, anisotropy),
   };
+  });
 }
 
 /**
  * Phage T4 Hexon / Capsomere protein array relief
  */
 export function createCapsidFacetTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('capsid_facet', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(256, 256);
   const [cBump, ctxB] = makeCanvas(256, 256);
 
@@ -298,6 +339,7 @@ export function createCapsidFacetTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 3, 3, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 3, 3, anisotropy),
   };
+  });
 }
 
 /**
@@ -305,6 +347,7 @@ export function createCapsidFacetTextures(anisotropy = 4): BioTexturePair {
  * Matches the slate-violet bumpy lipid membrane cross-section diagram
  */
 export function createLipidEnvelopeTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('lipid_envelope', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(256, 256);
   const [cBump, ctxB] = makeCanvas(256, 256);
   const rnd = mulberry32(417);
@@ -334,12 +377,14 @@ export function createLipidEnvelopeTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 4, 3, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 4, 3, anisotropy),
   };
+  });
 }
 
 /**
  * Microscope Calibration Stage Plinth Disc (soft grounded radial AO + concentric reticle rings)
  */
 export function createStagePlinthTexture(anisotropy = 4): THREE.CanvasTexture {
+  return getCachedSingle('stage_plinth', anisotropy, () => {
   const [canvas, ctx] = makeCanvas(512, 512);
   ctx.clearRect(0, 0, 512, 512);
 
@@ -378,12 +423,14 @@ export function createStagePlinthTexture(anisotropy = 4): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+  });
 }
 
 /**
  * Gram-Positive Thick Multi-Layer Peptidoglycan + Teichoic Acid Chains Texture
  */
 export function createGramPositiveWallTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('gram_positive_wall', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(256, 256);
   const [cBump, ctxB] = makeCanvas(256, 256);
 
@@ -437,12 +484,14 @@ export function createGramPositiveWallTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 6, 3, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 6, 3, anisotropy),
   };
+  });
 }
 
 /**
  * Storage Granules (Glycogen / PHB Lipid Inclusion) micro-globular texture
  */
 export function createStorageGranuleTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('storage_granule', anisotropy, () => {
   const [cColor, ctxC] = makeCanvas(128, 128);
   const [cBump, ctxB] = makeCanvas(128, 128);
   const rnd = mulberry32(512);
@@ -472,12 +521,14 @@ export function createStorageGranuleTextures(anisotropy = 4): BioTexturePair {
     map: finalizeTexture(cColor, true, 2, 2, anisotropy),
     bumpMap: finalizeTexture(cBump, false, 2, 2, anisotropy),
   };
+  });
 }
 
 /**
  * Protein & Enzyme Macromolecular Folded Micro-Relief (shared across Virus, Genome & Process PBR)
  */
 export function createProteinSurfaceBumpMap(anisotropy = 4): THREE.CanvasTexture {
+  return getCachedSingle('protein_bump', anisotropy, () => {
   const [cBump, ctxB] = makeCanvas(128, 128);
   const rnd = mulberry32(733);
   ctxB.fillStyle = '#808080';
@@ -498,5 +549,223 @@ export function createProteinSurfaceBumpMap(anisotropy = 4): THREE.CanvasTexture
   }
 
   return finalizeTexture(cBump, false, 2, 2, anisotropy);
+  });
 }
+
+/**
+ * Eukaryotic Nuclear Envelope with Octagonal Nuclear Pore Complex (NPC) Rosettes
+ */
+export function createNuclearEnvelopeTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('nuclear_envelope', anisotropy, () => {
+  const [cColor, ctxC] = makeCanvas(256, 256);
+  const [cBump, ctxB] = makeCanvas(256, 256);
+  const rnd = mulberry32(811);
+
+  ctxC.fillStyle = '#312e81';
+  ctxC.fillRect(0, 0, 256, 256);
+  ctxB.fillStyle = '#808080';
+  ctxB.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 380; i++) {
+    const x = rnd() * 256;
+    const y = rnd() * 256;
+    const r = 2 + rnd() * 4;
+    ctxC.fillStyle = rnd() > 0.5 ? 'rgba(129, 140, 248, 0.24)' : 'rgba(67, 56, 202, 0.3)';
+    ctxC.beginPath();
+    ctxC.arc(x, y, r, 0, Math.PI * 2);
+    ctxC.fill();
+  }
+
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const cx = 32 + col * 64 + (row % 2 === 0 ? 0 : 16);
+      const cy = 32 + row * 64;
+      ctxC.fillStyle = '#0f172a';
+      ctxC.beginPath();
+      ctxC.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctxC.fill();
+      ctxC.strokeStyle = '#67e8f9';
+      ctxC.lineWidth = 2.6;
+      ctxC.beginPath();
+      ctxC.arc(cx, cy, 11.5, 0, Math.PI * 2);
+      ctxC.stroke();
+
+      ctxB.fillStyle = '#181818';
+      ctxB.beginPath();
+      ctxB.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctxB.fill();
+      ctxB.strokeStyle = '#f0f0f0';
+      ctxB.lineWidth = 3;
+      ctxB.beginPath();
+      ctxB.arc(cx, cy, 12, 0, Math.PI * 2);
+      ctxB.stroke();
+    }
+  }
+
+  return {
+    map: finalizeTexture(cColor, true, 3, 2, anisotropy),
+    bumpMap: finalizeTexture(cBump, false, 3, 2, anisotropy),
+  };
+  });
+}
+
+/**
+ * Plant Cellulose Microfibril Cell Wall & Pectin/Hemicellulose Matrix Texture
+ */
+export function createCelluloseWallTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('cellulose_wall', anisotropy, () => {
+  const [cColor, ctxC] = makeCanvas(256, 256);
+  const [cBump, ctxB] = makeCanvas(256, 256);
+  const rnd = mulberry32(922);
+
+  ctxC.fillStyle = '#065f46';
+  ctxC.fillRect(0, 0, 256, 256);
+  ctxB.fillStyle = '#5a5a5a';
+  ctxB.fillRect(0, 0, 256, 256);
+
+  // Criss-crossing cellulose microfibril bundles
+  for (let i = 0; i < 64; i++) {
+    const pos = (i / 64) * 256;
+    const w = 2 + rnd() * 2.4;
+    ctxC.strokeStyle = i % 2 === 0 ? 'rgba(52, 211, 153, 0.52)' : 'rgba(110, 231, 183, 0.36)';
+    ctxC.lineWidth = w;
+    ctxC.beginPath();
+    ctxC.moveTo(0, pos);
+    ctxC.lineTo(256, (pos + 96) % 256);
+    ctxC.stroke();
+
+    ctxC.strokeStyle = 'rgba(16, 185, 129, 0.42)';
+    ctxC.beginPath();
+    ctxC.moveTo(pos, 0);
+    ctxC.lineTo((pos + 140) % 256, 256);
+    ctxC.stroke();
+
+    ctxB.strokeStyle = '#dadada';
+    ctxB.lineWidth = w;
+    ctxB.beginPath();
+    ctxB.moveTo(0, pos);
+    ctxB.lineTo(256, (pos + 96) % 256);
+    ctxB.stroke();
+  }
+
+  return {
+    map: finalizeTexture(cColor, true, 4, 4, anisotropy),
+    bumpMap: finalizeTexture(cBump, false, 4, 4, anisotropy),
+  };
+  });
+}
+
+/**
+ * Chloroplast Thylakoid & Chlorophyll Pigment Membrane Texture
+ */
+export function createChloroplastThylakoidTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('chloroplast_thylakoid', anisotropy, () => {
+  const [cColor, ctxC] = makeCanvas(256, 256);
+  const [cBump, ctxB] = makeCanvas(256, 256);
+  const rnd = mulberry32(944);
+
+  ctxC.fillStyle = '#064e3b';
+  ctxC.fillRect(0, 0, 256, 256);
+  ctxB.fillStyle = '#707070';
+  ctxB.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 180; i++) {
+    const x = rnd() * 256;
+    const y = rnd() * 256;
+    const r = 4 + rnd() * 10;
+    ctxC.fillStyle = rnd() > 0.35 ? 'rgba(16, 185, 129, 0.42)' : 'rgba(163, 230, 53, 0.25)';
+    ctxC.beginPath();
+    ctxC.arc(x, y, r, 0, Math.PI * 2);
+    ctxC.fill();
+
+    ctxB.fillStyle = 'rgba(220, 220, 220, 0.32)';
+    ctxB.beginPath();
+    ctxB.arc(x, y, r, 0, Math.PI * 2);
+    ctxB.fill();
+  }
+
+  return {
+    map: finalizeTexture(cColor, true, 3, 2, anisotropy),
+    bumpMap: finalizeTexture(cBump, false, 3, 2, anisotropy),
+  };
+  });
+}
+
+/**
+ * Mitochondrial Cristae Inner Membrane & F0F1-ATP Synthase Studded Texture
+ */
+export function createMitochondrialCristaeTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('mitochondrial_cristae', anisotropy, () => {
+  const [cColor, ctxC] = makeCanvas(256, 256);
+  const [cBump, ctxB] = makeCanvas(256, 256);
+
+  ctxC.fillStyle = '#9a3412';
+  ctxC.fillRect(0, 0, 256, 256);
+  ctxB.fillStyle = '#606060';
+  ctxB.fillRect(0, 0, 256, 256);
+
+  for (let y = 12; y < 256; y += 24) {
+    ctxC.strokeStyle = '#fb923c';
+    ctxC.lineWidth = 4;
+    ctxC.beginPath();
+    ctxC.moveTo(0, y);
+    ctxC.bezierCurveTo(64, y - 10, 192, y + 10, 256, y);
+    ctxC.stroke();
+
+    ctxB.strokeStyle = '#e5e5e5';
+    ctxB.lineWidth = 4.5;
+    ctxB.beginPath();
+    ctxB.moveTo(0, y);
+    ctxB.bezierCurveTo(64, y - 10, 192, y + 10, 256, y);
+    ctxB.stroke();
+  }
+
+  return {
+    map: finalizeTexture(cColor, true, 4, 2, anisotropy),
+    bumpMap: finalizeTexture(cBump, false, 4, 2, anisotropy),
+  };
+  });
+}
+
+/**
+ * Eukaryotic Fluid-Mosaic Plasma Membrane (Phospholipids + Cholesterol Rafts)
+ */
+export function createEukaryoticMembraneTextures(anisotropy = 4): BioTexturePair {
+  return getCachedPair('eukaryotic_membrane', anisotropy, () => {
+  const [cColor, ctxC] = makeCanvas(256, 256);
+  const [cBump, ctxB] = makeCanvas(256, 256);
+  const rnd = mulberry32(977);
+
+  ctxC.fillStyle = '#0e7490';
+  ctxC.fillRect(0, 0, 256, 256);
+  ctxB.fillStyle = '#787878';
+  ctxB.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 720; i++) {
+    const x = rnd() * 256;
+    const y = rnd() * 256;
+    const r = 1.8 + rnd() * 3.2;
+    const isChol = i % 9 === 0;
+    ctxC.fillStyle = isChol
+      ? 'rgba(251, 191, 36, 0.38)'
+      : rnd() > 0.5
+        ? 'rgba(34, 211, 238, 0.34)'
+        : 'rgba(14, 116, 144, 0.42)';
+    ctxC.beginPath();
+    ctxC.arc(x, y, r, 0, Math.PI * 2);
+    ctxC.fill();
+
+    ctxB.fillStyle = isChol ? '#f5f5f5' : rnd() > 0.5 ? '#c8c8c8' : '#585858';
+    ctxB.beginPath();
+    ctxB.arc(x, y, r, 0, Math.PI * 2);
+    ctxB.fill();
+  }
+
+  return {
+    map: finalizeTexture(cColor, true, 5, 3, anisotropy),
+    bumpMap: finalizeTexture(cBump, false, 5, 3, anisotropy),
+  };
+  });
+}
+
 

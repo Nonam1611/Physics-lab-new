@@ -3,37 +3,52 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createStagePlinthTexture } from './bioProceduralTextures';
 
+let cachedSoftwareGl: boolean | null = null;
+
 export function detectSoftwareGl(): boolean {
+  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
   try {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
+    if (!gl) {
+      cachedSoftwareGl = true;
+      return true;
+    }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return cachedSoftwareGl;
   } catch {
+    cachedSoftwareGl = true;
     return true;
   }
 }
 
+function disposeTexIfNotCached(tex: THREE.Texture | null | undefined) {
+  if (tex && !tex.userData?.__cached) {
+    tex.dispose();
+  }
+}
+
 function disposeMaterial(mat: THREE.Material) {
+  if (mat.userData?.__cached) return;
   const std = mat as THREE.MeshStandardMaterial;
-  std.map?.dispose();
-  std.bumpMap?.dispose();
-  std.normalMap?.dispose();
-  std.roughnessMap?.dispose();
-  std.metalnessMap?.dispose();
-  std.emissiveMap?.dispose();
-  std.alphaMap?.dispose();
+  disposeTexIfNotCached(std.map);
+  disposeTexIfNotCached(std.bumpMap);
+  disposeTexIfNotCached(std.normalMap);
+  disposeTexIfNotCached(std.roughnessMap);
+  disposeTexIfNotCached(std.metalnessMap);
+  disposeTexIfNotCached(std.emissiveMap);
+  disposeTexIfNotCached(std.alphaMap);
   mat.dispose();
 }
 
 export function disposeObjectTree(root: THREE.Object3D) {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) {
+    if (mesh.geometry && !mesh.geometry.userData?.__cached) {
       mesh.geometry.dispose();
     }
     if (mesh.material) {
@@ -175,7 +190,7 @@ export function createBioStudioStage(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.localClippingEnabled = true;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 

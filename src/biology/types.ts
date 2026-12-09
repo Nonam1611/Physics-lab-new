@@ -1,5 +1,15 @@
 export type OrganismId = 'ecoli' | 'phage_t4' | 'enveloped_ssrna';
 
+export type BiologySpecimenId = OrganismId | 'animal_cell' | 'plant_cell';
+
+export type EukaryoticCellKind = 'animal' | 'plant';
+
+export type AnimalCellVariant = 'standard' | 'ciliated' | 'microvilli' | 'flagellated';
+
+export type PlantCellVariant = 'leaf_mesophyll' | 'root_parenchyma';
+
+export type ExplorationLevel = 1 | 2 | 3 | 4;
+
 export type GenomeTopology =
   | 'circular_dsdna'
   | 'linear_dsdna'
@@ -11,6 +21,7 @@ export type NucleotideBase = 'A' | 'T' | 'G' | 'C' | 'U';
 
 export type BiologyWorkspaceTab =
   | 'cells_viruses'
+  | 'cellular_activities'
   | 'genome_explorer'
   | 'gene_builder'
   | 'replication'
@@ -56,6 +67,40 @@ export type GramStainType = 'gram_negative' | 'gram_positive';
 export type GramComparisonMode = 'single' | 'side_by_side';
 
 export type ScalePrecisionTag = 'textbook_reference' | 'estimated' | 'illustrative';
+
+export type DataConfidenceLevel =
+  | 'measured'
+  | 'literature_derived'
+  | 'estimated'
+  | 'illustrative';
+
+export type NuclearVisualizationMode = 'structural' | 'explanatory' | 'dynamic';
+
+export type NuclearFocusSceneId =
+  | 'overview'
+  | 'nuclear_envelope'
+  | 'npc_complex'
+  | 'nuclear_lamina'
+  | 'chromatin_nucleosome'
+  | 'nucleolus_tripartite'
+  | 'nuclear_bodies';
+
+export type ChromatinDrillLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export type HistoneModificationKey =
+  | 'acetylation'
+  | 'methylation_active'
+  | 'methylation_repressive'
+  | 'phosphorylation'
+  | 'ubiquitination';
+
+export type NuclearActivityKind =
+  | 'nuclear_transport'
+  | 'chromatin_remodeling'
+  | 'ribosome_biogenesis';
+
+export type NpcTransportDirection = 'import' | 'export' | 'passive_small';
+export type ChromatinStateMode = 'euchromatin' | 'heterochromatin';
 
 export type StructureTreeGroupId = 'external' | 'envelope' | 'cytoplasm' | 'genetic';
 
@@ -268,3 +313,188 @@ export interface EntityBreadcrumbNode {
   detail: string;
   targetTab: BiologyWorkspaceTab;
 }
+
+// ============================================================
+// EUKARYOTIC CELL EXPLORER & CELLULAR ACTIVITY ENGINE TYPES
+// ============================================================
+
+export type EukaryoteTreeGroupId =
+  | 'boundaries'
+  | 'genetic'
+  | 'endomembrane'
+  | 'energy_plastids'
+  | 'cytoskeleton_specialties';
+
+export type CellularActivityId =
+  | 'gene_expression'
+  | 'mitochondrial_respiration'
+  | 'photosynthesis'
+  | 'intracellular_digestion'
+  | 'membrane_transport'
+  | 'cytoskeleton_transport'
+  | 'cell_signaling'
+  | 'nuclear_transport'
+  | 'chromatin_remodeling'
+  | 'ribosome_biogenesis';
+
+export type ProteinPathwayMode = 'cytosolic' | 'secreted' | 'membrane';
+
+export interface EukaryoticPresenceCondition {
+  cellKinds: EukaryoticCellKind[];
+  animalVariants?: AnimalCellVariant[];
+  plantVariants?: PlantCellVariant[];
+  requiresEcm?: boolean;
+  excludedNoteVi?: string;
+  excludedNoteEn?: string;
+}
+
+export interface EukaryoticStructureNode {
+  structureId: string;
+  parentId: string | null;
+  childIds: string[];
+  level: 1 | 2 | 3 | 4;
+  structureType:
+    | 'cell_boundary'
+    | 'nucleus_component'
+    | 'endomembrane_organelle'
+    | 'bioenergetic_organelle'
+    | 'cytoskeleton_network'
+    | 'specialized_appendage'
+    | 'substructure'
+    | 'molecular_complex';
+  treeGroup?: EukaryoteTreeGroupId;
+  nameVi: string;
+  nameEn: string;
+  compositionVi: string;
+  compositionEn: string;
+  geometryVi: string;
+  geometryEn: string;
+  biologicalFunctionVi: string;
+  biologicalFunctionEn: string;
+  locationVi: string;
+  locationEn: string;
+  scaleVi: string;
+  scaleEn: string;
+  scalePrecision: ScalePrecisionTag;
+  confidenceTag?: DataConfidenceLevel;
+  pdbIds?: string[];
+  emdbIds?: string[];
+  multiscaleDepthLabel?: string;
+  nuclearFocusTarget?: NuclearFocusSceneId;
+  chromatinDefaultLevel?: ChromatinDrillLevel;
+  organismIsoformsVi?: string;
+  organismIsoformsEn?: string;
+  presenceConditions: EukaryoticPresenceCondition;
+  associatedProcesses: CellularActivityId[];
+  relatedStructureIds: string[];
+  scientificReferencesVi: string;
+  scientificReferencesEn: string;
+  advancedNotesVi: string;
+  advancedNotesEn: string;
+  validationStatus: 'verified' | 'illustrative';
+  supportsLevel2Detail?: boolean;
+  plantSpecificNoteVi?: string;
+  plantSpecificNoteEn?: string;
+}
+
+export interface ActivityParameterSpec {
+  id: string;
+  labelVi: string;
+  labelEn: string;
+  kind: 'select' | 'range' | 'boolean';
+  options?: Array<{ value: string; labelVi: string; labelEn: string }>;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  defaultValue: string | number | boolean;
+}
+
+export interface ActivityStageSpec {
+  id: string;
+  order: number;
+  startProgress: number;
+  endProgress: number;
+  compartmentVi: string;
+  compartmentEn: string;
+  titleVi: string;
+  titleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  activeStructureIds: string[];
+}
+
+export interface ActivityTransitionSpec {
+  fromStageId: string;
+  toStageId: string;
+  conditionVi: string;
+  conditionEn: string;
+}
+
+export interface CellularActivityDefinition {
+  processId: CellularActivityId;
+  implementedInWave: 1 | 2;
+  applicableCellKinds: EukaryoticCellKind[];
+  titleVi: string;
+  titleEn: string;
+  subtitleVi: string;
+  subtitleEn: string;
+  initialStateVi: string;
+  initialStateEn: string;
+  components: string[]; // structureIds linked cleanly to EukaryoticStructureNode
+  stages: ActivityStageSpec[];
+  stateTransitions: ActivityTransitionSpec[];
+  parameters: ActivityParameterSpec[];
+  outputsVi: string;
+  outputsEn: string;
+  biologicalConstraintsVi: string[];
+  biologicalConstraintsEn: string[];
+  validationRules: string[];
+  scientificRefVi: string;
+  scientificRefEn: string;
+}
+
+export type DigestionMode = 'phagocytosis' | 'autophagy' | 'peroxisome_detox';
+export type MembraneTransportMode = 'passive_channel' | 'active_pump' | 'osmosis_tonicity';
+export type OsmoticTonicity = 'hypotonic' | 'isotonic' | 'hypertonic';
+export type CytoskeletonMotorMode = 'kinesin_anterograde' | 'dynein_retrograde' | 'actin_myosin';
+export type CellSignalingMode = 'receptor_cascade' | 'direct_junction';
+
+export interface CellularActivityParams {
+  proteinPathway: ProteinPathwayMode;
+  lightIntensity: number; // 0..100 %
+  co2Level: number; // 0..100 %
+  oxygenAvailable: boolean;
+  cellKind: EukaryoticCellKind;
+  digestionMode: DigestionMode;
+  transportMode: MembraneTransportMode;
+  tonicity: OsmoticTonicity;
+  motorDirection: CytoskeletonMotorMode;
+  signalPresent: boolean;
+  signalingMode: CellSignalingMode;
+  // U1 Nuclear Activity Simulation parameters
+  npcDirection: NpcTransportDirection;
+  ranGradientActive: boolean;
+  cargoSizeKDa: number;
+  chromatinState: ChromatinStateMode;
+  histoneAcetylated: boolean;
+  histoneH1Bound: boolean;
+}
+
+export interface EukaryoticValidationCheck {
+  id: string;
+  suite:
+    | 'structural'
+    | 'interaction'
+    | 'process'
+    | 'integration'
+    | 'regression'
+    | 'u1_nuclear'
+    | 'wave2_pending';
+  titleVi: string;
+  titleEn: string;
+  status: 'PASS' | 'FAIL' | 'INCOMPLETE';
+  expectedSummary: string;
+  observedSummary: string;
+}
+

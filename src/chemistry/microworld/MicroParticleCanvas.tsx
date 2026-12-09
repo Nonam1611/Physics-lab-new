@@ -91,6 +91,9 @@ export function MicroParticleCanvas({
     pI,
   };
 
+  const drawFnRef = useRef<((now: number) => void) | null>(null);
+  const syncLoopRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -103,6 +106,7 @@ export function MicroParticleCanvas({
 
     let rafId = 0;
     let lastTime = performance.now();
+    let inView = true;
 
     const drawFrame = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -240,13 +244,60 @@ export function MicroParticleCanvas({
           ctx.fillText(driftSign > 0 ? '+' : driftSign < 0 ? '−' : '±', px - 3, py + 3);
         });
       }
-
-      rafId = window.requestAnimationFrame(drawFrame);
     };
 
-    rafId = window.requestAnimationFrame(drawFrame);
-    return () => window.cancelAnimationFrame(rafId);
+    const shouldAnimate = () =>
+      propsRef.current.isPlaying && !reduceMotion && inView && !document.hidden;
+
+    const tick = (now: number) => {
+      rafId = 0;
+      if (!shouldAnimate()) return;
+      drawFrame(now);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const syncLoop = () => {
+      if (shouldAnimate()) {
+        if (!rafId) {
+          lastTime = performance.now();
+          rafId = window.requestAnimationFrame(tick);
+        }
+      } else {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        drawFrame(performance.now());
+      }
+    };
+
+    drawFnRef.current = drawFrame;
+    syncLoopRef.current = syncLoop;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        inView = entries[0]?.isIntersecting ?? true;
+        syncLoop();
+      },
+      { threshold: 0.05 }
+    );
+    io.observe(canvas);
+    document.addEventListener('visibilitychange', syncLoop);
+    syncLoop();
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', syncLoop);
+      drawFnRef.current = null;
+      syncLoopRef.current = null;
+    };
   }, []);
+
+  useEffect(() => {
+    drawFnRef.current?.(performance.now());
+    syncLoopRef.current?.();
+  }, [mode, isPlaying, timeline, temperatureK, pressureMult, reactantFrac, labelA, labelC, netCharge, pH, pI]);
 
   return (
     <canvas

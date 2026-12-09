@@ -59,23 +59,66 @@ export function Atom2DViewer({
   const [zoomNucleus, setZoomNucleus] = useState(false);
   const [phase, setPhase] = useState(0);
   const rafRef = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!playing) {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (!playing || prefersReduced) {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
       return;
     }
     let last = performance.now();
+    let lastCommit = last;
+    let inView = true;
+    const shouldRun = () => playing && inView && !document.hidden;
+
     const loop = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      setPhase((p) => (p + dt * speed * 0.9) % (Math.PI * 200));
+      rafRef.current = null;
+      if (!shouldRun()) return;
+      if (now - lastCommit >= 34) {
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        lastCommit = now;
+        setPhase((p) => (p + dt * speed * 0.9) % (Math.PI * 200));
+      }
       rafRef.current = requestAnimationFrame(loop);
     };
-    rafRef.current = requestAnimationFrame(loop);
+
+    const syncLoop = () => {
+      if (shouldRun()) {
+        if (rafRef.current === null) {
+          last = performance.now();
+          lastCommit = last;
+          rafRef.current = requestAnimationFrame(loop);
+        }
+      } else if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+
+    const io = containerRef.current
+      ? new IntersectionObserver(
+          (entries) => {
+            inView = entries[0]?.isIntersecting ?? true;
+            syncLoop();
+          },
+          { threshold: 0.05 }
+        )
+      : null;
+    if (io && containerRef.current) io.observe(containerRef.current);
+    document.addEventListener('visibilitychange', syncLoop);
+    syncLoop();
+
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', syncLoop);
     };
   }, [playing, speed]);
 
@@ -103,8 +146,36 @@ export function Atom2DViewer({
   const hasRadiation = isotope.radiationKind !== 'none';
   const radT = (phase * 0.65) % 1;
 
+  const nucleusSvg = useMemo(
+    () => (
+      <g>
+        <circle
+          cx={cx}
+          cy={cy}
+          r={nucleusRadius}
+          fill={isLight ? '#F1F5F9' : '#0E1729'}
+          stroke={hasRadiation ? '#F59E0B' : '#38BDF8'}
+          strokeWidth="1.2"
+        />
+        {nucleonDots.map((dot, idx) => (
+          <circle
+            key={idx}
+            cx={cx + dot.x}
+            cy={cy + dot.y}
+            r={nucleonR}
+            fill={dot.kind === 'p' ? '#EF4444' : '#64748B'}
+            stroke={isLight ? '#FFFFFF' : '#070B14'}
+            strokeWidth="0.55"
+          />
+        ))}
+      </g>
+    ),
+    [cx, cy, nucleusRadius, isLight, hasRadiation, nucleonDots, nucleonR]
+  );
+
   return (
     <div
+      ref={containerRef}
       className={`flex flex-col overflow-hidden rounded-xl border ${
         isLight
           ? 'border-slate-300 bg-white text-slate-900'
@@ -363,27 +434,7 @@ export function Atom2DViewer({
           )}
 
           {/* Central Nucleus (Protons + Neutrons) */}
-          <g>
-            <circle
-              cx={cx}
-              cy={cy}
-              r={nucleusRadius}
-              fill={isLight ? '#F1F5F9' : '#0E1729'}
-              stroke={hasRadiation ? '#F59E0B' : '#38BDF8'}
-              strokeWidth="1.2"
-            />
-            {nucleonDots.map((dot, idx) => (
-              <circle
-                key={idx}
-                cx={cx + dot.x}
-                cy={cy + dot.y}
-                r={nucleonR}
-                fill={dot.kind === 'p' ? '#EF4444' : '#64748B'}
-                stroke={isLight ? '#FFFFFF' : '#070B14'}
-                strokeWidth="0.55"
-              />
-            ))}
-          </g>
+          {nucleusSvg}
 
           {/* Corner Legend: Nucleons & Electron Subshells */}
           <g transform="translate(14, 14)">
