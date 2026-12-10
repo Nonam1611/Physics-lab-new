@@ -83,7 +83,10 @@ export type NuclearFocusSceneId =
   | 'nuclear_lamina'
   | 'chromatin_nucleosome'
   | 'nucleolus_tripartite'
-  | 'nuclear_bodies';
+  | 'nuclear_bodies'
+  | 'replication_repair'
+  | 'transcription_rna'
+  | 'cell_cycle_dynamics';
 
 export type ChromatinDrillLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -97,7 +100,10 @@ export type HistoneModificationKey =
 export type NuclearActivityKind =
   | 'nuclear_transport'
   | 'chromatin_remodeling'
-  | 'ribosome_biogenesis';
+  | 'ribosome_biogenesis'
+  | 'dna_replication_repair'
+  | 'transcription_rna_processing'
+  | 'nuclear_cell_cycle';
 
 export type NpcTransportDirection = 'import' | 'export' | 'passive_small' | 'rna_export';
 export type ChromatinStateMode = 'euchromatin' | 'heterochromatin';
@@ -109,6 +115,74 @@ export type NpcMolecularCategory =
 export type ChromatinRemodelingAction = 'none' | 'slide' | 'reposition' | 'evict';
 export type P5TrackableCargoId = 'none' | 'mrna' | 'nls_cargo' | 'pre40s' | 'pre60s';
 export type P5PathwayFlowId = 'all' | 'mrna_biogenesis' | 'rrna_biogenesis';
+
+// P6 DNA Replication & Repair types
+export type DnaLesionKind = 'none' | 'mismatch_gt' | 'oxidized_8oxog_u' | 'uv_cpd_dimer' | 'dsb_break';
+export type DnaRepairPathwayId = 'mmr' | 'ber' | 'ner' | 'hr' | 'nhej';
+
+// P7 Transcription & Alternative Splicing types
+export type RnaPolymeraseKind = 'pol1' | 'pol2' | 'pol3';
+
+export interface EukaryoticExonSegment {
+  id: string;
+  labelVi: string;
+  labelEn: string;
+  codingDna5to3: string; // exact coding-strand triplet-aligned DNA bases
+  optional: boolean;
+  domainVi: string;
+  domainEn: string;
+}
+
+export interface EukaryoticPreMrnaGeneSpec {
+  id: string;
+  symbol: string;
+  titleVi: string;
+  titleEn: string;
+  intron5ss: string; // e.g. 'GU'
+  branchPoint: string; // e.g. 'A'
+  intron3ss: string; // e.g. 'AG'
+  exons: EukaryoticExonSegment[];
+}
+
+export interface ComputedEukSplicingResult {
+  includedExonIds: string[];
+  preMrnaLengthNt: number;
+  matureMrnaRna5to3: string;
+  cappedAndTailedSummaryEn: string;
+  cappedAndTailedSummaryVi: string;
+  polypeptide: CodonEntry[];
+  isoformLabelVi: string;
+  isoformLabelEn: string;
+  hasStopCodon: boolean;
+}
+
+export interface DnaLesionRepairTelemetry {
+  lesionKind: DnaLesionKind;
+  lesionLabelVi: string;
+  lesionLabelEn: string;
+  pathwayId: DnaRepairPathwayId;
+  pathwayNameVi: string;
+  pathwayNameEn: string;
+  sequenceBefore5to3: string;
+  sequenceAfter5to3: string;
+  templatePartner3to5: string;
+  fidelityNoteVi: string;
+  fidelityNoteEn: string;
+  cellCycleGated: boolean;
+  gateWarningVi: string | null;
+  gateWarningEn: string | null;
+}
+
+// P8 Nuclear Dynamics & Cell Cycle types
+export type CellCyclePhaseId =
+  | 'g1'
+  | 's'
+  | 'g2'
+  | 'prophase'
+  | 'prometaphase'
+  | 'metaphase'
+  | 'anaphase'
+  | 'telophase_cytokinesis';
 
 export interface NucleosomeBuilderState {
   stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
@@ -351,7 +425,10 @@ export type CellularActivityId =
   | 'cell_signaling'
   | 'nuclear_transport'
   | 'chromatin_remodeling'
-  | 'ribosome_biogenesis';
+  | 'ribosome_biogenesis'
+  | 'dna_replication_repair'
+  | 'transcription_rna_processing'
+  | 'nuclear_cell_cycle';
 
 export type ProteinPathwayMode = 'cytosolic' | 'secreted' | 'membrane';
 
@@ -499,6 +576,14 @@ export interface CellularActivityParams {
   histoneAcetylated: boolean;
   histoneH1Bound: boolean;
   remodelingAction?: ChromatinRemodelingAction;
+  // P6–P8 Nuclear Advanced Simulation parameters
+  replicationLesion: DnaLesionKind;
+  repairPathway: DnaRepairPathwayId;
+  proofreadingEnabled: boolean;
+  activePolymerase: RnaPolymeraseKind;
+  includedOptionalExons: Record<string, boolean>;
+  rnaQcFaulty: boolean;
+  cellCyclePhase: CellCyclePhaseId;
 }
 
 export interface EukaryoticValidationCheck {

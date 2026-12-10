@@ -14,6 +14,11 @@ import {
   scheduleAfterDraw,
   tagPartHierarchy,
 } from './threeStageHelper';
+import {
+  buildP6ReplicationAndRepair3D,
+  buildP7TranscriptionAndRna3D,
+  buildP8CellCycleDynamics3D,
+} from './nuclearAdvanced3dBuilders';
 import type { CellularActivityId, CellularActivityParams } from './types';
 
 interface CellularActivity3DViewportProps {
@@ -1414,6 +1419,39 @@ export function CellularActivity3DViewport({
           );
           cyto80S.scale.setScalar(p > 0.84 && ranOk ? 1.2 : 0.78);
         };
+      } else if (pid === 'dna_replication_repair') {
+        const bundle = buildP6ReplicationAndRepair3D({
+          cellKind: liveRef.current.params.cellKind,
+          isSoftwareGl,
+        });
+        bundle.parts.forEach((item) => {
+          tagPartHierarchy(item.group, item.partId);
+          modelRoot.add(item.group);
+        });
+        bundle.extraObjects.forEach((obj) => modelRoot.add(obj));
+        updateTimeline = bundle.updateTimeline;
+      } else if (pid === 'transcription_rna_processing') {
+        const bundle = buildP7TranscriptionAndRna3D({
+          cellKind: liveRef.current.params.cellKind,
+          isSoftwareGl,
+        });
+        bundle.parts.forEach((item) => {
+          tagPartHierarchy(item.group, item.partId);
+          modelRoot.add(item.group);
+        });
+        bundle.extraObjects.forEach((obj) => modelRoot.add(obj));
+        updateTimeline = bundle.updateTimeline;
+      } else if (pid === 'nuclear_cell_cycle') {
+        const bundle = buildP8CellCycleDynamics3D({
+          cellKind: liveRef.current.params.cellKind,
+          isSoftwareGl,
+        });
+        bundle.parts.forEach((item) => {
+          tagPartHierarchy(item.group, item.partId);
+          modelRoot.add(item.group);
+        });
+        bundle.extraObjects.forEach((obj) => modelRoot.add(obj));
+        updateTimeline = bundle.updateTimeline;
       } else {
         // Wave 2 Module 7: Cell Signaling Cascade (Reception -> Smooth ER Ca2+ -> Nuclear Response)
         const isDirect = liveRef.current.params.signalingMode === 'direct_junction';

@@ -928,3 +928,237 @@ export const GENE_CONSTRUCTION_STEPS: Array<{
     detailEn: 'Output functional RNA transcript or decoded polypeptide product cleanly.',
   },
 ];
+
+// ============================================================
+// P6–P7 REUSABLE SEQUENCE HELPERS FOR EUKARYOTIC SPLICING & REPAIR
+// ============================================================
+
+export function computeEukaryoticSplicingState(
+  gene: import('./types').EukaryoticPreMrnaGeneSpec,
+  includedOptionalExons: Record<string, boolean>,
+  rnaQcFaulty: boolean
+): import('./types').ComputedEukSplicingResult {
+  const activeExons = gene.exons.filter(
+    (ex) => !ex.optional || includedOptionalExons[ex.id] !== false
+  );
+  const includedExonIds = activeExons.map((e) => e.id);
+
+  // Convert spliced exons coding DNA 5'->3' -> RNA via complement -> transcribe (preserving coding 5'->3' U for T)
+  const codingDna = activeExons.map((e) => e.codingDna5to3).join('');
+  const template3to5 = codingDna
+    .split('')
+    .map((b) => complementDnaBase(b as NucleotideBase))
+    .join('');
+  const matureMrnaRna5to3 = template3to5
+    .split('')
+    .map((b) => transcribeTemplateBaseToRna(b as NucleotideBase))
+    .join('');
+
+  // Intron lengths illustrative (~120 nt per intron junction removed)
+  const intronCount = Math.max(0, gene.exons.length - 1);
+  const preMrnaLengthNt = gene.exons.reduce((acc, e) => acc + e.codingDna5to3.length, 0) + intronCount * 120;
+
+  const polypeptideCodons = translateRnaOrf(matureMrnaRna5to3, 0);
+  const hasStopCodon = polypeptideCodons.some((c) => c.isStop);
+  const polypeptide = polypeptideCodons.filter((c) => !c.isStop);
+
+  const optionalCount = activeExons.filter((e) => e.optional).length;
+  const totalOptional = gene.exons.filter((e) => e.optional).length;
+
+  const isoformLabelVi = rnaQcFaulty
+    ? 'Bị giữ lại / Phân hủy tại Exosome (Mất mũ 5′ hoặc sót intron)'
+    : optionalCount === totalOptional
+      ? `Đồng dạng Đầy đủ (${activeExons.length}/${gene.exons.length} Exon)`
+      : `Đồng dạng Cắt chọn lọc (Bỏ ${totalOptional - optionalCount} Exon tùy chọn)`;
+
+  const isoformLabelEn = rnaQcFaulty
+    ? 'Nuclear Exosome Retention / Degradation (Faulty Cap or Unremoved Intron)'
+    : optionalCount === totalOptional
+      ? `Full-Length Isoform (${activeExons.length}/${gene.exons.length} Exons)`
+      : `Alternatively Spliced Isoform (Skipped ${totalOptional - optionalCount} Cassette Exon)`;
+
+  return {
+    includedExonIds,
+    preMrnaLengthNt,
+    matureMrnaRna5to3,
+    cappedAndTailedSummaryVi: rnaQcFaulty
+      ? 'Lỗi QC: Thiếu m7G hoặc còn sót đoạn intron → NXF1 từ chối xuất qua NPC'
+      : `5′-m7G Cap + ${matureMrnaRna5to3.length} nt CDS (${activeExons.map((e) => e.id).join('+')}) + Poly(A) tail (~200 A)`,
+    cappedAndTailedSummaryEn: rnaQcFaulty
+      ? 'QC Failure: Uncapped / retained intron transcript blocked at NPC basket → Nuclear Exosome'
+      : `5′-m7G Cap + ${matureMrnaRna5to3.length} nt Spliced CDS (${activeExons.map((e) => e.id).join('+')}) + Poly(A) tail (~200 A)`,
+    polypeptide,
+    isoformLabelVi,
+    isoformLabelEn,
+    hasStopCodon,
+  };
+}
+
+export function computeDnaLesionRepairState(
+  baseSequence5to3: string,
+  lesionKind: import('./types').DnaLesionKind,
+  pathwayId: import('./types').DnaRepairPathwayId,
+  cyclePhase: import('./types').CellCyclePhaseId,
+  proofreadingEnabled: boolean
+): import('./types').DnaLesionRepairTelemetry {
+  const windowSeq = baseSequence5to3.slice(0, 18);
+  const partner3to5 = windowSeq
+    .split('')
+    .map((b) => complementDnaBase(b as NucleotideBase))
+    .join('');
+
+  const isG1 = cyclePhase === 'g1';
+  const hasSisterChromatid = cyclePhase === 's' || cyclePhase === 'g2';
+  const hrBlocked = pathwayId === 'hr' && !hasSisterChromatid;
+
+  if (lesionKind === 'none') {
+    return {
+      lesionKind,
+      lesionLabelVi: 'DNA Nguyên vẹn (Tốc độ ~50 nt/s · Có đọc sửa 3′→5′)',
+      lesionLabelEn: 'Intact Duplex DNA (~50 nt/s · 3′→5′ Proofreading Active)',
+      pathwayId,
+      pathwayNameVi: proofreadingEnabled ? 'Đọc sửa 3′→5′ Exonuclease (Pol δ / ε)' : 'Tắt đọc sửa (Tăng lỗi 100×)',
+      pathwayNameEn: proofreadingEnabled ? '3′→5′ Exonuclease Proofreading (Pol δ / ε)' : 'Proofreading Disabled (~100× Error Rate)',
+      sequenceBefore5to3: windowSeq,
+      sequenceAfter5to3: windowSeq,
+      templatePartner3to5: partner3to5,
+      fidelityNoteVi: proofreadingEnabled
+        ? 'Polymerase phát hiện cặp base lệch hình học, lùi lại cắt bằng exonuclease 3′→5′ trước khi tổng hợp tiếp.'
+        : 'Khi tắt 3′→5′ exonuclease, các cặp base ghép nhầm thoát khỏi kiểm tra bước đầu và cần hệ thống MMR hậu sao chép.',
+      fidelityNoteEn: proofreadingEnabled
+        ? 'Polymerase detects mispaired primer geometry and backs up using 3′→5′ exonuclease activity.'
+        : 'Disabling 3′→5′ proofreading allows misincorporations to escape replication forks, requiring post-replicative MMR.',
+      cellCycleGated: false,
+      gateWarningVi: null,
+      gateWarningEn: null,
+    };
+  }
+
+  if (lesionKind === 'mismatch_gt') {
+    const mutated = `${windowSeq.slice(0, 7)}T${windowSeq.slice(8)}`; // G->T mismatch vs C on partner
+    const repaired = pathwayId === 'mmr' ? windowSeq : mutated;
+    return {
+      lesionKind,
+      lesionLabelVi: 'Ghép nhầm Base (G–T Mismatch) sau sao chép',
+      lesionLabelEn: 'Post-Replicative Base Mismatch (G–T Distortion)',
+      pathwayId,
+      pathwayNameVi: 'MMR (MutSα / MutLα · Cắt mạch mới + Pol δ + Ligase I)',
+      pathwayNameEn: 'Mismatch Repair (MutSα / MutLα · Exo1 · Pol δ · Ligase I)',
+      sequenceBefore5to3: mutated,
+      sequenceAfter5to3: repaired,
+      templatePartner3to5: partner3to5,
+      fidelityNoteVi:
+        pathwayId === 'mmr'
+          ? 'MutSα nhận diện gờ xoắn sai; phân biệt mạch mới nhờ khe hở nick trên mạch Okazaki để cắt đúng nucleotide T thay bằng G.'
+          : `Đang chọn ${pathwayId.toUpperCase()} không đặc hiệu cho G–T mismatch → khuyến nghị chuyển sang MMR.`,
+      fidelityNoteEn:
+        pathwayId === 'mmr'
+          ? 'MutSα/MutLα recognizes G–T helix distortion on the nascent strand, excises the error patch, and restores G:C via Pol δ + Ligase I.'
+          : `Selected ${pathwayId.toUpperCase()} is suboptimal for replication mismatches—switch to MMR for faithful daughter-strand correction.`,
+      cellCycleGated: hrBlocked,
+      gateWarningVi: null,
+      gateWarningEn: null,
+    };
+  }
+
+  if (lesionKind === 'oxidized_8oxog_u') {
+    const damaged = `${windowSeq.slice(0, 6)}U${windowSeq.slice(7)}`;
+    const repaired = pathwayId === 'ber' ? windowSeq : damaged;
+    return {
+      lesionKind,
+      lesionLabelVi: 'Tổn thương Đơn lẻ (Uracil do khử amin C / 8-oxoG)',
+      lesionLabelEn: 'Small Non-Helix-Distorting Base Lesion (Uracil / 8-oxoG)',
+      pathwayId,
+      pathwayNameVi: 'BER (DNA Glycosylase → AP Endonuclease → Pol β → Ligase)',
+      pathwayNameEn: 'Base Excision Repair (Glycosylase · APE1 · Pol β · Ligase)',
+      sequenceBefore5to3: damaged,
+      sequenceAfter5to3: repaired,
+      templatePartner3to5: partner3to5,
+      fidelityNoteVi:
+        pathwayId === 'ber'
+          ? 'DNA glycosylase cắt base hỏng tạo vị trí AP (abasic), APE1 rạch mạch, Pol β điền 1 nt chuẩn và Ligase hàn liền.'
+          : `Hư hại đơn base không làm méo xoắn mạnh nên NER khó nhận diện—chọn BER.`,
+      fidelityNoteEn:
+        pathwayId === 'ber'
+          ? 'Lesion-specific DNA glycosylase flips out the damaged base, APE1 cleaves the AP site, and Pol β fills the single-nucleotide gap.'
+          : 'Small non-bulky lesions require Base Excision Repair (BER) rather than bulky-adduct pathways.',
+      cellCycleGated: hrBlocked,
+      gateWarningVi: null,
+      gateWarningEn: null,
+    };
+  }
+
+  if (lesionKind === 'uv_cpd_dimer') {
+    const damaged = `${windowSeq.slice(0, 5)}TT=${windowSeq.slice(7)}`;
+    const repaired = pathwayId === 'ner' ? windowSeq : damaged;
+    return {
+      lesionKind,
+      lesionLabelVi: 'Dimer Pyrimidine (T=T) do Tia UV gây méo xoắn',
+      lesionLabelEn: 'UV Bulky Pyrimidine Dimer (T=T Helix Distortion)',
+      pathwayId,
+      pathwayNameVi: 'NER (XPC/TFIIH tháo xoắn → Cắt đoạn ~24–32 nt → Pol δ/ε)',
+      pathwayNameEn: 'Nucleotide Excision Repair (XPC · TFIIH · XPF/XPG ~27 nt Excision)',
+      sequenceBefore5to3: damaged,
+      sequenceAfter5to3: repaired,
+      templatePartner3to5: partner3to5,
+      fidelityNoteVi:
+        pathwayId === 'ner'
+          ? 'TFIIH (XPB/XPD) mở bọt xoắn quanh T=T, endonuclease XPF/XPG cắt bỏ đoạn ~27 nt chứa dimer để tổng hợp bù từ mạch khuôn đối diện.'
+          : 'Tổn thương cồng kềnh làm biến dạng chuỗi xoắn kép bắt buộc phải dùng NER cắt nguyên đoạn oligonucleotide.',
+      fidelityNoteEn:
+        pathwayId === 'ner'
+          ? 'XPC & TFIIH helicases unwind the bulky distortion; XPF/XPG excise a ~27-nt oligonucleotide patch before gap resynthesis.'
+          : 'Helix-distorting UV dimers cannot be processed by single-base glycosylases—select NER.',
+      cellCycleGated: hrBlocked,
+      gateWarningVi: null,
+      gateWarningEn: null,
+    };
+  }
+
+  // dsb_break
+  const broken = `${windowSeq.slice(0, 9)} // ${windowSeq.slice(9)}`;
+  const repairedDsb =
+    pathwayId === 'hr' && !hrBlocked
+      ? windowSeq
+      : pathwayId === 'nhej'
+        ? `${windowSeq.slice(0, 8)}-${windowSeq.slice(10)} (Indel)`
+        : broken;
+  return {
+    lesionKind,
+    lesionLabelVi: 'Đứt gãy Mạch kép DNA (DSB — Cực kỳ nguy hiểm)',
+    lesionLabelEn: 'DNA Double-Strand Break (DSB · Chromosomal Instability Risk)',
+    pathwayId,
+    pathwayNameVi:
+      pathwayId === 'hr'
+        ? 'HR — Tái tổ hợp Tương đồng (RAD51 · Chính xác cao · Cần S/G2)'
+        : 'NHEJ — Nối đầu không tương đồng (Ku70/80 · DNA-PKcs · Có thể mất vài bp)',
+    pathwayNameEn:
+      pathwayId === 'hr'
+        ? 'Homologous Recombination (BRCA1/2 · RAD51 · Sister Chromatid Template)'
+        : 'Non-Homologous End Joining (Ku70/80 · DNA-PKcs · XRCC4/Ligase IV)',
+    sequenceBefore5to3: broken,
+    sequenceAfter5to3: repairedDsb,
+    templatePartner3to5: partner3to5,
+    fidelityNoteVi: hrBlocked
+      ? 'HR bị khóa ở pha G1/M do chưa có nhiễm sắc tử chị em làm khuôn! NHEJ nối trực tiếp nhưng có nguy cơ mất/thêm vài cặp base (Indel).'
+      : pathwayId === 'hr'
+        ? 'Sợi RAD51 xâm lấn nhiễm sắc tử chị em (chỉ có ở pha S/G2) để sao chép phục hồi nguyên vẹn 100% trình tự.'
+        : 'Ku70/Ku80 và DNA-PKcs giữ 2 đầu đứt và hàn nhanh suốt chu kỳ tế bào (kể cả G1), nhưng cắt tỉa đầu mút có thể tạo Indel nhỏ.',
+    fidelityNoteEn: hrBlocked
+      ? `HR Blocked in ${cyclePhase.toUpperCase()}: No sister chromatid template exists! Switch cell cycle to S/G2 for error-free HR, or deploy NHEJ.`
+      : pathwayId === 'hr'
+        ? 'RAD51 nucleoprotein filament invades the intact S/G2 sister chromatid duplex for error-free DSB templated synthesis.'
+        : 'Ku70/80 + DNA-PKcs + Ligase IV rapidly re-ligate broken ends across all phases (especially G1) at the cost of small junctional indels.',
+    cellCycleGated: hrBlocked,
+    gateWarningVi: hrBlocked
+      ? 'Giới hạn Chu kỳ tế bào: Pha G1/nguyên phân không có nhiễm sắc tử chị em nên HR không hoạt động—hãy chọn pha S/G2 hoặc NHEJ.'
+      : isG1 && pathwayId === 'nhej'
+        ? 'Lưu ý pha G1: NHEJ là con đường chủ yếu ở G1 và có thể tạo đột biến mất/thêm nhỏ (Indel) tại điểm hàn.'
+        : null,
+    gateWarningEn: hrBlocked
+      ? `Cell-Cycle Gate: Homologous Recombination (HR) requires a duplicated sister chromatid in S or G2 phase. Switch to S/G2 or choose NHEJ.`
+      : isG1 && pathwayId === 'nhej'
+        ? 'G1 Phase Note: NHEJ repairs DSBs without a sister template in G1, carrying a slight risk of micro-indel scars.'
+        : null,
+  };
+}

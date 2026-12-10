@@ -1,4 +1,9 @@
-import { computeGeneState, runScientificValidation } from './bioEngine';
+import {
+  computeDnaLesionRepairState,
+  computeEukaryoticSplicingState,
+  computeGeneState,
+  runScientificValidation,
+} from './bioEngine';
 import {
   ALL_ACTIVITY_IDS,
   CELLULAR_ACTIVITY_CATALOG,
@@ -23,6 +28,21 @@ import {
   PDB_EMDB_PROVENANCE,
   computeNuclearActivityTelemetry,
 } from './nuclearCatalog';
+import {
+  P6_REPAIR_PATHWAY_SPECS,
+  P6_REPLICATION_ACTIVITY,
+  P6_REPLICATION_STRUCTURE_IDS,
+} from './nuclearAdvancedP6';
+import {
+  P7_EUKARYOTIC_SPLICING_GENE,
+  P7_POLYMERASE_PATHWAY_COMPARISON,
+  P7_TRANSCRIPTION_STRUCTURE_IDS,
+} from './nuclearAdvancedP7';
+import {
+  P8_CELL_CYCLE_PHASES,
+  P8_CELL_CYCLE_STRUCTURE_IDS,
+  resolvePhaseFromProgress,
+} from './nuclearAdvancedP8';
 import type { EukaryoticValidationCheck } from './types';
 
 export function runEukaryoticValidationReport(): EukaryoticValidationCheck[] {
@@ -677,7 +697,141 @@ export function runEukaryoticValidationReport(): EukaryoticValidationCheck[] {
       : `MissingSids=${p5MissingSids.join(',')} | Cargos=${p5CargoIds.size}`,
   });
 
-  // 8. Cross-Module Integration Verification across ALL 10 modules (Wave 1 + Wave 2 + U1)
+  // 7h. P6 DNA Replication & 5 Repair Pathways (9 Stages, Proofreading, S/G2 Gating of HR vs NHEJ)
+  const p6Missing = P6_REPLICATION_STRUCTURE_IDS.filter(
+    (id) => !EUKARYOTIC_STRUCTURE_REGISTRY[id]
+  );
+  const p6RefDna = 'ATGGGTCGTAGCCTGATCGATGCCAATTGGCATCGT';
+  const hrInG1 = computeDnaLesionRepairState(p6RefDna, 'dsb_break', 'hr', 'g1', true);
+  const hrInS = computeDnaLesionRepairState(p6RefDna, 'dsb_break', 'hr', 's', true);
+  const nhejInG1 = computeDnaLesionRepairState(p6RefDna, 'dsb_break', 'nhej', 'g1', true);
+  const mmrNoProof = computeDnaLesionRepairState(p6RefDna, 'mismatch_gt', 'mmr', 's', false);
+  const p6Telemetry = computeNuclearActivityTelemetry('dna_replication_repair', 0.65, {
+    ...DEFAULT_ACTIVITY_PARAMS,
+    replicationLesion: 'uv_cpd_dimer',
+    repairPathway: 'ner',
+    cellCyclePhase: 's',
+  });
+  const p6Ok =
+    p6Missing.length === 0 &&
+    P6_REPLICATION_ACTIVITY.stages.length === 9 &&
+    P6_REPAIR_PATHWAY_SPECS.length === 5 &&
+    hrInG1.cellCycleGated &&
+    !hrInS.cellCycleGated &&
+    !nhejInG1.cellCycleGated &&
+    mmrNoProof.sequenceBefore5to3 !== mmrNoProof.sequenceAfter5to3 &&
+    p6Telemetry.activeStructureIds.includes('repair_ner');
+
+  checks.push({
+    id: 'p6_replication_proofreading_repair',
+    suite: 'u1_nuclear',
+    titleVi: 'P6 Nhân đôi DNA (9 Bước · 5′→3′) & 5 Cơ chế Sửa chữa (Khóa HR ở G1 / Bật NHEJ)',
+    titleEn: 'P6 DNA Replication (9 Stages · 5′→3′) · Proofreading · 5 Repair Pathways (G1 HR-Gating)',
+    status: p6Ok ? 'PASS' : 'FAIL',
+    expectedSummary:
+      '14 P6 nodes + 9 replication stages + 5 repair pathways + HR gated in G1 but unlocked in S/G2 + repair restores fidelity',
+    observedSummary: p6Ok
+      ? `14/14 nodes · 9 stages · 5 pathways · HR G1 gated=${hrInG1.cellCycleGated} vs S=${!hrInS.cellCycleGated}`
+      : `Missing=${p6Missing.join(',')} | HR_G1=${hrInG1.cellCycleGated} | HR_S=${hrInS.cellCycleGated}`,
+  });
+
+  // 7i. P7 Separated RNA Pol I/II/III, Interactive Alternative Splicing & Nuclear Basket QC
+  const p7Missing = P7_TRANSCRIPTION_STRUCTURE_IDS.filter(
+    (id) => !EUKARYOTIC_STRUCTURE_REGISTRY[id]
+  );
+  const spliceFull = computeEukaryoticSplicingState(
+    P7_EUKARYOTIC_SPLICING_GENE,
+    { exon2: true, exon3: true },
+    false
+  );
+  const spliceSkipped = computeEukaryoticSplicingState(
+    P7_EUKARYOTIC_SPLICING_GENE,
+    { exon2: false, exon3: false },
+    true
+  );
+  const p7QcWarn = computeNuclearActivityTelemetry('transcription_rna_processing', 0.9, {
+    ...DEFAULT_ACTIVITY_PARAMS,
+    activePolymerase: 'pol2',
+    rnaQcFaulty: true,
+  });
+  const p7Ok =
+    p7Missing.length === 0 &&
+    P7_POLYMERASE_PATHWAY_COMPARISON.length === 3 &&
+    spliceFull.polypeptide.length > spliceSkipped.polypeptide.length &&
+    spliceFull.matureMrnaRna5to3 !== spliceSkipped.matureMrnaRna5to3 &&
+    spliceSkipped.cappedAndTailedSummaryEn.includes('QC Failure') &&
+    Boolean(p7QcWarn.constraintWarningEn);
+
+  checks.push({
+    id: 'p7_transcription_pol_and_splicing',
+    suite: 'u1_nuclear',
+    titleVi: 'P7 Phiên mã Pol I/II/III · Cắt nối Chọn lọc Đổi Polypeptide · Kiểm soát QC Exosome',
+    titleEn: 'P7 Pol I/II/III Pathways · Alternative Splicing Protein Isoforms · RNA QC Exosome Gate',
+    status: p7Ok ? 'PASS' : 'FAIL',
+    expectedSummary:
+      '7 P7 nodes + 3 distinct Pol pathways + exon skipping alters mRNA & aa count + faulty QC routes to Nuclear Exosome',
+    observedSummary: p7Ok
+      ? `Full=${spliceFull.polypeptide.length} aa vs Skipped=${spliceSkipped.polypeptide.length} aa · QC block verified`
+      : `Missing=${p7Missing.join(',')} | FullAA=${spliceFull.polypeptide.length} | SkipAA=${spliceSkipped.polypeptide.length}`,
+  });
+
+  // 7j. P8 Nuclear Cell Cycle G1-S-G2-M, Mitotic NEBD (0% at Metaphase) & Animal vs Plant Cytokinesis
+  const p8Missing = P8_CELL_CYCLE_STRUCTURE_IDS.filter(
+    (id) => !EUKARYOTIC_STRUCTURE_REGISTRY[id]
+  );
+  const metaPhase = resolvePhaseFromProgress(0.72);
+  const teloPhase = resolvePhaseFromProgress(0.95);
+  const p8AnimalMeta = computeNuclearActivityTelemetry(
+    'nuclear_cell_cycle',
+    0.72,
+    DEFAULT_ACTIVITY_PARAMS,
+    'animal'
+  );
+  const p8PlantMeta = computeNuclearActivityTelemetry(
+    'nuclear_cell_cycle',
+    0.72,
+    DEFAULT_ACTIVITY_PARAMS,
+    'plant'
+  );
+  const animalCycleNodes = new Set(
+    getSubComponents('nucleus', 'animal', 'standard', 'leaf_mesophyll', false).map(
+      (n) => n.structureId
+    )
+  );
+  const plantCycleNodes = new Set(
+    getSubComponents('nucleus', 'plant', 'standard', 'leaf_mesophyll', false).map(
+      (n) => n.structureId
+    )
+  );
+  const p8Ok =
+    p8Missing.length === 0 &&
+    P8_CELL_CYCLE_PHASES.length === 8 &&
+    metaPhase.id === 'metaphase' &&
+    metaPhase.envelopeIntegrityPct === 0 &&
+    teloPhase.envelopeIntegrityPct === 100 &&
+    p8AnimalMeta.activeStructureIds.includes('dyn_animal_spindle_centrosome') &&
+    !p8AnimalMeta.activeStructureIds.includes('dyn_plant_phragmoplast_poles') &&
+    p8PlantMeta.activeStructureIds.includes('dyn_plant_phragmoplast_poles') &&
+    !p8PlantMeta.activeStructureIds.includes('dyn_animal_spindle_centrosome') &&
+    animalCycleNodes.has('dyn_animal_spindle_centrosome') &&
+    !animalCycleNodes.has('dyn_plant_phragmoplast_poles') &&
+    plantCycleNodes.has('dyn_plant_phragmoplast_poles') &&
+    !plantCycleNodes.has('dyn_animal_spindle_centrosome');
+
+  checks.push({
+    id: 'p8_cell_cycle_animal_vs_plant',
+    suite: 'u1_nuclear',
+    titleVi: 'P8 Chu kỳ Tế bào G1–S–G2–M · Tan Vỏ nhân NEBD 0% · Thoi Động vật vs Phragmoplast Thực vật',
+    titleEn: 'P8 Cell Cycle (8 Phases) · Metaphase NEBD 0% · Animal Centrosomes vs Plant Phragmoplast',
+    status: p8Ok ? 'PASS' : 'FAIL',
+    expectedSummary:
+      '6 P8 nodes + 8 phases + Metaphase NE=0% / Telophase NE=100% + strict Animal centrosome vs Plant phragmoplast separation',
+    observedSummary: p8Ok
+      ? `8/8 phases · Metaphase NE=${metaPhase.envelopeIntegrityPct}% -> Telophase=${teloPhase.envelopeIntegrityPct}% · Organism split verified`
+      : `Missing=${p8Missing.join(',')} | MetaNE=${metaPhase.envelopeIntegrityPct}`,
+  });
+
+  // 8. Cross-Module Integration Verification across ALL 13 modules (Wave 1 + Wave 2 + U1/P6-P8)
   const unresolvedRefs: string[] = [];
   ALL_ACTIVITY_IDS.forEach((pid) => {
     const def = CELLULAR_ACTIVITY_CATALOG[pid];

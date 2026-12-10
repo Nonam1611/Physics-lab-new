@@ -46,6 +46,11 @@ import {
   U1_NUCLEAR_ACTIVITIES,
   computeNuclearActivityTelemetry,
 } from './nuclearCatalog';
+import {
+  P6ReplicationRepairControls,
+  P7TranscriptionSplicingControls,
+  P8CellCycleTimelineControls,
+} from './NuclearAdvancedInteractivePanels';
 import type {
   CellularActivityId,
   CellularActivityParams,
@@ -1035,14 +1040,54 @@ export function NuclearSubSceneConsole({
           />
         )}
 
-      {/* Dual-Integrated U1 Nuclear Activity Simulation Engine */}
+      {/* P6 DNA Replication & 5-Pathway Repair Controls */}
+      {(focusScene === 'replication_repair' ||
+        activeNuclearActivity === 'dna_replication_repair') && (
+        <P6ReplicationRepairControls
+          cellKind={cellKind}
+          progress={progress}
+          params={params}
+          selectedStructureId={selectedStructureId}
+          onChangeParams={onChangeParams}
+          onChangeProgress={onChangeProgress}
+          onSelectStructure={onSelectStructure}
+          onOpenGenomeExplorer={onOpenGenomeExplorer}
+        />
+      )}
+
+      {/* P7 Pol I/II/III Transcription & Alternative Splicing Controls */}
+      {(focusScene === 'transcription_rna' ||
+        activeNuclearActivity === 'transcription_rna_processing') && (
+        <P7TranscriptionSplicingControls
+          params={params}
+          selectedStructureId={selectedStructureId}
+          onChangeParams={onChangeParams}
+          onSelectStructure={onSelectStructure}
+          onOpenGenomeExplorer={onOpenGenomeExplorer}
+        />
+      )}
+
+      {/* P8 Cell Cycle Dynamics Timeline (Animal vs Plant Division) */}
+      {(focusScene === 'cell_cycle_dynamics' ||
+        activeNuclearActivity === 'nuclear_cell_cycle') && (
+        <P8CellCycleTimelineControls
+          cellKind={cellKind}
+          progress={progress}
+          params={params}
+          onChangeProgress={onChangeProgress}
+          onChangeParams={onChangeParams}
+          onSelectStructure={onSelectStructure}
+        />
+      )}
+
+      {/* Dual-Integrated Nuclear Activity Simulation Engine (P2–P8) */}
       <div className="rounded-xl border border-emerald-500/25 bg-[#0A1224] p-3.5 text-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
           <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-amber-300">
             <Activity className="h-3.5 w-3.5" />
             <span>
               {isEn
-                ? 'U1 Nuclear Activity Simulations (Synced with Cellular Activities Tab)'
+                ? 'Nuclear Activity Simulations (Synced with Cellular Activities Tab)'
                 : 'Mô phỏng Hoạt động Nhân (Đồng bộ với Tab Hoạt động Tế bào)'}
             </span>
           </div>
@@ -1055,13 +1100,16 @@ export function NuclearSubSceneConsole({
           </button>
         </div>
 
-        {/* 3 U1 Nuclear Activity Selector */}
-        <div className="grid gap-1.5 sm:grid-cols-3">
+        {/* 6 Nuclear Activity Selector */}
+        <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
           {(
             [
               ['nuclear_transport', isEn ? '1. NPC & Ran-GTP Transport' : '1. Vận chuyển qua NPC & Ran'],
               ['chromatin_remodeling', isEn ? '2. Chromatin Remodeling' : '2. Tái cấu trúc Nhiễm sắc'],
               ['ribosome_biogenesis', isEn ? '3. 5-Stage Ribosome Biogenesis' : '3. Sinh tổng hợp Ribosome'],
+              ['dna_replication_repair', isEn ? '4. DNA Replication & Repair' : '4. Nhân đôi & Sửa chữa DNA'],
+              ['transcription_rna_processing', isEn ? '5. Pol I/II/III & Splicing' : '5. Phiên mã & Cắt nối RNA'],
+              ['nuclear_cell_cycle', isEn ? '6. Nuclear Cell Cycle G1–M' : '6. Chu kỳ Tế bào G1–M'],
             ] as const
           ).map(([id, lbl]) => (
             <button

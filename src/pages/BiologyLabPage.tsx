@@ -314,9 +314,22 @@ export function BiologyLabPage({
       chromatin_nucleosome: 'chrom_nucleosome',
       nucleolus_tripartite: 'nuc_nucleolus',
       nuclear_bodies: 'nuc_nucleoplasm',
+      replication_repair: 'dna_mcm_cmg_helicase',
+      transcription_rna: 'tx_pol_ii_holoenzyme',
+      cell_cycle_dynamics: 'dyn_mitotic_chromatid_pair',
     };
     const nextSid = defaultStructureMap[scene];
     setSelectedEukStructureId(nextSid);
+    if (scene === 'replication_repair') {
+      setActiveNuclearActivity('dna_replication_repair');
+      setActiveActivityId('dna_replication_repair');
+    } else if (scene === 'transcription_rna') {
+      setActiveNuclearActivity('transcription_rna_processing');
+      setActiveActivityId('transcription_rna_processing');
+    } else if (scene === 'cell_cycle_dynamics') {
+      setActiveNuclearActivity('nuclear_cell_cycle');
+      setActiveActivityId('nuclear_cell_cycle');
+    }
     setFocusPartReq((prev) => ({ partId: nextSid, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
@@ -359,7 +372,10 @@ export function BiologyLabPage({
     if (
       pid === 'nuclear_transport' ||
       pid === 'chromatin_remodeling' ||
-      pid === 'ribosome_biogenesis'
+      pid === 'ribosome_biogenesis' ||
+      pid === 'dna_replication_repair' ||
+      pid === 'transcription_rna_processing' ||
+      pid === 'nuclear_cell_cycle'
     ) {
       setActiveNuclearActivity(pid);
     }
@@ -1540,9 +1556,24 @@ export function BiologyLabPage({
               onSelectProcess={(id) => {
                 setIsPlaying(false);
                 setActiveActivityId(id);
+                if (
+                  id === 'nuclear_transport' ||
+                  id === 'chromatin_remodeling' ||
+                  id === 'ribosome_biogenesis' ||
+                  id === 'dna_replication_repair' ||
+                  id === 'transcription_rna_processing' ||
+                  id === 'nuclear_cell_cycle'
+                ) {
+                  setActiveNuclearActivity(id);
+                }
                 setProcessProgress(0.25);
               }}
               onChangeParams={setActivityParams}
+              onChangeProgress={(nextP) => {
+                setIsPlaying(false);
+                setProcessProgress(nextP);
+              }}
+              onOpenGenomeExplorer={handleSemanticZoomToGenome}
               onSwitchToPlantLeaf={() => {
                 setSpecimenId('plant_cell');
                 setPlantVariant('leaf_mesophyll');

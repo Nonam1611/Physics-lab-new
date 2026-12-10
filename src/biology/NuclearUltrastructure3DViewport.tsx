@@ -16,6 +16,11 @@ import {
   tagPartHierarchy,
   type BioPbrPreset,
 } from './threeStageHelper';
+import {
+  buildP6ReplicationAndRepair3D,
+  buildP7TranscriptionAndRna3D,
+  buildP8CellCycleDynamics3D,
+} from './nuclearAdvanced3dBuilders';
 import type {
   CameraMacroPreset,
   CellularActivityParams,
@@ -1882,7 +1887,70 @@ export function NuclearUltrastructure3DViewport({
       }
 
       // =========================================================================
-      // SCENE 7: ORGANIZED NUCLEOPLASM & NUCLEAR BODIES (U1.6)
+      // SCENE 7: P6 DNA REPLICATION & 5-PATHWAY REPAIR
+      // =========================================================================
+      if (sceneId === 'replication_repair') {
+        const bundle = buildP6ReplicationAndRepair3D({
+          cellKind: curCell,
+          isSoftwareGl,
+          clipPlanes,
+          bumpMap: bumpProt,
+        });
+        bundle.parts.forEach((pItem) =>
+          registerPart(pItem.partId, pItem.group, pItem.explodeOffset, {
+            shellFade: pItem.shellFade,
+            baseOpacity: pItem.baseOpacity,
+          })
+        );
+        bundle.extraObjects.forEach((obj) => modelRoot.add(obj));
+        updateDynamicCallback = (p, _m, prm) => bundle.updateTimeline(p, prm);
+        return;
+      }
+
+      // =========================================================================
+      // SCENE 8: P7 TRANSCRIPTION (POL I/II/III), LARIAT SPLICING & QC EXPORT
+      // =========================================================================
+      if (sceneId === 'transcription_rna') {
+        const bundle = buildP7TranscriptionAndRna3D({
+          cellKind: curCell,
+          isSoftwareGl,
+          clipPlanes,
+          bumpMap: bumpProt,
+        });
+        bundle.parts.forEach((pItem) =>
+          registerPart(pItem.partId, pItem.group, pItem.explodeOffset, {
+            shellFade: pItem.shellFade,
+            baseOpacity: pItem.baseOpacity,
+          })
+        );
+        bundle.extraObjects.forEach((obj) => modelRoot.add(obj));
+        updateDynamicCallback = (p, _m, prm) => bundle.updateTimeline(p, prm);
+        return;
+      }
+
+      // =========================================================================
+      // SCENE 9: P8 CELL CYCLE DYNAMICS (G1-S-G2-M · NEBD · ANIMAL VS PLANT)
+      // =========================================================================
+      if (sceneId === 'cell_cycle_dynamics') {
+        const bundle = buildP8CellCycleDynamics3D({
+          cellKind: curCell,
+          isSoftwareGl,
+          clipPlanes,
+          bumpMap: bumpProt,
+        });
+        bundle.parts.forEach((pItem) =>
+          registerPart(pItem.partId, pItem.group, pItem.explodeOffset, {
+            shellFade: pItem.shellFade,
+            baseOpacity: pItem.baseOpacity,
+          })
+        );
+        bundle.extraObjects.forEach((obj) => modelRoot.add(obj));
+        updateDynamicCallback = (p, _m, prm) => bundle.updateTimeline(p, prm);
+        return;
+      }
+
+      // =========================================================================
+      // SCENE 10: ORGANIZED NUCLEOPLASM & NUCLEAR BODIES (U1.6)
       // =========================================================================
       const territoryGrp = new THREE.Group();
       const terrColors = ['#8B5CF6', '#3B82F6', '#06B6D4', '#6366F1'];
@@ -2399,9 +2467,25 @@ export function NuclearUltrastructure3DViewport({
                     ? isEn
                       ? 'Reference Tripartite Nucleolus: rDNA Pol I (FC) → Pre-rRNA cleavage (DFC) → Pre-40S/60S subunit assembly (GC).'
                       : 'Mô hình tham chiếu 3 vùng Hạch nhân: rDNA/Pol I (FC) → Chế biến tiền-rRNA (DFC) → Lắp ráp 40S/60S (GC).'
-                    : isEn
-                      ? 'Double Nuclear Envelope (~20–40 nm lumen continuous with Rough ER), fibrous Lamina meshwork, 8-fold NPCs, and non-membranous Nuclear Bodies.'
-                      : 'Vỏ nhân kép (~20–40 nm thông với RER), Lá nhân sợi không màng, NPC 8 cánh và các Thể nhân tách pha.'}
+                    : focusScene === 'replication_repair'
+                      ? isEn
+                        ? 'Semiconservative 5′→3′ Replication Fork: CMG Helicase unwinds multiple origins; Pol ε synthesizes continuous leading strand while Pol α/δ build Okazaki fragments; 5 distinct DNA repair modules.'
+                        : 'Chạc chữ Y bán bảo toàn 5′→3′: CMG mở xoắn đa điểm khởi đầu; Pol ε tổng hợp liên tục, Pol α/δ tạo đoạn Okazaki; 5 cơ chế sửa DNA riêng biệt.'
+                      : focusScene === 'transcription_rna'
+                        ? isEn
+                          ? 'Pol I (FC rDNA) vs Pol II (Euchromatin pre-mRNA + 5′-m7G cap + U1–U6 spliceosome + poly-A + Basket QC) vs Pol III (Extranucleolar 5S rRNA & tRNA).'
+                          : 'Tách biệt Pol I (FC rDNA), Pol II (tiền-mRNA + mũ 5′-m7G + Spliceosome + poly-A + kiểm duyệt QC) và Pol III (5S rRNA ngoài hạch nhân & tRNA).'
+                        : focusScene === 'cell_cycle_dynamics'
+                          ? cellKind === 'plant'
+                            ? isEn
+                              ? 'Plant Mitosis: Acentriolar spindle poles + Preprophase Band + NEBD phosphorylation + Phragmoplast Golgi Cell Plate forming new cell wall.'
+                              : 'Nguyên phân Thực vật: Cực thoi không trung tử + Đai tiền kỳ đầu + Tan vỏ nhân NEBD + Phragmoplast & Đĩa tế bào mọc từ tâm.'
+                            : isEn
+                              ? 'Animal Mitosis: Centriolar Centrosomes + NEBD Lamin A/C/B & NPC disassembly + Separase Cohesin cleavage + Actin–Myosin cleavage furrow.'
+                              : 'Nguyên phân Động vật: Trung thể có trung tử + Phá vỡ Lamin A/C/B & NPC + Separase cắt Cohesin + Thắt eo Actin–Myosin.'
+                          : isEn
+                            ? 'Double Nuclear Envelope (~20–40 nm lumen continuous with Rough ER), fibrous Lamina meshwork, 8-fold NPCs, and non-membranous Nuclear Bodies.'
+                            : 'Vỏ nhân kép (~20–40 nm thông với RER), Lá nhân sợi không màng, NPC 8 cánh và các Thể nhân tách pha.'}
           </div>
         </div>
       )}

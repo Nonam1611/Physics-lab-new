@@ -33,6 +33,13 @@ export const DEFAULT_ACTIVITY_PARAMS: CellularActivityParams = {
   histoneAcetylated: true,
   histoneH1Bound: false,
   remodelingAction: 'none',
+  replicationLesion: 'none',
+  repairPathway: 'mmr',
+  proofreadingEnabled: true,
+  activePolymerase: 'pol2',
+  includedOptionalExons: { exon2: true, exon3: true },
+  rnaQcFaulty: false,
+  cellCyclePhase: 's',
 };
 
 export const CELLULAR_ACTIVITY_CATALOG: Record<
@@ -930,6 +937,9 @@ export const U1_NUCLEAR_ACTIVITY_IDS: NuclearActivityKind[] = [
   'nuclear_transport',
   'chromatin_remodeling',
   'ribosome_biogenesis',
+  'dna_replication_repair',
+  'transcription_rna_processing',
+  'nuclear_cell_cycle',
 ];
 
 export const ALL_ACTIVITY_IDS: CellularActivityId[] = [
@@ -961,7 +971,10 @@ export function computeCellularActivityTelemetry(
   if (
     processId === 'nuclear_transport' ||
     processId === 'chromatin_remodeling' ||
-    processId === 'ribosome_biogenesis'
+    processId === 'ribosome_biogenesis' ||
+    processId === 'dna_replication_repair' ||
+    processId === 'transcription_rna_processing' ||
+    processId === 'nuclear_cell_cycle'
   ) {
     return computeNuclearActivityTelemetry(processId, progress, params, params.cellKind);
   }

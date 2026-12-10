@@ -1,3 +1,21 @@
+import {
+  P6_PDB_PROVENANCE,
+  P6_REPLICATION_ACTIVITY,
+  P6_REPLICATION_NODES,
+  computeP6ReplicationTelemetry,
+} from './nuclearAdvancedP6';
+import {
+  P7_PDB_PROVENANCE,
+  P7_TRANSCRIPTION_ACTIVITY,
+  P7_TRANSCRIPTION_NODES,
+  computeP7TranscriptionTelemetry,
+} from './nuclearAdvancedP7';
+import {
+  P8_CELL_CYCLE_ACTIVITY,
+  P8_CELL_CYCLE_NODES,
+  P8_PDB_PROVENANCE,
+  computeP8CellCycleTelemetry,
+} from './nuclearAdvancedP8';
 import type {
   CellularActivityDefinition,
   CellularActivityId,
@@ -112,6 +130,9 @@ export const PDB_EMDB_PROVENANCE: Record<string, PdbEmdbCitation> = {
     organism: 'Homo sapiens',
     url: 'https://www.rcsb.org/structure/8A43',
   },
+  ...P6_PDB_PROVENANCE,
+  ...P7_PDB_PROVENANCE,
+  ...P8_PDB_PROVENANCE,
 };
 
 export const NPC_ARCHITECTURAL_PART_IDS = [
@@ -629,6 +650,9 @@ export const NUCLEAR_FOCUS_SCENES: Array<{
   { id: 'chromatin_nucleosome', labelVi: 'Chất nhiễm sắc · DNA', labelEn: 'Chromatin & DNA', structureId: 'nuc_chromatin' },
   { id: 'nucleolus_tripartite', labelVi: 'Hạch nhân (FC/DFC/GC)', labelEn: 'Nucleolus', structureId: 'nuc_nucleolus' },
   { id: 'nuclear_bodies', labelVi: 'Thể nhân & Dịch nhân', labelEn: 'Nuclear Bodies', structureId: 'nuc_nucleoplasm' },
+  { id: 'replication_repair', labelVi: 'Nhân đôi & Sửa DNA (P6)', labelEn: 'Replication & Repair (P6)', structureId: 'dna_mcm_cmg_helicase' },
+  { id: 'transcription_rna', labelVi: 'Phiên mã & Cắt nối (P7)', labelEn: 'Transcription & RNA (P7)', structureId: 'tx_pol_ii_holoenzyme' },
+  { id: 'cell_cycle_dynamics', labelVi: 'Chu kỳ & Phân bào (P8)', labelEn: 'Cell Cycle & Mitosis (P8)', structureId: 'dyn_mitotic_chromatid_pair' },
 ];
 
 export interface P5PathwayStepSpec {
@@ -889,6 +913,9 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
       'nuc_chromatin',
       'nuc_nucleolus',
       'nuc_nucleoplasm',
+      'dyn_animal_spindle_centrosome',
+      'dyn_plant_phragmoplast_poles',
+      'dyn_daughter_nuclei_reassembly',
     ],
     level: 2,
     structureType: 'nucleus_component',
@@ -921,6 +948,9 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
       'nuclear_transport',
       'chromatin_remodeling',
       'ribosome_biogenesis',
+      'dna_replication_repair',
+      'transcription_rna_processing',
+      'nuclear_cell_cycle',
       'cell_signaling',
     ],
     relatedStructureIds: ['rough_er', 'ribosomes', 'cytoskeleton'],
@@ -1141,6 +1171,7 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
       'npc_membrane_nups',
       'npc_scaffold_rings',
       'npc_ran_transport_complex',
+      'tx_nxf1_qc_export',
     ],
     level: 3,
     structureType: 'molecular_complex',
@@ -1770,6 +1801,25 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
       'chrom_euchromatin',
       'chrom_heterochromatin',
       'chrom_histone_tails',
+      'dna_origin_orc_cdc6_cdt1',
+      'dna_mcm_cmg_helicase',
+      'dna_topoisomerase',
+      'dna_rpa_ssb',
+      'dna_pol_alpha_primase',
+      'dna_pol_epsilon_leading',
+      'dna_pol_delta_lagging',
+      'dna_pcna_rfc_clamp',
+      'dna_ligase_i_okazaki',
+      'repair_mmr',
+      'repair_ber',
+      'repair_ner',
+      'repair_hr',
+      'repair_nhej',
+      'tx_pol_ii_holoenzyme',
+      'tx_gtf_mediator',
+      'dyn_cohesin_ring',
+      'dyn_condensin_mitotic',
+      'dyn_mitotic_chromatid_pair',
     ],
     level: 3,
     structureType: 'molecular_complex',
@@ -2508,6 +2558,10 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
       'nuc_body_speckles',
       'nuc_body_cajal',
       'nuc_body_pml',
+      'tx_capping_complex',
+      'tx_spliceosome_u_snrnps',
+      'tx_cleavage_polya',
+      'tx_pol_iii_trna_loci',
     ],
     level: 3,
     structureType: 'substructure',
@@ -2667,6 +2721,9 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     plantSpecificNoteVi: 'Ở thực vật, các thể nhân tách pha (như photobodies phytochrome) thực hiện điều hòa ánh sáng và đáp ứng stress tương đồng.',
     plantSpecificNoteEn: 'Plants organize analogous nuclear photobodies and stress condensates instead of vertebrate PML.',
   },
+  ...P6_REPLICATION_NODES,
+  ...P7_TRANSCRIPTION_NODES,
+  ...P8_CELL_CYCLE_NODES,
 };
 
 export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivityDefinition> = {
@@ -3095,6 +3152,9 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
     scientificRefVi: SGK_U1_VI,
     scientificRefEn: SGK_U1_EN,
   },
+  dna_replication_repair: P6_REPLICATION_ACTIVITY,
+  transcription_rna_processing: P7_TRANSCRIPTION_ACTIVITY,
+  nuclear_cell_cycle: P8_CELL_CYCLE_ACTIVITY,
 };
 
 export interface NuclearTelemetryMetric {
@@ -3119,12 +3179,25 @@ export interface NuclearActivityTelemetryResult {
   constraintWarningEn: string | null;
 }
 
+const DEFAULT_EUK_FORK_DNA_5TO3 = 'ATGGGTCGTAGCCTGATCGATGCCAATTGGCATCGT';
+
 export function computeNuclearActivityTelemetry(
   kind: NuclearActivityKind,
   progress: number,
   params: CellularActivityParams,
-  cellKind: EukaryoticCellKind = params.cellKind
+  cellKind: EukaryoticCellKind = params.cellKind,
+  referenceSeq5to3: string = DEFAULT_EUK_FORK_DNA_5TO3
 ): NuclearActivityTelemetryResult {
+  if (kind === 'dna_replication_repair') {
+    return computeP6ReplicationTelemetry(progress, params, cellKind, referenceSeq5to3);
+  }
+  if (kind === 'transcription_rna_processing') {
+    return computeP7TranscriptionTelemetry(progress, params, cellKind);
+  }
+  if (kind === 'nuclear_cell_cycle') {
+    return computeP8CellCycleTelemetry(progress, params, cellKind);
+  }
+
   const clampedP = Math.max(0, Math.min(1, progress));
   const def = U1_NUCLEAR_ACTIVITIES[kind];
   const stage =

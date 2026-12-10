@@ -12,6 +12,11 @@ import {
   type P5PathwayStepSpec,
 } from './nuclearCatalog';
 import { NuclearIntegratedFlowPanel } from './NuclearExplorerControls';
+import {
+  P6ReplicationRepairControls,
+  P7TranscriptionSplicingControls,
+  P8CellCycleTimelineControls,
+} from './NuclearAdvancedInteractivePanels';
 import type {
   CellSignalingMode,
   CellularActivityId,
@@ -39,6 +44,8 @@ interface CellularActivityPanelProps {
   onSelectFlowStep?: (step: P5PathwayStepSpec) => void;
   onSelectProcess: (id: CellularActivityId) => void;
   onChangeParams: (next: CellularActivityParams) => void;
+  onChangeProgress?: (next: number) => void;
+  onOpenGenomeExplorer?: (locusSymbol?: string) => void;
   onSwitchToPlantLeaf: () => void;
   onSwitchToAnimalCell: () => void;
   onInspectOrganelle: (structureId: string) => void;
@@ -56,6 +63,8 @@ export function CellularActivityPanel({
   onSelectFlowStep,
   onSelectProcess,
   onChangeParams,
+  onChangeProgress,
+  onOpenGenomeExplorer,
   onSwitchToPlantLeaf,
   onSwitchToAnimalCell,
   onInspectOrganelle,
@@ -755,6 +764,38 @@ export function CellularActivityPanel({
           </div>
         )}
 
+        {processId === 'dna_replication_repair' && (
+          <P6ReplicationRepairControls
+            cellKind={activeCellKind}
+            progress={progress}
+            params={params}
+            onChangeParams={onChangeParams}
+            onChangeProgress={onChangeProgress}
+            onSelectStructure={onInspectOrganelle}
+            onOpenGenomeExplorer={onOpenGenomeExplorer}
+          />
+        )}
+
+        {processId === 'transcription_rna_processing' && (
+          <P7TranscriptionSplicingControls
+            params={params}
+            onChangeParams={onChangeParams}
+            onSelectStructure={onInspectOrganelle}
+            onOpenGenomeExplorer={onOpenGenomeExplorer}
+          />
+        )}
+
+        {processId === 'nuclear_cell_cycle' && (
+          <P8CellCycleTimelineControls
+            cellKind={activeCellKind}
+            progress={progress}
+            params={params}
+            onChangeProgress={(nextP) => onChangeProgress?.(nextP)}
+            onChangeParams={onChangeParams}
+            onSelectStructure={onInspectOrganelle}
+          />
+        )}
+
         {/* Clickable Organelle & Sub-Structure Links */}
         <div className="border-t border-slate-800 pt-2.5">
           <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
@@ -809,7 +850,8 @@ export function CellularActivityPanel({
       {(processId === 'ribosome_biogenesis' ||
         processId === 'nuclear_transport' ||
         processId === 'chromatin_remodeling' ||
-        processId === 'gene_expression') &&
+        processId === 'gene_expression' ||
+        processId === 'transcription_rna_processing') &&
         onChangeP5ActiveFlow &&
         onChangeP5TrackCargo && (
           <NuclearIntegratedFlowPanel
