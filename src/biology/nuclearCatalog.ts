@@ -1,5 +1,6 @@
 import type {
   CellularActivityDefinition,
+  CellularActivityId,
   CellularActivityParams,
   ChromatinDrillLevel,
   DataConfidenceLevel,
@@ -8,6 +9,10 @@ import type {
   HistoneModificationKey,
   NuclearActivityKind,
   NuclearFocusSceneId,
+  NpcMolecularCategory,
+  NpcTransportDirection,
+  P5PathwayFlowId,
+  P5TrackableCargoId,
 } from './types';
 
 const SGK_U1_VI =
@@ -109,6 +114,133 @@ export const PDB_EMDB_PROVENANCE: Record<string, PdbEmdbCitation> = {
   },
 };
 
+export const NPC_ARCHITECTURAL_PART_IDS = [
+  'npc_cytoplasmic_filaments',
+  'npc_cytoplasmic_ring',
+  'npc_outer_scaffold',
+  'npc_inner_ring',
+  'npc_central_channel',
+  'npc_fg_nucleoporins',
+  'npc_nuclear_basket',
+  'npc_nuclear_ring',
+  'npc_membrane_nups',
+] as const;
+
+export const NPC_MOLECULAR_CATEGORY_LABELS: Record<
+  NpcMolecularCategory,
+  { labelVi: string; labelEn: string; colorClass: string }
+> = {
+  scaffold_nup: {
+    labelVi: 'A. Nucleoporin Giàn khung (Scaffold)',
+    labelEn: 'A. Scaffold Nucleoporins',
+    colorClass: 'border-cyan-500/40 bg-cyan-500/12 text-cyan-200',
+  },
+  fg_nup: {
+    labelVi: 'B. FG-Nucleoporin (Rối nội tại)',
+    labelEn: 'B. FG-Nucleoporins',
+    colorClass: 'border-emerald-500/40 bg-emerald-500/12 text-emerald-200',
+  },
+  membrane_nup: {
+    labelVi: 'C. Nucleoporin Xuyên màng (POMs)',
+    labelEn: 'C. Membrane-Associated Nups',
+    colorClass: 'border-indigo-500/40 bg-indigo-500/12 text-indigo-200',
+  },
+  transport_factor: {
+    labelVi: 'D. Protein Vận chuyển & Điều phối',
+    labelEn: 'D. Transport-Associated Proteins',
+    colorClass: 'border-amber-500/40 bg-amber-500/12 text-amber-200',
+  },
+};
+
+export const NPC_SPECIES_DIFFERENCES_NOTE_VI =
+  'Lưu ý tiến hóa đa loài: Dù đối xứng bát giác được bảo tồn ở sinh vật nhân thực, thành phần phân tử NPC khác biệt giữa các giới (ví dụ động vật có xương sống dùng POM121 + Nup358/RanBP2 + Nup153; thực vật thiếu POM121/Nup358 và dùng gp210, NDC1, Nup136 tương đồng).';
+export const NPC_SPECIES_DIFFERENCES_NOTE_EN =
+  'Cross-species NPC note: While 8-fold rotational symmetry is conserved across eukaryotes, subunit composition varies across lineages (e.g., vertebrates use POM121 and Nup358/RanBP2; plants lack POM121/Nup358 and deploy gp210, NDC1, and plant Nup136).';
+
+export interface NpcTransportModuleSpec {
+  id: NpcTransportDirection;
+  code: string;
+  titleVi: string;
+  titleEn: string;
+  cargoVi: string;
+  cargoEn: string;
+  receptorVi: string;
+  receptorEn: string;
+  nupsVi: string;
+  nupsEn: string;
+  directionLabelVi: string;
+  directionLabelEn: string;
+  kineticsNoteVi: string;
+  kineticsNoteEn: string;
+}
+
+export const NPC_TRANSPORT_4_MODULES: NpcTransportModuleSpec[] = [
+  {
+    id: 'passive_small',
+    code: 'A',
+    titleVi: 'Module A: Khuếch tán thụ động',
+    titleEn: 'Module A: Passive Transport',
+    cargoVi: 'Ion, đường, protein nhỏ (<40 kDa)',
+    cargoEn: 'Ions, metabolites & small solutes (<40 kDa)',
+    receptorVi: 'Không cần thụ thể',
+    receptorEn: 'None (receptor-independent)',
+    nupsVi: 'Sàng kỵ nước FG-Nup (Nup98/Nup62)',
+    nupsEn: 'FG-Nup central hydrogel mesh',
+    directionLabelVi: 'Hai chiều (Cytosol ↔ Nucleus)',
+    directionLabelEn: 'Bidirectional (Cytosol ↔ Nucleus)',
+    kineticsNoteVi: '*Minh họa: ~500–1,000 phân tử/NPC/giây khi <40 kDa; giảm mạnh >40 kDa.',
+    kineticsNoteEn: '*Illustrative kinetics: rapid diffusion below ~40 kDa; steep steric exclusion above 40 kDa.',
+  },
+  {
+    id: 'import',
+    code: 'B',
+    titleVi: 'Module B: Nhập nhân (NLS)',
+    titleEn: 'Module B: Nuclear Import (NLS)',
+    cargoVi: 'Protein mang tín hiệu NLS (Histone, Pol II)',
+    cargoEn: 'NLS-bearing proteins (Histones, Pol II)',
+    receptorVi: 'Importin-α/β + Ran-GTP giải phóng trong nhân',
+    receptorEn: 'Importin-α/β + nuclear Ran-GTP release',
+    nupsVi: 'Nup358/Sợi bào tương → Lưới FG-Nup → Nup153',
+    nupsEn: 'Cytoplasmic filaments → FG-Nup mesh → Nuclear basket',
+    directionLabelVi: 'Một chiều: Bào tương → Nhân',
+    directionLabelEn: 'Unidirectional: Cytosol → Nucleus',
+    kineticsNoteVi: '*Minh họa: quá cảnh ~5–20 ms/phức hệ; tiêu tốn 1 GTP/chu trình tái chế Ran.',
+    kineticsNoteEn: '*Illustrative kinetics: ~5–20 ms pore transit; ~1 Ran-GTP hydrolyzed per Importin cycle.',
+  },
+  {
+    id: 'export',
+    code: 'C',
+    titleVi: 'Module C: Xuất nhân (NES)',
+    titleEn: 'Module C: Nuclear Export (NES)',
+    cargoVi: 'Protein NES & Tiểu đơn vị Tiền-Ribosome',
+    cargoEn: 'NES proteins & Pre-40S/Pre-60S subunits',
+    receptorVi: 'Exportin (CRM1/XPO1) + Ran-GTP đồng liên kết',
+    receptorEn: 'Exportin (CRM1/XPO1) + obligate Ran-GTP',
+    nupsVi: 'Giỏ nhân Tpr/Nup153 → Lưới FG-Nup → RanGAP1',
+    nupsEn: 'Nuclear basket → FG-Nup mesh → Cytoplasmic RanGAP1',
+    directionLabelVi: 'Một chiều: Nhân → Bào tương',
+    directionLabelEn: 'Unidirectional: Nucleus → Cytosol',
+    kineticsNoteVi: '*Minh họa: tách phức hệ ngay tại sợi bào tương nhờ RanGAP thủy phân Ran-GTP.',
+    kineticsNoteEn: '*Illustrative kinetics: RanGAP-triggered GTP hydrolysis disassembles export complex at cytosol exit.',
+  },
+  {
+    id: 'rna_export',
+    code: 'D',
+    titleVi: 'Module D: Xuất khẩu RNA / RNP',
+    titleEn: 'Module D: RNA / RNP Export',
+    cargoVi: 'mRNA trưởng thành đóng gói mRNP (5′ cap + poly-A)',
+    cargoEn: 'Processed mRNP complex (spliced mRNA + EJC)',
+    receptorVi: 'NXF1/NXT1 (TREX) + Helicase Dbp5 tại cửa ra',
+    receptorEn: 'NXF1/NXT1 dimer + cytosolic Dbp5 ATP-helicase',
+    nupsVi: 'Giỏ nhân (kiểm soát chất lượng) → FG-Nup → Nup214/Dbp5',
+    nupsEn: 'Nuclear basket QC → FG-Nup mesh → Nup214/Gle1/Dbp5',
+    directionLabelVi: 'Một chiều: Nhân → Bào tương (Phụ thuộc ATP-Dbp5)',
+    directionLabelEn: 'Unidirectional: Nucleus → Cytosol (ATP-Dbp5)',
+    kineticsNoteVi: '*Minh họa: phần lớn mRNA dùng NXF1/NXT1 + Dbp5 (không dùng Ran-GTP trực tiếp như CRM1).',
+    kineticsNoteEn: '*Illustrative kinetics: bulk mRNA relies on NXF1/NXT1 & cytoplasmic Dbp5 ATP remodeling rather than Ran-GTP.',
+  },
+];
+
 export interface ChromatinDrillLevelSpec {
   level: ChromatinDrillLevel;
   structureId: string;
@@ -202,15 +334,15 @@ export const CHROMATIN_7_LEVELS: ChromatinDrillLevelSpec[] = [
   {
     level: 6,
     structureId: 'chrom_euchromatin',
-    scaleLabel: '~10–30 nm · Động học',
-    titleVi: '6. Sợi Chất nhiễm sắc: Nguyên nhiễm sắc vs. Dị nhiễm sắc',
-    titleEn: '6. Chromatin Fibers: Open Euchromatin vs. Condensed Heterochromatin',
+    scaleLabel: '~5–24 nm · Động học',
+    titleVi: '6. Sợi Chất nhiễm sắc (~5–24 nm Động): Nguyên nhiễm sắc vs. Dị nhiễm sắc',
+    titleEn: '6. Heterogeneous Chromatin Fibers (~5–24 nm): Euchromatin vs. Heterochromatin',
     shortLabelVi: '6. Sợi Nhiễm sắc',
     shortLabelEn: '6. Chromatin Fibers',
     summaryVi:
-      'Trong nhân sống tồn tại chuỗi nucleosome linh hoạt ("chuỗi hạt 10 nm") nén thành các cụm đóng gói: Nguyên nhiễm sắc (giãn, dễ phiên mã) và Dị nhiễm sắc (cô đặc, ít phiên mã).',
+      'Trong nhân sống (Ou et al., Science 2017), chất nhiễm sắc tồn tại dưới dạng chuỗi nucleosome linh hoạt đường kính ~5–24 nm xếp thành cụm mật độ khác nhau—KHÔNG phải ống xoắn 30 nm cứng nhắc đồng nhất: Nguyên nhiễm sắc thoáng mở vs. Dị nhiễm sắc nén chặt.',
     summaryEn:
-      'Interphase chromatin dynamically alternates between open, transcriptionally permissive euchromatin and tightly compacted, repressed heterochromatin.',
+      'In living interphase nuclei (Ou et al., Science 2017), chromatin organizes into flexible, heterogeneous ~5–24 nm nucleosome chains and clutches—rather than a uniform rigid 30-nm solenoid: open euchromatin vs. condensed heterochromatin.',
     confidence: 'literature_derived',
   },
   {
@@ -299,6 +431,191 @@ export const HISTONE_TAIL_MOD_SPECS: HistoneModificationSpec[] = [
   },
 ];
 
+export const INDIVIDUAL_HISTONE_IDS = [
+  'chrom_histone_h2a',
+  'chrom_histone_h2b',
+  'chrom_histone_h3',
+  'chrom_histone_h4',
+  'chrom_histone_h1',
+] as const;
+
+export const NUCLEOSOME_EDUCATIONAL_ORDER_NOTE_VI =
+  'Lưu ý Trình tự Lắp ráp Sinh học vs. Sư phạm: Trình tự 8 bước dưới đây được sắp xếp để dễ quan sát từ DNA → Lõi tám → H1. Thực tế trong tế bào (nhờ chaperone CAF-1/ASF1/NAP1), tetramer (H3–H4)₂ bám vào DNA trước tiên, sau đó hai dimer H2A–H2B mới gắn bổ sung tạo nucleosome hoàn chỉnh.';
+export const NUCLEOSOME_EDUCATIONAL_ORDER_NOTE_EN =
+  'Pedagogical vs. In-Vivo Assembly Note: These 8 stages follow a clear visual learning progression (DNA → Octamer → H1). In living cells, histone chaperones (ASF1/CAF-1/NAP1) first deposit the (H3–H4)₂ tetramer onto DNA before adding two flanking H2A–H2B dimers.';
+
+export const CHROMATIN_FIBER_DISCLAIMER_VI =
+  'Minh họa đa tỷ lệ (~5–24 nm động): Hiển thị chuỗi hạt nucleosome linh hoạt không đồng nhất trong nhân sống (tránh mô hình "sợi 30 nm cứng đồng nhất" chỉ gặp ở điều kiện ống nghiệm muối cao).';
+export const CHROMATIN_FIBER_DISCLAIMER_EN =
+  'Heterogeneous Interphase Chromatin (~5–24 nm): Models flexible, irregular nucleosome chains/clutches observed in situ (ChromEMT), rather than an idealized rigid 30-nm solenoid artifact.';
+
+export interface NucleosomeBuilderStageSpec {
+  stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  structureId: string;
+  chromatinLevel: ChromatinDrillLevel;
+  titleVi: string;
+  titleEn: string;
+  captionVi: string;
+  captionEn: string;
+}
+
+export const NUCLEOSOME_BUILDER_8_STAGES: NucleosomeBuilderStageSpec[] = [
+  {
+    stage: 1,
+    structureId: 'chrom_dna_helix',
+    chromatinLevel: 1,
+    titleVi: 'Bước 1 · Chuỗi xoắn kép B-DNA',
+    titleEn: 'Stage 1 · B-dsDNA Double Helix',
+    captionVi: 'Hai mạch đối song tích điện âm (−) với rãnh lớn (major) và rãnh nhỏ (minor) bất đối xứng, cặp base A=T / G≡C.',
+    captionEn: 'Antiparallel negatively charged dsDNA showing asymmetric major/minor grooves and complementary A=T / G≡C rungs.',
+  },
+  {
+    stage: 2,
+    structureId: 'chrom_histone_core',
+    chromatinLevel: 2,
+    titleVi: 'Bước 2 · 4 Histone Lõi (H2A, H2B, H3, H4)',
+    titleEn: 'Stage 2 · Core Histones (H2A, H2B, H3, H4)',
+    captionVi: 'Bốn protein giàu Lysine/Arginine (+) với mô-đun gấp cuộn histone-fold. Có thể chọn/ẩn từng histone riêng lẻ.',
+    captionEn: 'Four basic (+) Lys/Arg-rich core proteins bearing three-helix histone-fold domains. Toggle individual histones below.',
+  },
+  {
+    stage: 3,
+    structureId: 'chrom_histone_octamer',
+    chromatinLevel: 3,
+    titleVi: 'Bước 3 · Lõi Tám Histone Octamer',
+    titleEn: 'Stage 3 · Assembled Histone Octamer',
+    captionVi: '1 tetramer (H3–H4)₂ trung tâm kết hợp 2 dimer H2A–H2B tạo lõi hình đĩa trụ đường kính ~6.5 nm cùng các đuôi biểu sinh.',
+    captionEn: 'Central (H3–H4)₂ tetramer flanked by two H2A–H2B dimers forming a ~6.5 nm spool with projecting N-terminal tails.',
+  },
+  {
+    stage: 4,
+    structureId: 'chrom_nucleosome',
+    chromatinLevel: 4,
+    titleVi: 'Bước 4 · Gắn & Uốn Tĩnh Điện DNA',
+    titleEn: 'Stage 4 · Electrostatic DNA Docking',
+    captionVi: 'Rãnh nhỏ giàu điện âm của DNA hút bám vào các gốc Arginine (+) dọc 14 điểm xoắn ốc trên bề mặt octamer.',
+    captionEn: 'Negatively charged DNA phosphate backbone bends into 14 minor-groove arginine pockets on the octamer ramp.',
+  },
+  {
+    stage: 5,
+    structureId: 'chrom_nucleosome',
+    chromatinLevel: 4,
+    titleVi: 'Bước 5 · Hạt lõi Nucleosome (147 bp)',
+    titleEn: 'Stage 5 · 147-bp Nucleosome Core Particle',
+    captionVi: '147 cặp base DNA quấn ~1.65 vòng xoắn trái quanh lõi tám (PDB 1KX5). Bật "Tách DNA" để quan sát khoảng hở bề mặt.',
+    captionEn: '147 bp of B-dsDNA wraps ~1.65 left-handed superhelical turns around the octamer (PDB 1KX5). Use "Separate DNA" to unwrap.',
+  },
+  {
+    stage: 6,
+    structureId: 'chrom_linker_h1',
+    chromatinLevel: 5,
+    titleVi: 'Bước 6 · DNA Cầu nối (~20–80 bp)',
+    titleEn: 'Stage 6 · Linker DNA & Active Locus',
+    captionVi: 'Đoạn DNA cầu nối kéo dài giữa các hạt lõi; đây là vùng thuận lợi cho nhân tố phiên mã và SWI/SNF tiếp cận.',
+    captionEn: 'Variable ~20–80 bp linker DNA spans adjacent cores, exposing regulatory elements for transcription factor binding.',
+  },
+  {
+    stage: 7,
+    structureId: 'chrom_histone_h1',
+    chromatinLevel: 5,
+    titleVi: 'Bước 7 · Chromatosome + Histone H1',
+    titleEn: 'Stage 7 · H1-Locked Chromatosome',
+    captionVi: 'Histone H1 khóa tại trục đối xứng dyad, bảo vệ ~166 bp DNA và kéo khép góc hai nhánh DNA cầu nối (PDB 4QLC / 5NL0).',
+    captionEn: 'Linker Histone H1 seals the DNA entry/exit dyad (~166 bp protected), stabilizing higher-order clustering (PDB 4QLC/5NL0).',
+  },
+  {
+    stage: 8,
+    structureId: 'chrom_euchromatin',
+    chromatinLevel: 6,
+    titleVi: 'Bước 8 · Miền Nhiễm sắc ~5–24 nm Động',
+    titleEn: 'Stage 8 · Dynamic ~5–24 nm Chromatin Domains',
+    captionVi: 'So sánh song song Nguyên nhiễm sắc mở (HAT Ac+) vs. Dị nhiễm sắc nén chặt (H1 + H3K9me3) & tác động SWI/SNF.',
+    captionEn: 'Compare open acetylated euchromatin vs. H1/H3K9me3-compacted heterochromatin clutches and ATP-dependent remodeling.',
+  },
+];
+
+export const CHROMATIN_ACTIVE_GENE_LOCI: Array<{
+  symbol: string;
+  labelVi: string;
+  labelEn: string;
+  compartmentNoteVi: string;
+  compartmentNoteEn: string;
+}> = [
+  {
+    symbol: 'RNAP2_ACTB',
+    labelVi: 'ACTB · Vùng Nguyên nhiễm sắc Hoạt động',
+    labelEn: 'ACTB · Active Interior Euchromatin Locus',
+    compartmentNoteVi: 'Đánh dấu vùng promoter H3K4me3/H3K27ac mở hoàn toàn trong dịch nhân.',
+    compartmentNoteEn: 'Marks an open H3K4me3/H3K27ac-enriched Pol II gene locus.',
+  },
+  {
+    symbol: 'rDNA_NOR',
+    labelVi: '45S rDNA (NOR · Hạch nhân FC)',
+    labelEn: '45S rDNA Repeat (Nucleolar NOR)',
+    compartmentNoteVi: 'Vùng tổ chức hạch nhân (NOR) được RNA Pol I phiên mã mạnh.',
+    compartmentNoteEn: 'Nucleolar Organizer Region transcribed at high density by RNA Pol I.',
+  },
+  {
+    symbol: 'lacZ_frag',
+    labelVi: 'lacZ_frag (Đối chiếu Genome Explorer)',
+    labelEn: 'lacZ_frag (Genome Explorer Sequence Link)',
+    compartmentNoteVi: 'Liên kết tới trình tự B-DNA đối chiếu trong Genome Explorer để soi cặp base & liên kết H.',
+    compartmentNoteEn: 'Links directly to the reference dsDNA nucleotide & H-bond viewer in Genome Explorer.',
+  },
+];
+
+export const REMODELING_ACTION_SPECS: Array<{
+  id: 'none' | 'slide' | 'reposition' | 'evict';
+  labelVi: string;
+  labelEn: string;
+  mechanismVi: string;
+  mechanismEn: string;
+}> = [
+  {
+    id: 'none',
+    labelVi: 'Tĩnh (Không đẩy)',
+    labelEn: 'Baseline (Static)',
+    mechanismVi: 'Giữ nguyên vị trí hạt nucleosome hiện tại.',
+    mechanismEn: 'Maintains current equilibrium nucleosome spacing.',
+  },
+  {
+    id: 'slide',
+    labelVi: 'Trượt Octamer (ISWI/SWI)',
+    labelEn: 'Slide Octamer (ATP)',
+    mechanismVi: 'Phức hệ tái cấu trúc thủy phân ATP trượt hạt lõi sang bên ~40 bp để hở hộp TATA.',
+    mechanismEn: 'ATP-driven translocase slides core octamer laterally, exposing flanking promoter sequence.',
+  },
+  {
+    id: 'reposition',
+    labelVi: 'Định vị lại Pha xoắn',
+    labelEn: 'Reposition / Phase',
+    mechanismVi: 'Sắp xếp đều khoảng cách các hạt nucleosome (phasing) quanh điểm khởi đầu phiên mã TSS.',
+    mechanismEn: 'Re-phases nucleosome spacing symmetrically around the Transcription Start Site.',
+  },
+  {
+    id: 'evict',
+    labelVi: 'Tháo rời Octamer (NFR)',
+    labelEn: 'Evict Core → NFR',
+    mechanismVi: 'Phức hệ SWI/SNF + chaperone tháo rời hoàn toàn lõi histone tạo vùng trống nucleosome (NFR) tối đa.',
+    mechanismEn: 'SWI/SNF evicts the histone octamer, creating an open Nucleosome-Free Region (NFR).',
+  },
+];
+
+export const NUCLEOLUS_P4_COMPONENT_IDS = [
+  'nucleolus_fc',
+  'nucleolus_rdna_pol1',
+  'nucleolus_dfc',
+  'nucleolus_5s_rrna_pol3',
+  'nucleolus_gc',
+  'nucleolus_pre40s',
+  'nucleolus_pre60s',
+] as const;
+
+export const NUCLEOLUS_SPECIES_VARIABILITY_NOTE_VI =
+  'Lưu ý Tổ chức Hạch nhân & 5S rRNA: Hạch nhân KHÔNG có màng bọc; số vùng NOR thay đổi theo loài (ví dụ 5 cặp NST tâm đầu ở người vs. 2 vùng NOR ở Arabidopsis). Riêng 5S rRNA do RNA Polymerase III phiên mã NGOÀI hạch nhân rồi mới nhập vào Vùng hạt (GC) để lắp ráp tiền-60S.';
+export const NUCLEOLUS_SPECIES_VARIABILITY_NOTE_EN =
+  'Nucleolar Biology Note: Non-membrane-bound condensate whose NOR cluster count varies across species (e.g., 5 acrocentric pairs in humans vs. 2 NORs in Arabidopsis). Crucially, 5S rRNA is transcribed by RNA Pol III OUTSIDE the Fibrillar Center in nucleoplasm before entering the Granular Component (GC).';
+
 export const NUCLEAR_FOCUS_SCENES: Array<{
   id: NuclearFocusSceneId;
   labelVi: string;
@@ -313,6 +630,252 @@ export const NUCLEAR_FOCUS_SCENES: Array<{
   { id: 'nucleolus_tripartite', labelVi: 'Hạch nhân (FC/DFC/GC)', labelEn: 'Nucleolus', structureId: 'nuc_nucleolus' },
   { id: 'nuclear_bodies', labelVi: 'Thể nhân & Dịch nhân', labelEn: 'Nuclear Bodies', structureId: 'nuc_nucleoplasm' },
 ];
+
+export interface P5PathwayStepSpec {
+  id: string;
+  flowId: Exclude<P5PathwayFlowId, 'all'>;
+  stepOrder: number;
+  titleVi: string;
+  titleEn: string;
+  compartmentVi: string;
+  compartmentEn: string;
+  machineryVi: string;
+  machineryEn: string;
+  structureId: string;
+  focusScene: NuclearFocusSceneId;
+  suggestedActivity?: CellularActivityId;
+  defaultCargo?: P5TrackableCargoId;
+}
+
+export interface P5TrackableCargoSpec {
+  id: P5TrackableCargoId;
+  labelVi: string;
+  labelEn: string;
+  routeSummaryVi: string;
+  routeSummaryEn: string;
+  colorHex: string;
+  focusSceneHint: NuclearFocusSceneId;
+}
+
+export const P5_MRNA_VS_RRNA_DISTINCTION_NOTE_VI =
+  'Tách bạch hai luồng biểu hiện: (A) Sinh tổng hợp mRNA chạy tại nguyên nhiễm sắc (RNA Pol II) → Nuclear Speckles → xuất nhân qua NXF1/Dbp5 tới Ribosome; (B) Sinh tổng hợp rRNA/Tiểu phần Ribosome tại Hạch nhân (Pol I ở FC + Pol III 5S ngoài hạch nhân) → nhập R-protein (Importin) → xuất tách rời Pre-40S/Pre-60S (CRM1/Ran-GTP).';
+
+export const P5_MRNA_VS_RRNA_DISTINCTION_NOTE_EN =
+  'Two separated nuclear pathways: (A) mRNA Biogenesis runs at active euchromatin (RNA Pol II) → Nuclear Speckles splicing → NXF1/Dbp5 NPC export to cytosolic translation; (B) rRNA & Subunit Biogenesis combines Nucleolar Pol I (18S/5.8S/28S) + Extranucleolar Pol III (5S) + imported R-proteins → separate CRM1/Ran-GTP export of Pre-40S & Pre-60S.';
+
+export const P5_TRACKABLE_CARGO_OPTIONS: P5TrackableCargoSpec[] = [
+  {
+    id: 'none',
+    labelVi: 'Tắt theo dõi',
+    labelEn: 'Tracking Off',
+    routeSummaryVi: 'Hiển thị cấu trúc nền không đánh dấu hạt theo dõi đơn lẻ.',
+    routeSummaryEn: 'Baseline structural view without an isolated cargo beacon.',
+    colorHex: '#64748B',
+    focusSceneHint: 'overview',
+  },
+  {
+    id: 'mrna',
+    labelVi: 'mRNA / mRNP (NXF1)',
+    labelEn: 'mRNA / mRNP (NXF1)',
+    routeSummaryVi: 'Euchromatin (Pol II) → Nuclear Speckles → Lỗ nhân (NXF1/Dbp5) → Bào tương.',
+    routeSummaryEn: 'Euchromatin (Pol II) → Nuclear Speckles splicing → NPC (NXF1/Dbp5) → Cytosol.',
+    colorHex: '#10B981',
+    focusSceneHint: 'overview',
+  },
+  {
+    id: 'nls_cargo',
+    labelVi: 'Protein NLS / R-Protein',
+    labelEn: 'NLS Protein / R-Protein',
+    routeSummaryVi: 'Bào tương → Nhập qua kênh NPC (Importin + Ran-GTP) → Dịch nhân / GC.',
+    routeSummaryEn: 'Cytosol → NPC Importin + Ran-GTP release → Nucleoplasm / GC assembly.',
+    colorHex: '#F472B6',
+    focusSceneHint: 'npc_complex',
+  },
+  {
+    id: 'pre40s',
+    labelVi: 'Tiền tiểu phần Pre-40S',
+    labelEn: 'Pre-40S Subunit',
+    routeSummaryVi: 'FC (18S rRNA) → DFC → GC → Xuất nhân độc lập qua NPC (CRM1/Ran-GTP).',
+    routeSummaryEn: 'FC (18S rRNA) → DFC → GC → Independent CRM1/Ran-GTP NPC export → 80S Cytosol.',
+    colorHex: '#22D3EE',
+    focusSceneHint: 'nucleolus_tripartite',
+  },
+  {
+    id: 'pre60s',
+    labelVi: 'Tiền tiểu phần Pre-60S',
+    labelEn: 'Pre-60S Subunit',
+    routeSummaryVi: 'FC (28S/5.8S) + Pol III (5S) → DFC → GC → Xuất nhân độc lập qua NPC.',
+    routeSummaryEn: 'FC (28S/5.8S) + Pol III (5S) → DFC → GC → Independent CRM1/Ran-GTP NPC export.',
+    colorHex: '#F59E0B',
+    focusSceneHint: 'nucleolus_tripartite',
+  },
+];
+
+export const P5_INTEGRATED_PATHWAY_FLOWS: Record<
+  Exclude<P5PathwayFlowId, 'all'>,
+  {
+    id: Exclude<P5PathwayFlowId, 'all'>;
+    titleVi: string;
+    titleEn: string;
+    subtitleVi: string;
+    subtitleEn: string;
+    steps: P5PathwayStepSpec[];
+  }
+> = {
+  mrna_biogenesis: {
+    id: 'mrna_biogenesis',
+    titleVi: 'Luồng A · Sinh tổng hợp & Xuất khẩu mRNA',
+    titleEn: 'Flow A · mRNA Biogenesis & NPC Export',
+    subtitleVi: 'Phiên mã mã hóa protein → Cắt nối → Xuất khẩu NXF1/NXT1 + Dbp5 → Dịch mã bào tương',
+    subtitleEn: 'Pol II euchromatin transcription → Speckle splicing → NXF1/Dbp5 NPC export → Cytosolic 80S',
+    steps: [
+      {
+        id: 'p5_mrna_1_locus',
+        flowId: 'mrna_biogenesis',
+        stepOrder: 1,
+        titleVi: '1. Nguyên nhiễm sắc mở (~5–24 nm)',
+        titleEn: '1. Open Euchromatin Locus',
+        compartmentVi: 'Dịch nhân trung tâm',
+        compartmentEn: 'Interior Nucleoplasm',
+        machineryVi: 'RNA Pol II · Acetylation (Ac+) · Tháo H1/SWI-SNF',
+        machineryEn: 'RNA Pol II · HAT Acetylation · NFR Clearance',
+        structureId: 'chrom_euchromatin',
+        focusScene: 'chromatin_nucleosome',
+        suggestedActivity: 'chromatin_remodeling',
+        defaultCargo: 'mrna',
+      },
+      {
+        id: 'p5_mrna_2_speckles',
+        flowId: 'mrna_biogenesis',
+        stepOrder: 2,
+        titleVi: '2. Cắt nối tại Thể đốm nhân',
+        titleEn: '2. Speckle Co-Splicing',
+        compartmentVi: 'Vùng quanh thể đốm nhân',
+        compartmentEn: 'Nuclear Speckles',
+        machineryVi: 'Spliceosome (snRNP) · Gắn mũ 5′ · Đuôi Poly-A',
+        machineryEn: 'Spliceosome · 5′ Cap · Exon Junction Complex',
+        structureId: 'nuc_body_speckles',
+        focusScene: 'nuclear_bodies',
+        suggestedActivity: 'gene_expression',
+        defaultCargo: 'mrna',
+      },
+      {
+        id: 'p5_mrna_3_npc',
+        flowId: 'mrna_biogenesis',
+        stepOrder: 3,
+        titleVi: '3. Xuất mRNP qua Lỗ nhân',
+        titleEn: '3. NXF1/Dbp5 NPC Export',
+        compartmentVi: 'Kênh trung tâm NPC',
+        compartmentEn: 'NPC Channel & Basket',
+        machineryVi: 'NXF1–NXT1 + Dbp5 (ATP) — Tách biệt khỏi CRM1',
+        machineryEn: 'NXF1–NXT1 + Dbp5 ATP-remodeling (Ran-independent)',
+        structureId: 'npc_central_channel',
+        focusScene: 'npc_complex',
+        suggestedActivity: 'nuclear_transport',
+        defaultCargo: 'mrna',
+      },
+      {
+        id: 'p5_mrna_4_cytosol',
+        flowId: 'mrna_biogenesis',
+        stepOrder: 4,
+        titleVi: '4. Đến Ribosome Bào tương',
+        titleEn: '4. Cytosolic Translation Target',
+        compartmentVi: 'Bào tương / RER',
+        compartmentEn: 'Cytosol / Rough ER',
+        machineryVi: 'Ribosome 80S đọc mã mRNA (tách biệt khỏi sinh tạo tiểu phần)',
+        machineryEn: 'Cytosolic 80S ribosome decoding (distinct from nucleolar assembly)',
+        structureId: 'ribosomes',
+        focusScene: 'overview',
+        suggestedActivity: 'gene_expression',
+        defaultCargo: 'mrna',
+      },
+    ],
+  },
+  rrna_biogenesis: {
+    id: 'rrna_biogenesis',
+    titleVi: 'Luồng B · Sinh tổng hợp rRNA & Tiểu phần Ribosome',
+    titleEn: 'Flow B · rRNA & Ribosome Subunit Biogenesis',
+    subtitleVi: 'Pol I (FC) + Pol III 5S (ngoài hạch nhân) → DFC → Nhập R-Protein → Xuất rời Pre-40S/60S',
+    subtitleEn: 'Pol I (FC) + Extranucleolar Pol III (5S) → DFC → R-Protein import → Independent Pre-40S/60S export',
+    steps: [
+      {
+        id: 'p5_rrna_1_pol1',
+        flowId: 'rrna_biogenesis',
+        stepOrder: 1,
+        titleVi: '1. FC · RNA Pol I phiên mã 45S',
+        titleEn: '1. FC · Pol I 45S rDNA',
+        compartmentVi: 'Trung tâm Sợi (FC)',
+        compartmentEn: 'Fibrillar Center (FC)',
+        machineryVi: 'RNA Pol I (PDB 8A43) → 18S, 5.8S, 28S rRNA',
+        machineryEn: 'RNA Pol I (PDB 8A43) → 18S, 5.8S, 28S precursor',
+        structureId: 'nucleolus_rdna_pol1',
+        focusScene: 'nucleolus_tripartite',
+        suggestedActivity: 'ribosome_biogenesis',
+        defaultCargo: 'pre40s',
+      },
+      {
+        id: 'p5_rrna_2_pol3_dfc',
+        flowId: 'rrna_biogenesis',
+        stepOrder: 2,
+        titleVi: '2. DFC + 5S rRNA (Pol III ngoài FC)',
+        titleEn: '2. DFC + Extranucleolar Pol III 5S',
+        compartmentVi: 'DFC & Dịch nhân ngoài FC',
+        compartmentEn: 'DFC & Nucleoplasm (5S)',
+        machineryVi: 'snoRNP cắt chế biến · Pol III phiên mã 5S rRNA ngoài hạch nhân',
+        machineryEn: 'snoRNP cleavage · RNA Pol III transcribes 5S rRNA OUTSIDE FC',
+        structureId: 'nucleolus_5s_rrna_pol3',
+        focusScene: 'nucleolus_tripartite',
+        suggestedActivity: 'ribosome_biogenesis',
+        defaultCargo: 'pre60s',
+      },
+      {
+        id: 'p5_rrna_3_import',
+        flowId: 'rrna_biogenesis',
+        stepOrder: 3,
+        titleVi: '3. Nhập nhân Protein Ribosome',
+        titleEn: '3. R-Protein NPC Import',
+        compartmentVi: 'Bào tương → NPC → GC',
+        compartmentEn: 'Cytosol → NPC → GC',
+        machineryVi: 'Importin + Ran-GTP đưa L/S R-proteins vào hạt nhân',
+        machineryEn: 'Importin + Ran-GTP nuclear import of cytosolic R-proteins',
+        structureId: 'npc_ran_transport_complex',
+        focusScene: 'npc_complex',
+        suggestedActivity: 'nuclear_transport',
+        defaultCargo: 'nls_cargo',
+      },
+      {
+        id: 'p5_rrna_4_gc_subunits',
+        flowId: 'rrna_biogenesis',
+        stepOrder: 4,
+        titleVi: '4. GC · Lắp ráp Pre-40S & Pre-60S',
+        titleEn: '4. GC · Pre-40S & Pre-60S Assembly',
+        compartmentVi: 'Vùng Hạt (GC)',
+        compartmentEn: 'Granular Component (GC)',
+        machineryVi: 'Pre-40S (18S) và Pre-60S (28S+5.8S+5S) chín tách biệt',
+        machineryEn: 'Pre-40S (18S) & Pre-60S (28S+5.8S+5S) mature in GC',
+        structureId: 'nucleolus_pre60s',
+        focusScene: 'nucleolus_tripartite',
+        suggestedActivity: 'ribosome_biogenesis',
+        defaultCargo: 'pre60s',
+      },
+      {
+        id: 'p5_rrna_5_export',
+        flowId: 'rrna_biogenesis',
+        stepOrder: 5,
+        titleVi: '5. Xuất tách rời qua NPC (CRM1)',
+        titleEn: '5. Independent NPC Export → 80S',
+        compartmentVi: 'NPC → Bào tương 80S',
+        compartmentEn: 'NPC → Cytosol 80S',
+        machineryVi: 'CRM1/Ran-GTP xuất riêng Pre-40S trước, Pre-60S sau',
+        machineryEn: 'CRM1/Ran-GTP exports Pre-40S & Pre-60S independently',
+        structureId: 'nucleolus_pre40s',
+        focusScene: 'nucleolus_tripartite',
+        suggestedActivity: 'ribosome_biogenesis',
+        defaultCargo: 'pre40s',
+      },
+    ],
+  },
+};
 
 export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
   // Enriched top-level Nucleus & immediate Level-3 sub-structures
@@ -562,33 +1125,40 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     validationStatus: 'verified',
   },
 
-  // Nuclear Pore Complex (U1.2)
+  // Nuclear Pore Complex (P2 Expansion: 9 discrete parts + 4 molecular categories + 4 transport modules)
   nuc_pores: {
     structureId: 'nuc_pores',
     parentId: 'nucleus',
     childIds: [
-      'npc_scaffold_rings',
-      'npc_central_channel',
       'npc_cytoplasmic_filaments',
+      'npc_cytoplasmic_ring',
+      'npc_outer_scaffold',
+      'npc_inner_ring',
+      'npc_central_channel',
+      'npc_fg_nucleoporins',
       'npc_nuclear_basket',
+      'npc_nuclear_ring',
+      'npc_membrane_nups',
+      'npc_scaffold_rings',
       'npc_ran_transport_complex',
     ],
     level: 3,
     structureType: 'molecular_complex',
+    npcMolecularCategory: 'scaffold_nup',
     nameVi: 'Phức hệ Lỗ màng nhân (Nuclear Pore Complex · NPC)',
     nameEn: 'Nuclear Pore Complex (8-Fold Asymmetric Channel)',
     compositionVi:
-      'Siêu phức hệ ~110 MDa gồm ~1,000 bản sao của ~30 loại protein Nucleoporin (Nup) xếp đối xứng 8 cánh: vòng ngoài tế bào chất, vòng lõi trong, vòng ngoài nhân, sợi tế bào chất, giỏ nhân và lưới FG-Nup.',
+      'Siêu phức hệ ~110 MDa gồm ~1,000 bản sao của ~30 loại protein Nucleoporin (Nup) thuộc 4 nhóm (Giàn khung, FG-Nup, Xuyên màng POM, Protein vận chuyển) xếp đối xứng 8 cánh.',
     compositionEn:
-      '~110 MDa macromolecular assembly of ~30 nucleoporins arranged in 8-fold rotational symmetry: cytoplasmic & nuclear outer rings, inner ring, FG-Nup mesh, cytoplasmic filaments, and nuclear basket.',
+      '~110 MDa macromolecular assembly of ~30 nucleoporin families across 4 molecular categories arranged in 8-fold rotational symmetry.',
     geometryVi:
-      'Cấu trúc hoa thị 8 cánh khổng lồ xuyên thủng điểm hợp nhất màng nhân ngoài và màng nhân trong (~120 nm ngoài, kênh trung tâm ~40 nm).',
+      'Cấu trúc hoa thị 8 cánh khổng lồ với 9 cấu phần kiến trúc tách biệt xuyên thủng điểm hợp nhất màng nhân ngoài và màng nhân trong (~120 nm ngoài, kênh trung tâm ~40–55 nm).',
     geometryEn:
-      'Octagonal macromolecular gateway spanning fused ONM/INM junctions (~120 nm outer diameter, ~40 nm central transport channel).',
+      'Octagonal 9-part macromolecular gateway spanning fused ONM/INM junctions (~120 nm outer diameter, ~40–55 nm dilated central channel).',
     biologicalFunctionVi:
-      'Cho phép ion/phân tử nhỏ (<~40 kDa) khuếch tán thụ động và vận chuyển chủ động có chọn lọc protein lớn (NLS + Importin) cùng RNA/tiểu phần ribosome (NES + Exportin) nhờ gradient Ran-GTP/Ran-GDP.',
+      'Cho phép ion/phân tử nhỏ (<~40 kDa) khuếch tán thụ động hai chiều; vận chuyển chủ động NLS (Importin), NES/tiền-ribosome (CRM1/Ran-GTP) và mRNP (NXF1/NXT1 + Dbp5).',
     biologicalFunctionEn:
-      'Permits passive diffusion of small solutes (<~40 kDa) while actively gating large NLS/NES cargoes and pre-ribosomal/mRNA export via the Ran-GTP/GDP cycle.',
+      'Permits bidirectional passive diffusion (<~40 kDa) while gating NLS import, NES/pre-ribosome export (Ran-GTP), and processed mRNP export (NXF1/Dbp5).',
     locationVi: 'Các lỗ xuyên màng phân bố khắp bề mặt vỏ nhân.',
     locationEn: 'Fused outer/inner membrane junctions across the nuclear envelope.',
     scaleVi: 'Đường kính ngoài ~120 nm · Lỗ thông trung tâm ~40 nm (Cryo-EM người).',
@@ -599,9 +1169,15 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     emdbIds: ['EMD-14322', 'EMD-12814'],
     multiscaleDepthLabel: 'Level 3 Molecular Complex',
     nuclearFocusTarget: 'npc_complex',
+    accuracyClassificationVi:
+      'Kết hợp mô hình tích hợp Cryo-ET thực nghiệm (giàn khung 7R5K/7PEQ) và vùng tái dựng minh họa (sợi FG-Nup rối nội tại & giỏ nhân động).',
+    accuracyClassificationEn:
+      'Integrates experimental human Cryo-ET scaffold data (PDB 7R5K/7PEQ) with illustrative reconstructions for disordered FG-Nups and dynamic transport.',
+    organismIsoformsVi: NPC_SPECIES_DIFFERENCES_NOTE_VI,
+    organismIsoformsEn: NPC_SPECIES_DIFFERENCES_NOTE_EN,
     presenceConditions: { cellKinds: ['animal', 'plant'] },
     associatedProcesses: ['nuclear_transport', 'ribosome_biogenesis', 'gene_expression'],
-    relatedStructureIds: ['npc_central_channel', 'npc_nuclear_basket', 'nuc_envelope'],
+    relatedStructureIds: ['npc_central_channel', 'npc_fg_nucleoporins', 'npc_nuclear_basket', 'nuc_envelope'],
     scientificReferencesVi: SGK_U1_VI,
     scientificReferencesEn: SGK_U1_EN,
     advancedNotesVi:
@@ -611,16 +1187,153 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     validationStatus: 'verified',
   },
 
+  npc_cytoplasmic_ring: {
+    structureId: 'npc_cytoplasmic_ring',
+    parentId: 'nuc_pores',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    npcMolecularCategory: 'scaffold_nup',
+    nameVi: 'Vòng Tế bào chất (Cytoplasmic Ring · Y-Complex)',
+    nameEn: 'Cytoplasmic Ring (Outer Y-Complex Double Ring)',
+    compositionVi: 'Hai vòng đồng tâm gồm 16 phức hệ chữ Y (Nup107–160, Nup133, Nup85) xếp đối xứng 8 cánh trên mặt bào tương.',
+    compositionEn: 'Concentric octameric Y-complex ring (Nup107–160 coat subcomplex) crowning the cytosolic entrance.',
+    geometryVi: 'Vành giàn khung bát giác hướng về tế bào chất neo gốc các sợi tế bào chất.',
+    geometryEn: 'Octagonal cytosolic crown ring anchoring outward cytoplasmic filaments.',
+    biologicalFunctionVi: 'Tạo mặt phẳng neo cho phức hệ Nup358/RanBP2 và phức hệ giải phóng mRNP Nup214–Dbp5.',
+    biologicalFunctionEn: 'Provides docking architecture for cytoplasmic filaments (RanBP2) and Nup214–Dbp5 mRNA release machinery.',
+    locationVi: 'Mặt hướng ra bào tương của NPC.',
+    locationEn: 'Cytosolic outer face of the Nuclear Pore Complex.',
+    scaleVi: 'Đường kính ngoài ~120 nm (Cryo-ET PDB 7PEQ / 7R5K).',
+    scaleEn: '~120 nm outer diameter (Human Cryo-ET PDB 7PEQ / 7R5K).',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['7PEQ', '7R5K'],
+    emdbIds: ['EMD-12814'],
+    nuclearFocusTarget: 'npc_complex',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['nuclear_transport', 'gene_expression'],
+    relatedStructureIds: ['npc_cytoplasmic_filaments', 'npc_outer_scaffold'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Dữ liệu Cryo-ET độ phân giải cận nguyên tử 7PEQ cho thấy cấu trúc vòng đôi Y-complex đặc trưng ở người (khác với vòng đơn ở nấm men S. cerevisiae).',
+    advancedNotesEn: 'Cryo-ET 7PEQ resolves a concentric double Y-complex cytoplasmic ring in human NPCs versus a single ring in budding yeast.',
+    validationStatus: 'verified',
+  },
+
+  npc_outer_scaffold: {
+    structureId: 'npc_outer_scaffold',
+    parentId: 'nuc_pores',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    npcMolecularCategory: 'scaffold_nup',
+    nameVi: 'Giàn Khung Ngoài (Outer Scaffold Bridges)',
+    nameEn: 'Outer Scaffold Architecture (Y-Complex & Linker Spokes)',
+    compositionVi: 'Các nhánh kết nối phức hệ chữ Y và protein cầu nối liên kết vòng tế bào chất, vòng nhân và vòng lõi.',
+    compositionEn: 'Eight radial Y-complex coat columns and linker bridges coupling outer rings to the equatorial core.',
+    geometryVi: '8 cột chống xuyên trục bao quanh chu vi giàn khung lỗ nhân.',
+    geometryEn: 'Eight axial structural columns bracing the outer NPC perimeter.',
+    biologicalFunctionVi: 'Phân bổ lực nén màng nhân và giữ thẳng hàng trục đối xứng 8 cánh xuyên suốt vỏ nhân.',
+    biologicalFunctionEn: 'Distributes nuclear envelope curvature stress and maintains 8-fold axial alignment.',
+    locationVi: 'Vành ngoài dọc chiều cao ~80 nm của NPC.',
+    locationEn: 'Outer axial perimeter spanning ~80 nm NPC height.',
+    scaleVi: 'Chiều cao trục ~80 nm (Cryo-ET PDB 7R5K).',
+    scaleEn: 'Axial height ~80 nm (Cryo-ET PDB 7R5K).',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['7R5K', '7PEQ'],
+    emdbIds: ['EMD-14322'],
+    nuclearFocusTarget: 'npc_complex',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['nuclear_transport'],
+    relatedStructureIds: ['npc_cytoplasmic_ring', 'npc_nuclear_ring', 'npc_inner_ring'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Đóng vai trò khung áo bảo vệ màng tương tự lớp vỏ áo túi vận chuyển (coat protein complex fold).',
+    advancedNotesEn: 'Shares ancestral membrane-coating β-propeller and α-solenoid folds with COPII/clathrin vesicle coats.',
+    validationStatus: 'verified',
+  },
+
+  npc_inner_ring: {
+    structureId: 'npc_inner_ring',
+    parentId: 'nuc_pores',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    npcMolecularCategory: 'scaffold_nup',
+    nameVi: 'Vòng Lõi Trong (Inner Ring Scaffold)',
+    nameEn: 'Inner Ring Scaffold (Nup155 / Nup93 / Nup205 Core)',
+    compositionVi: '8 nan hoa vòng trong đàn hồi (Nup155, Nup93, Nup188, Nup205) bám sát đường cong hợp nhất màng nhân trong–ngoài.',
+    compositionEn: 'Eight elastic spoke modules (Nup155, Nup93, Nup188, Nup205) lining the fused pore membrane equator.',
+    geometryVi: 'Vành xích đạo dày bao quanh trực tiếp lòng kênh trung tâm.',
+    geometryEn: 'Equatorial inner ring cradling the central transport channel perimeter.',
+    biologicalFunctionVi: 'Co giãn đường kính kênh trung tâm (từ ~40 nm trạng thái thắt chặt tới ~55 nm khi tế bào hoạt động mạnh) và neo các FG-Nup.',
+    biologicalFunctionEn: 'Dynamically dilates channel aperture (~40–55 nm) and anchors central channel FG-Nup complexes (Nup62 trimer).',
+    locationVi: 'Mặt phẳng xích đạo bên trong lỗ hợp nhất vỏ nhân.',
+    locationEn: 'Equatorial plane inside the fused ONM–INM pore junction.',
+    scaleVi: 'Đường kính trong ~40–55 nm (PDB 7R5K / EMD-14322).',
+    scaleEn: 'Inner diameter ~40–55 nm (PDB 7R5K / EMD-14322).',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['7R5K'],
+    emdbIds: ['EMD-14322', 'EMD-12814'],
+    nuclearFocusTarget: 'npc_complex',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['nuclear_transport'],
+    relatedStructureIds: ['npc_membrane_nups', 'npc_central_channel', 'npc_fg_nucleoporins'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Khi tế bào thiếu hụt năng lượng hoặc chịu sốc thẩm thấu, các nan hoa vòng trong dịch chuyển vào tâm làm thu hẹp đường kính thông của NPC.',
+    advancedNotesEn: 'Under cellular energy depletion or osmotic stress, inner-ring spokes shift inward to constrict channel conductance.',
+    validationStatus: 'verified',
+  },
+
+  npc_nuclear_ring: {
+    structureId: 'npc_nuclear_ring',
+    parentId: 'nuc_pores',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    npcMolecularCategory: 'scaffold_nup',
+    nameVi: 'Vòng Nhân & Cấu trúc Phía Nhân (Nuclear Ring)',
+    nameEn: 'Nuclear Ring & Nuclear-Side Anchor Complex',
+    compositionVi: 'Vòng phức hệ chữ Y phía dịch nhân (Nup107–160, ELYS/MEL28) liên kết trực tiếp sợi Lá nhân và chân Giỏ nhân.',
+    compositionEn: 'Nuclear-face Y-complex ring (Nup107–160, ELYS) interfacing with nuclear lamina filaments and basket anchors.',
+    geometryVi: 'Vòng bát giác hướng vào trong dịch nhân đối xứng với vòng tế bào chất.',
+    geometryEn: 'Octagonal nucleoplasmic ring serving as anchor for the nuclear basket.',
+    biologicalFunctionVi: 'Khởi phát tái lắp ráp NPC cuối kì nguyên phân (qua ELYS bám nhiễm sắc thể) và neo giữ Giỏ nhân Tpr/Nup153.',
+    biologicalFunctionEn: 'Initiates post-mitotic NPC reassembly on chromatin via ELYS and anchors the nuclear basket.',
+    locationVi: 'Mặt trong dịch nhân của phức hệ lỗ màng nhân.',
+    locationEn: 'Nucleoplasmic outer face of the Nuclear Pore Complex.',
+    scaleVi: 'Đường kính ~114–120 nm (Cryo-ET PDB 7R5K / 7PEQ).',
+    scaleEn: '~114–120 nm diameter (Cryo-ET PDB 7R5K / 7PEQ).',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['7R5K', '7PEQ'],
+    emdbIds: ['EMD-14322'],
+    nuclearFocusTarget: 'npc_complex',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['nuclear_transport', 'gene_expression'],
+    relatedStructureIds: ['npc_nuclear_basket', 'nuc_lamina', 'npc_outer_scaffold'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Ở thực vật, vòng nhân tương tác với protein tương đồng Tpr/NUA và Nup136 thay vì cấu trúc phụ đặc thù động vật.',
+    advancedNotesEn: 'In plants, the nuclear ring connects with plant Tpr/NUA and Nup136 basket partners.',
+    validationStatus: 'verified',
+  },
+
   npc_scaffold_rings: {
     structureId: 'npc_scaffold_rings',
     parentId: 'nuc_pores',
     childIds: [],
     level: 4,
     structureType: 'molecular_complex',
-    nameVi: 'Vòng giàn khung NPC (Vòng ngoài Y-Complex & Vòng trong)',
-    nameEn: 'NPC Scaffold Rings (Cytoplasmic/Nuclear Outer Rings & Inner Ring)',
-    compositionVi: 'Phức hệ chữ Y (Nup107–160) xếp hai vòng ngoài đối xứng 8 cánh kẹp lấy vòng trong (Nup155/Nup93) bám màng lỗ.',
-    compositionEn: 'Octameric Y-complex rings (cytoplasmic and nuclear faces) bracketing the membrane-anchored inner ring scaffold.',
+    npcMolecularCategory: 'scaffold_nup',
+    nameVi: 'Tổng thể Ba Vòng Giàn Khung NPC (Scaffold Triad)',
+    nameEn: 'NPC Coaxial Scaffold Triad (Cytoplasmic / Inner / Nuclear Rings)',
+    compositionVi: 'Phức hệ chữ Y (Nup107–160) xếp hai vòng ngoài đối xứng 8 cánh kẹp lấy vòng lõi trong (Nup155/Nup93).',
+    compositionEn: 'Octameric Y-complex rings bracketing the elastic inner ring scaffold.',
     geometryVi: 'Ba tầng vòng đồng trục tạo khung neo giữ ổn định đường cong màng nhân tại lỗ.',
     geometryEn: 'Coaxial tri-ring architecture stabilizing high-curvature membrane pore fusions.',
     biologicalFunctionVi: 'Chịu lực cơ học cho lỗ màng nhân và định vị chính xác các kênh FG-nucleoporin bên trong.',
@@ -636,11 +1349,11 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     nuclearFocusTarget: 'npc_complex',
     presenceConditions: { cellKinds: ['animal', 'plant'] },
     associatedProcesses: ['nuclear_transport'],
-    relatedStructureIds: ['npc_central_channel', 'npc_cytoplasmic_filaments'],
+    relatedStructureIds: ['npc_cytoplasmic_ring', 'npc_inner_ring', 'npc_nuclear_ring'],
     scientificReferencesVi: SGK_U1_VI,
     scientificReferencesEn: SGK_U1_EN,
-    advancedNotesVi: 'Các protein xuyên màng POM giữ chặt vòng trong vào vùng hợp nhất màng lipid ONM–INM.',
-    advancedNotesEn: 'Pore membrane proteins (POMs) tether the inner scaffold ring directly into the curved pore lipid bilayer.',
+    advancedNotesVi: 'Bao gồm Vòng Tế bào chất, Giàn khung ngoài, Vòng lõi trong và Vòng nhân có thể chọn riêng từng phần ở bảng điều khiển P2.',
+    advancedNotesEn: 'Encompasses Cytoplasmic Ring, Outer Scaffold, Inner Ring, and Nuclear Ring—all individually isolatable in P2.',
     validationStatus: 'verified',
   },
 
@@ -650,30 +1363,103 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     childIds: [],
     level: 4,
     structureType: 'molecular_complex',
-    nameVi: 'Kênh trung tâm & Lưới chọn lọc FG-Nucleoporin',
-    nameEn: 'NPC Central Channel & FG-Nucleoporin Barrier',
-    compositionVi: 'Các vùng protein rối nội tại giàu lặp Phenylalanine–Glycine (FG-Nups) tạo sàng gel kỵ nước bên trong kênh ~40 nm.',
-    compositionEn: 'Intrinsically disordered Phenylalanine–Glycine repeat nucleoporins (FG-Nups) filling the ~40 nm channel.',
-    geometryVi: 'Ống thông trung tâm lót mạng sợi gel linh hoạt không ngăn hoàn toàn ion nhỏ.',
-    geometryEn: 'Dynamic hydrogel-like mesh lining the central ~40 nm pore lumen.',
-    biologicalFunctionVi: 'Ngăn đại phân tử thụ động (>~40 kDa) đi lạc vào nhân, nhưng cho phép Importin/Exportin trượt xuyên qua nhanh chóng (~5–20 ms).',
-    biologicalFunctionEn: 'Excludes inert macromolecules (>~40 kDa) while selectively dissolving nuclear transport receptors bound to NLS/NES cargo.',
-    locationVi: 'Lòng ống trung tâm của lỗ màng nhân.',
-    locationEn: 'Central lumen of the Nuclear Pore Complex.',
-    scaleVi: 'Đường kính thông hữu hiệu ~40 nm.',
-    scaleEn: 'Effective central channel diameter ~40 nm.',
+    npcMolecularCategory: 'fg_nup',
+    nameVi: 'Kênh Vận chuyển Trung tâm (~40 nm Aperture)',
+    nameEn: 'Central Transport Channel (~40–55 nm Transport Lumen)',
+    compositionVi: 'Lòng ống trung tâm được giới hạn bởi vòng trong và lót lớp phức hệ Nup62–Nup58–Nup54.',
+    compositionEn: 'Central cylindrical conduit framed by the inner ring and Nup62 trimeric channel nucleoporins.',
+    geometryVi: 'Ống thông trung tâm lọt lòng ~40 nm (giãn tới ~55 nm khi năng lượng tế bào đầy đủ).',
+    geometryEn: 'Central ~40 nm pore conduit (expanding up to ~55 nm in dilated in-situ conformations).',
+    biologicalFunctionVi: 'Cung cấp hành lang vật lý duy nhất cho mọi trao đổi RNA, protein và chất tan giữa nhân và bào tương.',
+    biologicalFunctionEn: 'Serves as the sole physical transit conduit for macromolecular exchange across the intact nuclear envelope.',
+    locationVi: 'Lòng ống trung tâm của phức hệ lỗ màng nhân.',
+    locationEn: 'Central axis lumen of the Nuclear Pore Complex.',
+    scaleVi: 'Đường kính thông hữu hiệu ~40–55 nm.',
+    scaleEn: 'Effective central channel diameter ~40–55 nm.',
     scalePrecision: 'textbook_reference',
     confidenceTag: 'measured',
     pdbIds: ['7R5K'],
     emdbIds: ['EMD-14322'],
     nuclearFocusTarget: 'npc_complex',
     presenceConditions: { cellKinds: ['animal', 'plant'] },
-    associatedProcesses: ['nuclear_transport', 'ribosome_biogenesis'],
-    relatedStructureIds: ['npc_ran_transport_complex', 'npc_scaffold_rings'],
+    associatedProcesses: ['nuclear_transport', 'ribosome_biogenesis', 'gene_expression'],
+    relatedStructureIds: ['npc_fg_nucleoporins', 'npc_inner_ring', 'npc_ran_transport_complex'],
     scientificReferencesVi: SGK_U1_VI,
     scientificReferencesEn: SGK_U1_EN,
-    advancedNotesVi: 'Đoạn lặp FG tương tác yếu thoáng qua với hốc kỵ nước trên Importin-β/Exportin (selective phase separation).',
-    advancedNotesEn: 'Transient multivalent FG–receptor contacts enable rapid millisecond translocation without covalent ATP hydrolysis inside the pore itself.',
+    advancedNotesVi: 'Đoạn kênh trung tâm là đường thông chung cho cả 4 cơ chế: khuếch tán thụ động <40 kDa, nhập NLS, xuất NES và xuất mRNP.',
+    advancedNotesEn: 'Shared lumen for passive diffusion (<40 kDa), NLS import, NES export, and mRNP export.',
+    validationStatus: 'verified',
+  },
+
+  npc_fg_nucleoporins: {
+    structureId: 'npc_fg_nucleoporins',
+    parentId: 'nuc_pores',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    npcMolecularCategory: 'fg_nup',
+    nameVi: 'Sợi FG-Nucleoporin (Hàng rào Gel Chọn lọc)',
+    nameEn: 'FG-Nucleoporins (Disordered Selective Hydrogel Barrier)',
+    compositionVi: 'Các vùng protein rối nội tại giàu lặp Phenylalanine–Glycine (Nup98, Nup62, Nup153, Nup214) lấp đầy kênh trung tâm.',
+    compositionEn: 'Intrinsically disordered Phenylalanine–Glycine repeat domains (Nup98, Nup62, Nup153, Nup214) forming a cohesive sieve.',
+    geometryVi: 'Mạng lưới sợi rối linh hoạt tách pha (biểu diễn hình học minh họa vì không có tọa độ nguyên tử cố định).',
+    geometryEn: 'Dynamic disordered polymer mesh (schematic reconstruction—disordered domains lack fixed atomic coordinates in cryo-EM).',
+    biologicalFunctionVi: 'Chặn đại phân tử trơ >~40 kDa nhưng cho Importin/Exportin/NXF1 trượt xuyên qua nhờ tương tác kỵ nước thoáng qua.',
+    biologicalFunctionEn: 'Sterically rejects inert cargo >~40 kDa while dissolving nuclear transport receptors via transient multivalent FG contacts.',
+    locationVi: 'Bên trong lòng Kênh vận chuyển trung tâm.',
+    locationEn: 'Suspended throughout the central transport channel lumen.',
+    scaleVi: 'Chuỗi sợi linh hoạt ~10–30 nm (Tái dựng minh họa).',
+    scaleEn: '~10–30 nm flexible disordered chains (Illustrative reconstruction).',
+    scalePrecision: 'illustrative',
+    confidenceTag: 'illustrative',
+    pdbIds: ['7R5K'],
+    nuclearFocusTarget: 'npc_complex',
+    accuracyClassificationVi:
+      'MÔ HÌNH TÁI DỰNG CHƯA ĐẦY ĐỦ THỰC NGHIỆM — Các vùng lặp FG bị rối nội tại (IDR) không tạo mật độ cố định trong tinh thể/Cryo-ET (PDB 7R5K); không bịa đặt tọa độ nguyên tử.',
+    accuracyClassificationEn:
+      'INCOMPLETE EXPERIMENTAL RECONSTRUCTION — Intrinsically disordered FG-repeat regions lack fixed atomic coordinates in PDB 7R5K/7PEQ; rendered illustratively without fabricating atomic coordinates.',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['nuclear_transport', 'ribosome_biogenesis'],
+    relatedStructureIds: ['npc_central_channel', 'npc_ran_transport_complex'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Đoạn lặp FG tương tác yếu thoáng qua với hốc kỵ nước trên Importin-β, CRM1 và NXF1 mà không cần thủy phân ATP ngay bên trong kênh.',
+    advancedNotesEn: 'Transient FG–karyopherin contacts allow millisecond barrier crossing without intra-pore ATP hydrolysis.',
+    validationStatus: 'illustrative',
+  },
+
+  npc_membrane_nups: {
+    structureId: 'npc_membrane_nups',
+    parentId: 'nuc_pores',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    npcMolecularCategory: 'membrane_nup',
+    nameVi: 'Nucleoporin Xuyên Màng (POMs · gp210 / NDC1)',
+    nameEn: 'Membrane-Associated Nucleoporins (POMs · gp210 / NDC1 / POM121)',
+    compositionVi: 'Các protein màng tích hợp neo giàn khung vòng trong vào vùng hợp nhất màng lipid ONM–INM (NDC1, gp210 bảo tồn; POM121 đặc trưng động vật có xương sống).',
+    compositionEn: 'Integral transmembrane pore proteins anchoring the NPC inner ring into curved pore lipid bilayers (NDC1, gp210; POM121 in vertebrates).',
+    geometryVi: '8 cụm mỏ neo xuyên màng ôm lấy chu vi vành màng lipid uốn cong.',
+    geometryEn: 'Eight transmembrane anchor hubs stapling the inner ring scaffold into the curved pore bilayer.',
+    biologicalFunctionVi: 'Ổn định độ cong cực đại của màng nhân tại rìa lỗ và neo giữ toàn bộ siêu phức hệ NPC không bị trượt trong màng kép.',
+    biologicalFunctionEn: 'Stabilizes extreme pore membrane curvature and locks the entire ~110 MDa NPC scaffold in the nuclear envelope.',
+    locationVi: 'Rìa tiếp xúc giữa Vòng lõi trong NPC và màng kép ONM–INM.',
+    locationEn: 'Pore membrane interface between the NPC inner ring and fused ONM–INM bilayers.',
+    scaleVi: 'Xuyên dày màng ~5–7 nm, phân bố theo đối xứng 8 cánh.',
+    scaleEn: 'Spans ~5–7 nm pore membrane in 8-fold radial arrangement.',
+    scalePrecision: 'estimated',
+    confidenceTag: 'literature_derived',
+    pdbIds: ['7R5K'],
+    nuclearFocusTarget: 'npc_complex',
+    organismIsoformsVi: 'Động vật có xương sống: POM121 + gp210 + NDC1 · Thực vật: không có gen POM121; dùng gp210 + NDC1 + GP210L.',
+    organismIsoformsEn: 'Vertebrates: POM121 + gp210 + NDC1 · Plants: lack POM121 orthologs, relying on gp210 and NDC1.',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['nuclear_transport'],
+    relatedStructureIds: ['npc_inner_ring', 'nuc_envelope'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Không nên đồng nhất bộ POM động vật (POM121) cho thực vật hay nấm—POM121 chỉ tiến hóa ở động vật có dây sống.',
+    advancedNotesEn: 'POM121 is restricted to vertebrates; plants and fungi organize pore membrane anchoring using conserved NDC1 and distinct membrane Nups.',
     validationStatus: 'verified',
   },
 
@@ -683,29 +1469,32 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     childIds: [],
     level: 4,
     structureType: 'molecular_complex',
-    nameVi: 'Sợi Tế bào chất (Cytoplasmic Filaments)',
-    nameEn: 'Cytoplasmic Filaments (Nup358 / RanBP2)',
-    compositionVi: 'Tám sợi protein linh hoạt (gắn RanGAP1 và RanBP2) vươn từ vòng ngoài phía bào tương.',
-    compositionEn: 'Eight flexible protein filaments projecting into the cytosol from the cytoplasmic outer ring (housing RanGAP1 docking sites).',
+    npcMolecularCategory: 'transport_factor',
+    nameVi: 'Sợi Tế bào chất (Cytoplasmic Filaments · Nup358 / Dbp5)',
+    nameEn: 'Cytoplasmic Filaments (Nup358 / RanBP2 & Nup214–Dbp5 Hub)',
+    compositionVi: 'Tám sợi protein linh hoạt (gắn RanGAP1 và Nup358/RanBP2 ở động vật; phức hệ Nup214–Gle1–Dbp5 tháo xoắn mRNP) vươn từ vòng tế bào chất.',
+    compositionEn: 'Eight flexible cytosolic fibrils (docking RanGAP1 + Nup358 in vertebrates, and conserved Nup214–Dbp5 RNA remodeling helicase).',
     geometryVi: 'Tám tua sợi vươn ra bào tương quanh miệng lỗ.',
     geometryEn: 'Eight flexible cytosolic fibrils radiating around the cytoplasmic entry rim.',
-    biologicalFunctionVi: 'Đón bắt phức hệ Importin–Cargo đi vào nhân và kích hoạt RanGAP1 thủy phân Ran-GTP → Ran-GDP khi hàng xuất vừa ra tới bào tương.',
-    biologicalFunctionEn: 'Captures incoming importin–cargo complexes and positions RanGAP to trigger Ran-GTP hydrolysis on exiting exportins.',
+    biologicalFunctionVi: 'Đón phức hệ Importin–Cargo đi vào, kích hoạt RanGAP thủy phân Ran-GTP trên phức hệ Exportin, và kích hoạt helicase Dbp5 tháo NXF1 khỏi mRNA vừa xuất nhân.',
+    biologicalFunctionEn: 'Captures incoming importins, triggers RanGAP GTP hydrolysis on exiting exportins, and activates Dbp5 to release exported mRNA.',
     locationVi: 'Mặt hướng ra bào tương của phức hệ lỗ màng nhân.',
     locationEn: 'Cytoplasmic entry face of the NPC.',
-    scaleVi: 'Dài ~35–50 nm (Ước lượng minh họa).',
+    scaleVi: 'Dài ~35–50 nm (Ước lượng từ tài liệu).',
     scaleEn: 'Filament reach ~35–50 nm (Literature-derived).',
     scalePrecision: 'estimated',
     confidenceTag: 'literature_derived',
     pdbIds: ['7R5K'],
     nuclearFocusTarget: 'npc_complex',
+    organismIsoformsVi: 'Động vật có RanBP2/Nup358 gắn RanGAP1-SUMO; thực vật gắn RanGAP qua miền WPP đặc thù thay cho RanBP2.',
+    organismIsoformsEn: 'Animals tether RanGAP1 via Nup358/RanBP2, whereas plants dock RanGAP via plant-specific WPP domains (lacking Nup358).',
     presenceConditions: { cellKinds: ['animal', 'plant'] },
-    associatedProcesses: ['nuclear_transport'],
-    relatedStructureIds: ['npc_ran_transport_complex', 'npc_scaffold_rings'],
+    associatedProcesses: ['nuclear_transport', 'gene_expression'],
+    relatedStructureIds: ['npc_ran_transport_complex', 'npc_cytoplasmic_ring'],
     scientificReferencesVi: SGK_U1_VI,
     scientificReferencesEn: SGK_U1_EN,
-    advancedNotesVi: 'Giúp định hướng một chiều vận chuyển nhân–bào tương bằng cách dọn sạch phức hệ export ngay tại cửa ra bào tương.',
-    advancedNotesEn: 'Enforces transport directionality by promoting immediate exportin disassembly upon cytosolic arrival.',
+    advancedNotesVi: 'Đảm bảo vận chuyển một chiều ngay tại cửa thoát bào tương cho cả tuyến CRM1/Ran-GTP lẫn tuyến mRNA NXF1/Dbp5.',
+    advancedNotesEn: 'Enforces directional cargo release at the cytoplasmic exit for both CRM1/Ran-GTP and NXF1/Dbp5 pathways.',
     validationStatus: 'verified',
   },
 
@@ -715,10 +1504,11 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     childIds: [],
     level: 4,
     structureType: 'molecular_complex',
-    nameVi: 'Giỏ nhân (Nuclear Basket)',
-    nameEn: 'Nuclear Basket (Tpr / Nup153 Fishtrap)',
-    compositionVi: 'Tám sợi protein (Tpr/MLP) nối từ vòng nhân hội tụ về một vòng đầu tận nhỏ tạo hình lồng giỏ bên trong dịch nhân.',
-    compositionEn: 'Eight nuclear filaments (Tpr/Nup153) converging onto a distal terminal ring inside the nucleoplasm.',
+    npcMolecularCategory: 'scaffold_nup',
+    nameVi: 'Giỏ nhân (Nuclear Basket · Tpr / Nup153)',
+    nameEn: 'Nuclear Basket (Tpr / Nup153 / Plant NUA–Nup136)',
+    compositionVi: 'Tám sợi protein (Tpr, Nup153 ở động vật; NUA, Nup136 ở thực vật) nối từ vòng nhân hội tụ về một vòng đầu tận nhỏ bên trong dịch nhân.',
+    compositionEn: 'Eight nuclear filaments (Tpr/Nup153 in animals; NUA/Nup136 in plants) converging onto a distal ring inside nucleoplasm.',
     geometryVi: 'Cấu trúc hình giỏ bát giác thò sâu vào vùng dịch nhân ngoại vi.',
     geometryEn: 'Octagonal tapered basket protruding into the nucleoplasm.',
     biologicalFunctionVi: 'Kiểm tra chất lượng mRNP trước khi xuất khẩu (giữ lại tiền-mRNA chưa cắt intron) và giữ vùng quanh lỗ nhân ở trạng thái chất nhiễm sắc mở.',
@@ -731,9 +1521,13 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     confidenceTag: 'literature_derived',
     pdbIds: ['7R5K'],
     nuclearFocusTarget: 'npc_complex',
+    accuracyClassificationVi:
+      'Mô hình tái dựng hình học từ tài liệu Cryo-ET độ phân giải thấp (sợi giỏ linh động không có tọa độ nguyên tử toàn phần trong 7R5K).',
+    accuracyClassificationEn:
+      'Literature-derived geometric reconstruction of flexible basket filaments (distal Tpr ring shows low density in averaged Cryo-ET maps).',
     presenceConditions: { cellKinds: ['animal', 'plant'] },
     associatedProcesses: ['nuclear_transport', 'gene_expression'],
-    relatedStructureIds: ['npc_central_channel', 'nuc_chromatin'],
+    relatedStructureIds: ['npc_nuclear_ring', 'npc_central_channel', 'nuc_chromatin'],
     scientificReferencesVi: SGK_U1_VI,
     scientificReferencesEn: SGK_U1_EN,
     advancedNotesVi: 'Trong mô hình kiểm soát biểu hiện gene ("gene gating"), các sợi giỏ nhân tương tác trực tiếp với vùng chromatin hoạt động.',
@@ -747,30 +1541,31 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     childIds: [],
     level: 4,
     structureType: 'molecular_complex',
-    nameVi: 'Hệ vận chuyển Ran-GTP / Importin / Exportin',
-    nameEn: 'Nucleocytoplasmic Transport Cycle (Importin · Exportin · Ran-GTP/GDP)',
-    compositionVi: 'Thụ thể Importin-α/β, Exportin (CRM1), tín hiệu định vị nhân (NLS) / xuất nhân (NES) và công tắc phân tử Ran gắn GTP (trong nhân) hay GDP (ngoài bào tương).',
-    compositionEn: 'Importin/Exportin karyopherins recognizing NLS/NES motifs, driven by high nuclear Ran-GTP (RCC1 GEF) vs. cytosolic Ran-GDP (RanGAP).',
-    geometryVi: 'Chu trình mang hàng hai chiều đi qua kênh trung tâm FG-Nup.',
-    geometryEn: 'Bidirectional receptor–cargo shuttles crossing the FG-Nup central channel.',
+    npcMolecularCategory: 'transport_factor',
+    nameVi: 'Hệ Thụ thể Vận chuyển (Importin · Exportin · NXF1 · Ran-GTP)',
+    nameEn: 'Nuclear Transport Receptors (Importin · CRM1/Ran-GTP · NXF1/Dbp5)',
+    compositionVi: 'Thụ thể Importin-α/β, Exportin (CRM1), phức hệ xuất mRNA NXF1/NXT1, công tắc Ran-GTP/Ran-GDP và helicase Dbp5.',
+    compositionEn: 'Importin-α/β, Exportin (CRM1) + Ran-GTP/GDP, and NXF1/NXT1 + Dbp5 RNA export machinery.',
+    geometryVi: 'Chu trình mang hàng đa tuyến qua kênh trung tâm FG-Nup.',
+    geometryEn: 'Multi-pathway receptor–cargo shuttles traversing the FG-Nup central channel.',
     biologicalFunctionVi:
-      'Nhập nhân (Importin gắn Cargo-NLS vào nhân → Ran-GTP đẩy giải phóng Cargo); Xuất nhân (Exportin + Cargo-NES + Ran-GTP ra bào tương → RanGAP thủy phân GTP giải phóng Cargo).',
+      'Nhập nhân (Importin + NLS → Ran-GTP tách hàng); Xuất nhân protein/pre-ribosome (CRM1 + NES + Ran-GTP); Xuất mRNA (NXF1/NXT1 + ATP-Dbp5).',
     biologicalFunctionEn:
-      'Imports NLS-proteins (histones, polymerases) and exports NES-cargoes/pre-ribosomes; directional energy comes from nuclear Ran-GTP / cytosolic Ran-GDP asymmetry.',
+      'Imports NLS-proteins, exports NES/pre-ribosomal particles (CRM1/Ran-GTP), and exports processed mRNPs (NXF1/Dbp5).',
     locationVi: 'Hoạt động dọc trục Bào tương ↔ Lỗ màng nhân ↔ Dịch nhân.',
     locationEn: 'Circulating across Cytosol ↔ NPC ↔ Nucleoplasm.',
-    scaleVi: 'Phức hệ cargo-thụ thể ~8–15 nm; giới hạn khuếch tán thụ động ~40 kDa.',
-    scaleEn: 'Receptor–cargo ~8–15 nm; passive diffusion limit ~40 kDa.',
+    scaleVi: 'Phức hệ cargo-thụ thể ~8–15 nm; giới hạn thụ động ~40 kDa (*Động học minh họa).',
+    scaleEn: 'Receptor–cargo ~8–15 nm; passive limit ~40 kDa (*Illustrative kinetics).',
     scalePrecision: 'estimated',
     confidenceTag: 'literature_derived',
     nuclearFocusTarget: 'npc_complex',
     presenceConditions: { cellKinds: ['animal', 'plant'] },
-    associatedProcesses: ['nuclear_transport', 'ribosome_biogenesis'],
-    relatedStructureIds: ['npc_central_channel', 'npc_cytoplasmic_filaments'],
+    associatedProcesses: ['nuclear_transport', 'ribosome_biogenesis', 'gene_expression'],
+    relatedStructureIds: ['npc_central_channel', 'npc_fg_nucleoporins', 'npc_cytoplasmic_filaments'],
     scientificReferencesVi: SGK_U1_VI,
     scientificReferencesEn: SGK_U1_EN,
-    advancedNotesVi: 'Lưu ý: Xuất khẩu mRNA trưởng thành chủ yếu dùng phức hệ NXF1/NXT1 (ATP-dependent helicase Dbp5 ở cửa bào tương) thay cho Ran-GTP, trong khi xuất protein NES & pre-40S/pre-60S dùng Exportin/CRM1 + Ran-GTP.',
-    advancedNotesEn: 'Note: Bulk mRNA export uses NXF1/NXT1 + Dbp5 helicase, whereas NES proteins and pre-ribosomal subunits use CRM1/Exportin-1 + Ran-GTP.',
+    advancedNotesVi: 'Xuất mRNA trưởng thành dùng NXF1/NXT1 + Dbp5 (ATP) thay cho Ran-GTP trực tiếp, giúp tách bạch với xuất tiểu phần ribosome CRM1.',
+    advancedNotesEn: 'Bulk mRNA export runs on NXF1/NXT1 + Dbp5 (ATP), mechanistically distinct from CRM1/Ran-GTP export of NES proteins and pre-40S/60S.',
     validationStatus: 'verified',
   },
 
@@ -964,9 +1759,14 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     childIds: [
       'chrom_dna_helix',
       'chrom_histone_core',
+      'chrom_histone_h2a',
+      'chrom_histone_h2b',
+      'chrom_histone_h3',
+      'chrom_histone_h4',
       'chrom_histone_octamer',
       'chrom_nucleosome',
       'chrom_linker_h1',
+      'chrom_histone_h1',
       'chrom_euchromatin',
       'chrom_heterochromatin',
       'chrom_histone_tails',
@@ -1064,6 +1864,171 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     scientificReferencesEn: SGK_U1_EN,
     advancedNotesVi: 'Các biến thể histone chuyên hóa như H2A.Z (gần promoter hoạt động) hay CENP-A (tại tâm động) điều chỉnh độ bền nucleosome.',
     advancedNotesEn: 'Specialized histone variants (e.g., H2A.Z at promoters, CENP-A at centromeres) tune nucleosome dynamics.',
+    validationStatus: 'verified',
+  },
+
+  chrom_histone_h2a: {
+    structureId: 'chrom_histone_h2a',
+    parentId: 'nuc_chromatin',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Histone Lõi H2A (~14.0 kDa)',
+    nameEn: 'Histone H2A (Core Subunit · ~14.0 kDa)',
+    compositionVi: 'Protein lõi (~129 aa) giàu Lysine bắt cặp heterodimer với H2B nhờ miền gấp cuộn histone-fold; có đuôi N- và C-terminal nhận biến đổi H2AK119ub.',
+    compositionEn: 'Core subunit (~129 aa) dimerizing with H2B; includes unique docking domain and C-terminal tail targeted by PRC1 ubiquitination (H2AK119ub).',
+    geometryVi: 'Nằm ở hai mặt ngoài của lõi tám cùng H2B để giữ vòng DNA lối vào và lối ra.',
+    geometryEn: 'Forms flanking H2A–H2B dimers stabilizing outer DNA gyres.',
+    biologicalFunctionVi: 'Đóng vai trò cổng mở linh hoạt khi DNA tháo xoắn cục bộ; biến thể H2A.Z đánh dấu promoter hoạt động và γ-H2AX báo hiệu đứt gãy DNA.',
+    biologicalFunctionEn: 'Gates outer DNA unwrapping; variants H2A.Z and γ-H2AX regulate transcription initiation and DNA double-strand break signaling.',
+    locationVi: 'Trong hai dimer H2A–H2B của lõi nucleosome.',
+    locationEn: 'Flanking dimers of the nucleosome octamer core.',
+    scaleVi: '~14.0 kDa · PDB 1KX5 / 1AOI.',
+    scaleEn: '~14.0 kDa · Resolved in PDB 1KX5 & 1AOI.',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['1KX5', '1AOI'],
+    nuclearFocusTarget: 'chromatin_nucleosome',
+    chromatinDefaultLevel: 2,
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['chromatin_remodeling'],
+    relatedStructureIds: ['chrom_histone_h2b', 'chrom_histone_octamer'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Dimer H2A–H2B là tiểu phần dễ tách trao đổi nhất khi RNA Pol II trượt qua hạt nucleosome.',
+    advancedNotesEn: 'H2A–H2B dimers exchange dynamically during Pol II transcription elongation via FACT chaperone.',
+    validationStatus: 'verified',
+  },
+
+  chrom_histone_h2b: {
+    structureId: 'chrom_histone_h2b',
+    parentId: 'nuc_chromatin',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Histone Lõi H2B (~13.8 kDa)',
+    nameEn: 'Histone H2B (Core Subunit · ~13.8 kDa)',
+    compositionVi: 'Protein lõi (~125 aa) kết cặp bắt buộc với H2A tạo hai dimer biên trong mỗi hạt lõi octamer.',
+    compositionEn: 'Basic core histone (~125 aa) forming obligatory heterodimers with H2A; carries activating H2BK120ub site.',
+    geometryVi: 'Đối xứng hai bên mặt đĩa nucleosome tiếp xúc phần DNA dẫn vào/ra.',
+    geometryEn: 'Positions symmetrically alongside H2A along the peripheral nucleosomal DNA track.',
+    biologicalFunctionVi: 'Ổn định vòng DNA ngoài và qua biến đổi H2BK120ub thúc đẩy methyl hóa hoạt hóa H3K4me3 tại gen đang phiên mã.',
+    biologicalFunctionEn: 'Supports outer DNA turns and crosstalks via H2BK120ub to stimulate active H3K4me3 deposition.',
+    locationVi: 'Hai dimer H2A–H2B hai bên lõi octamer.',
+    locationEn: 'Nucleosome octamer H2A–H2B dimers.',
+    scaleVi: '~13.8 kDa · PDB 1KX5 / 1AOI.',
+    scaleEn: '~13.8 kDa · Resolved in PDB 1KX5 & 1AOI.',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['1KX5', '1AOI'],
+    nuclearFocusTarget: 'chromatin_nucleosome',
+    chromatinDefaultLevel: 2,
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['chromatin_remodeling'],
+    relatedStructureIds: ['chrom_histone_h2a', 'chrom_histone_octamer'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Monoubiquitin hóa H2B ở K120 hỗ trợ RNA Polymerase II vượt qua rào cản nucleosome.',
+    advancedNotesEn: 'H2B K120 monoubiquitination facilitates RNA Pol II elongation through chromatin.',
+    validationStatus: 'verified',
+  },
+
+  chrom_histone_h3: {
+    structureId: 'chrom_histone_h3',
+    parentId: 'nuc_chromatin',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Histone Lõi H3 (~15.3 kDa · Đuôi Biểu sinh Chính)',
+    nameEn: 'Histone H3 (Core Subunit · ~15.3 kDa)',
+    compositionVi: 'Protein lõi bảo thủ bậc nhất (~135 aa) tạo tetramer trung tâm với H4; đuôi N-terminal vươn qua khe DNA mang các điểm K4, K9, K27, K36, S10.',
+    compositionEn: 'Ultra-conserved core histone (~135 aa) assembling the central (H3–H4)₂ tetramer; carries key H3K4, H3K9, H3K27, and H3S10 regulatory residues.',
+    geometryVi: 'Nằm tại trung tâm trục đối xứng dyad nơi DNA thực hiện vòng quấn trung tâm.',
+    geometryEn: 'Anchors the central dyad axis of the nucleosome core spool.',
+    biologicalFunctionVi: 'Trụ cột lắp ráp sớm nhất lên DNA (cùng H4) và là nền tảng chính của mã biểu sinh (H3K4me3 mở vs. H3K9me3/K27me3 đóng).',
+    biologicalFunctionEn: 'Forms the central (H3–H4)₂ tetramer first deposited onto DNA and carries primary epigenetic reader marks.',
+    locationVi: 'Trung tâm tetramer (H3–H4)₂ của hạt nucleosome.',
+    locationEn: 'Central (H3–H4)₂ tetramer of the nucleosome.',
+    scaleVi: '~15.3 kDa · PDB 1KX5 / 1AOI.',
+    scaleEn: '~15.3 kDa · Resolved in PDB 1KX5 & 1AOI.',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['1KX5', '1AOI'],
+    nuclearFocusTarget: 'chromatin_nucleosome',
+    chromatinDefaultLevel: 2,
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['chromatin_remodeling'],
+    relatedStructureIds: ['chrom_histone_h4', 'chrom_histone_tails'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Biến thể H3.3 tích hợp độc lập với sao chép tại gen hoạt động, còn CENP-A định vị tâm động nhiễm sắc thể.',
+    advancedNotesEn: 'Replication-independent H3.3 marks active chromatin while CENP-A specifies functional centromeres.',
+    validationStatus: 'verified',
+  },
+
+  chrom_histone_h4: {
+    structureId: 'chrom_histone_h4',
+    parentId: 'nuc_chromatin',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Histone Lõi H4 (~11.3 kDa · Bền vững Tiến hóa Cao nhất)',
+    nameEn: 'Histone H4 (Core Subunit · ~11.3 kDa)',
+    compositionVi: 'Protein nhỏ nhất nhưng bảo thủ nghiêm ngặt nhất (~102 aa, chỉ sai khác 2 acid amin giữa đậu Hà Lan và bò), ghép đôi chặt với H3.',
+    compositionEn: 'Smallest and most evolutionarily conserved core histone (~102 aa), partnering with H3 to nucleate the (H3–H4)₂ tetramer.',
+    geometryVi: 'Nằm ở lõi trong của đĩa tám histone; đuôi H4K16 tương tác trực tiếp với mảng acid của dimer H2A–H2B kề cạnh.',
+    geometryEn: 'Forms half of the central tetramer; its N-terminal basic patch (H4K16) contacts acidic patches on neighboring nucleosomes.',
+    biologicalFunctionVi: 'Tạo trục (H3–H4)₂ và đóng vai trò công tắc nén sợi qua acetyl hóa tại H4K16ac (khóa tương tác giữa các nucleosome).',
+    biologicalFunctionEn: 'Builds the central (H3–H4)₂ scaffold; H4K16 acetylation strongly prevents inter-nucleosome folding.',
+    locationVi: 'Trung tâm tetramer (H3–H4)₂ của hạt nucleosome.',
+    locationEn: 'Central (H3–H4)₂ core tetramer.',
+    scaleVi: '~11.3 kDa · PDB 1KX5 / 1AOI.',
+    scaleEn: '~11.3 kDa · Resolved in PDB 1KX5 & 1AOI.',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['1KX5', '1AOI'],
+    nuclearFocusTarget: 'chromatin_nucleosome',
+    chromatinDefaultLevel: 2,
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['chromatin_remodeling'],
+    relatedStructureIds: ['chrom_histone_h3', 'chrom_histone_octamer'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Acetyl hóa H4K16ac làm gián đoạn tương tác với rãnh acid của hạt nucleosome lân cận nên mở rộng sợi chất nhiễm sắc.',
+    advancedNotesEn: 'H4K16 acetylation disrupts internucleosomal acidic-patch contacts to decompact chromatin fibers.',
+    validationStatus: 'verified',
+  },
+
+  chrom_histone_h1: {
+    structureId: 'chrom_histone_h1',
+    parentId: 'nuc_chromatin',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Histone Cầu nối H1 (~21 kDa · Khóa Chromatosome)',
+    nameEn: 'Linker Histone H1 (Chromatosome Lock · ~21 kDa)',
+    compositionVi: 'Protein cầu nối giàu Lysine gồm miền cầu trung tâm có cánh (winged-helix) và đuôi C-terminal dài linh động (không thuộc lõi octamer 147 bp).',
+    compositionEn: 'Winged-helix linker histone (~21 kDa) outside the octamer core, sealing ~166 bp DNA at the nucleosome dyad (PDB 4QLC, 5NL0).',
+    geometryVi: 'Kẹp trực tiếp lên mặt đối xứng dyad và hai nhánh DNA ra/vào của hạt nucleosome.',
+    geometryEn: 'Binds on-dyad or off-dyad to clamp entering and exiting linker DNA stems together.',
+    biologicalFunctionVi: 'Khép góc hai nhánh DNA cầu nối để thúc đẩy các cụm nucleosome xếp đặc thành vùng dị nhiễm sắc; tháo rời H1 mở đường cho phiên mã.',
+    biologicalFunctionEn: 'Reduces linker DNA entry/exit angle to compact chromatin clutches; H1 eviction permits transcription initiation.',
+    locationVi: 'Điểm giao dyad trên hạt nucleosome (nối tiếp DNA cầu nối).',
+    locationEn: 'Nucleosome entry/exit dyad junction.',
+    scaleVi: '~21 kDa · Bảo vệ ~166 bp · PDB 4QLC / 5NL0.',
+    scaleEn: '~21 kDa · ~166 bp chromatosome · PDB 4QLC & 5NL0.',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['4QLC', '5NL0'],
+    nuclearFocusTarget: 'chromatin_nucleosome',
+    chromatinDefaultLevel: 5,
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['chromatin_remodeling'],
+    relatedStructureIds: ['chrom_linker_h1', 'chrom_heterochromatin'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Histone H1 có tốc độ trao đổi nhanh hơn nhiều so với lõi (H3–H4)₂ và bị đẩy bật khi enzyme tái cấu trúc SWI/SNF mở promoter.',
+    advancedNotesEn: 'Linker H1 exchanges dynamically relative to core histones and is displaced at active promoters.',
     validationStatus: 'verified',
   },
 
@@ -1265,11 +2230,19 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     validationStatus: 'verified',
   },
 
-  // Nucleolus Reference Tripartite Organization (U1.5)
+  // Nucleolus Reference Tripartite Organization (U1.5 + P4 Molecular Subunits)
   nuc_nucleolus: {
     structureId: 'nuc_nucleolus',
     parentId: 'nucleus',
-    childIds: ['nucleolus_fc', 'nucleolus_dfc', 'nucleolus_gc'],
+    childIds: [
+      'nucleolus_fc',
+      'nucleolus_rdna_pol1',
+      'nucleolus_dfc',
+      'nucleolus_5s_rrna_pol3',
+      'nucleolus_gc',
+      'nucleolus_pre40s',
+      'nucleolus_pre60s',
+    ],
     level: 3,
     structureType: 'substructure',
     nameVi: 'Nhân con / Hạch nhân (Mô hình tham chiếu 3 vùng: FC · DFC · GC)',
@@ -1394,6 +2367,135 @@ export const U1_NUCLEAR_NODES: Record<string, EukaryoticStructureNode> = {
     scientificReferencesEn: SGK_U1_EN,
     advancedNotesVi: 'Tiểu đơn vị tiền-40S và tiền-60S được xuất tách rời qua NPC để ngăn dịch mã nhầm bên trong nhân.',
     advancedNotesEn: 'Pre-40S and pre-60S particles are exported separately through NPCs and only join around cytosolic mRNA.',
+    validationStatus: 'verified',
+  },
+
+  nucleolus_rdna_pol1: {
+    structureId: 'nucleolus_rdna_pol1',
+    parentId: 'nuc_nucleolus',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Cụm Gen rDNA (NOR) & Enzyme RNA Polymerase I (PDB 8A43)',
+    nameEn: 'rDNA NOR Repeats & RNA Polymerase I Holoenzymes (PDB 8A43)',
+    compositionVi: 'Các bản sao lặp nối tiếp gen 45S/47S rDNA (tại vùng tổ chức hạch nhân NOR) cùng phức hệ RNA Polymerase I (14 tiểu phần) và UBF.',
+    compositionEn: 'Tandemly repeated 45S/47S rDNA clusters (NORs) engaged by 14-subunit RNA Polymerase I complexes (PDB 8A43) and UBF.',
+    geometryVi: 'Các vòng rDNA xoắn khuếch tán tại lõi FC với hàng chục phức hệ RNA Pol I trượt liên tục tạo chùm "cây thông Giáng sinh" tại rìa FC–DFC.',
+    geometryEn: 'Looped rDNA templates lined by densely packed RNA Pol I complexes initiating pre-rRNA transcription at the FC–DFC boundary.',
+    biologicalFunctionVi: 'Phiên mã duy nhất 3 trong 4 loại rRNA của ribosome (18S, 5.8S, 28S) dưới dạng một tiền-transcript dài (KHÔNG phiên mã 5S rRNA).',
+    biologicalFunctionEn: 'Transcribes 18S, 5.8S, and 28S rRNAs as a single polycistronic pre-rRNA precursor (excludes 5S rRNA).',
+    locationVi: 'Lõi Trung tâm sợi (FC) và mặt phân cách FC–DFC trong hạch nhân không màng.',
+    locationEn: 'Fibrillar Center (FC) and FC–DFC interface.',
+    scaleVi: 'Phức hệ Pol I ~600 kDa · rDNA ~43 kb/lặp · Số NOR tùy loài.',
+    scaleEn: 'Pol I ~600 kDa (PDB 8A43) · NOR copy number varies across species.',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'measured',
+    pdbIds: ['8A43'],
+    accuracyClassificationVi: 'DỮ LIỆU TINH THỂ ĐO ĐẠC (PDB 8A43): Số vùng NOR thay đổi theo loài (người: 5 cặp; chuột/thực vật khác nhau).',
+    accuracyClassificationEn: 'MEASURED CRYO-EM (PDB 8A43): Chromosomal NOR locus count and rDNA repeat size vary significantly across eukaryotes.',
+    nuclearFocusTarget: 'nucleolus_tripartite',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['ribosome_biogenesis', 'gene_expression'],
+    relatedStructureIds: ['nucleolus_fc', 'nucleolus_dfc'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Ở người nằm trên nhánh ngắn 5 cặp NST tâm đầu (13, 14, 15, 21, 22); ở Arabidopsis thaliana nằm ở 2 vùng NOR (NST 2 và 4).',
+    advancedNotesEn: 'Human NORs reside on acrocentric chromosomes 13, 14, 15, 21, 22; plant Arabidopsis thaliana harbors NOR2 and NOR4.',
+    validationStatus: 'verified',
+  },
+
+  nucleolus_5s_rrna_pol3: {
+    structureId: 'nucleolus_5s_rrna_pol3',
+    parentId: 'nuc_nucleolus',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: '5S rRNA Ngoài Hạch nhân (Phiên mã bởi RNA Pol III)',
+    nameEn: 'Extranucleolar 5S rRNA (Transcribed by RNA Polymerase III)',
+    compositionVi: 'Chuỗi ~120 nucleotide 5S rRNA được RNA Polymerase III tổng hợp tại các cụm gen ngoài hạch nhân (nucleoplasm), gắn TFIIIA/RPL5 trước khi nhập vào GC.',
+    compositionEn: '~120-nt 5S rRNA transcribed by nucleoplasmic RNA Polymerase III outside the Fibrillar Center, then chaperoned (5S RNP with RPL5/RPL11) into the GC.',
+    geometryVi: 'Nằm tại cụm gen trong dịch nhân bên ngoài hạch nhân rồi di chuyển qua rìa vào Vùng hạt (GC) để ghép vào tiền-60S.',
+    geometryEn: 'Synthesized in extranucleolar nucleoplasm before diffusing radially into the Granular Component (GC) to join pre-60S.',
+    biologicalFunctionVi: 'Thành phần RNA thiết yếu của tiểu đơn vị lớn 60S; phức hệ trung gian 5S RNP (5S rRNA–RPL5–RPL11) còn cảm biến stress hạch nhân qua p53/MDM2.',
+    biologicalFunctionEn: 'Essential RNA scaffold of the large 60S ribosomal subunit; also serves as a nucleolar stress sensor (5S RNP) regulating MDM2/p53.',
+    locationVi: 'Phiên mã NGOÀI hạch nhân (dịch nhân bởi Pol III) → Nhập vào Vùng hạt (GC).',
+    locationEn: 'Transcribed OUTSIDE FC by RNA Pol III in nucleoplasm → Imported into Granular Component (GC).',
+    scaleVi: '~120 nucleotide · Thành phần của tiểu đơn vị 60S.',
+    scaleEn: '~120 nt RNA module · Integrated into Pre-60S.',
+    scalePrecision: 'textbook_reference',
+    confidenceTag: 'literature_derived',
+    accuracyClassificationVi: 'CHÚ Ý SINH HỌC CHÍNH XÁC: 5S rRNA KHÔNG do RNA Pol I trong FC phiên mã—bắt buộc do RNA Pol III ngoài hạch nhân tổng hợp.',
+    accuracyClassificationEn: 'SCIENTIFIC BOUNDARY: 5S rRNA is transcribed by RNA Pol III OUTSIDE the nucleolar FC (NOT by Pol I), then imported into GC.',
+    nuclearFocusTarget: 'nucleolus_tripartite',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['ribosome_biogenesis'],
+    relatedStructureIds: ['nucleolus_gc', 'nucleolus_pre60s'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Đây là điểm phân biệt quan trọng bậc nhất khi học sinh tổng hợp ribosome: Pol I (trong FC) chỉ làm 18S, 5.8S, 28S; Pol III (ngoài hạch nhân) làm 5S rRNA.',
+    advancedNotesEn: 'Prevents a classic textbook misconception: RNA Pol I inside FC makes 18S/5.8S/28S rRNAs, whereas extranucleolar RNA Pol III produces 5S rRNA.',
+    validationStatus: 'verified',
+  },
+
+  nucleolus_pre40s: {
+    structureId: 'nucleolus_pre40s',
+    parentId: 'nuc_nucleolus',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Tiểu đơn vị Tiền-40S (Pre-40S · Xuất khẩu Độc lập)',
+    nameEn: 'Pre-40S Small Ribosomal Subunit (Independent CRM1 Export)',
+    compositionVi: '18S rRNA trưởng thành + ~33 protein ribosome tiểu phần nhỏ (RPS) + nhân tố lắp ráp tạm thời (Dim1, Nob1, Rio2).',
+    compositionEn: 'Mature 18S rRNA + ~33 small-subunit ribosomal proteins (RPS) bound to transient assembly factors and CRM1/Ran-GTP export adaptors.',
+    geometryVi: 'Hạt RNP hình cầu nhỏ gọn (~20 nm) được lắp ráp ở Vùng hạt (GC) và đi riêng rẽ qua lỗ màng nhân.',
+    geometryEn: 'Compact ~20 nm RNP subunit assembled in the GC and exported separately from Pre-60S.',
+    biologicalFunctionVi: 'Tiền thân tiểu đơn vị nhỏ 40S giải mã bộ ba mã sao mRNA ở bào tương (hoàn thiện cắt 20S→18S bước cuối ngay ngoài bào tương).',
+    biologicalFunctionEn: 'Precursor to the cytosolic mRNA-decoding 40S subunit; undergoes final 3′ cleavage in cytosol to gain translational competence.',
+    locationVi: 'Lắp ráp tại Vùng hạt (GC) → Xuất riêng qua NPC nhờ CRM1/Ran-GTP → Bào tương.',
+    locationEn: 'Assembled in GC → Independently exported via NPC (CRM1/Ran-GTP) → Cytosol.',
+    scaleVi: '~20 nm · ~1.4 MDa · Xuất tách rời khỏi Pre-60S.',
+    scaleEn: '~20 nm · ~1.4 MDa · Separate NPC export route.',
+    scalePrecision: 'estimated',
+    confidenceTag: 'literature_derived',
+    nuclearFocusTarget: 'nucleolus_tripartite',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['ribosome_biogenesis'],
+    relatedStructureIds: ['nucleolus_gc', 'nuc_pores', 'ribosomes'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Xuất tách rời Pre-40S và Pre-60S cùng cơ chế khóa trung tâm hoạt động giúp ngăn dịch mã sai trên tiền-mRNA chưa cắt intron trong nhân.',
+    advancedNotesEn: 'Separate NPC export prevents assembly of active 80S ribosomes inside the nucleus where unspliced pre-mRNAs reside.',
+    validationStatus: 'verified',
+  },
+
+  nucleolus_pre60s: {
+    structureId: 'nucleolus_pre60s',
+    parentId: 'nuc_nucleolus',
+    childIds: [],
+    level: 4,
+    structureType: 'molecular_complex',
+    nameVi: 'Tiểu đơn vị Tiền-60S (Pre-60S · Chứa 5S rRNA · Xuất Độc lập)',
+    nameEn: 'Pre-60S Large Ribosomal Subunit (28S+5.8S+5S rRNA · Separate Export)',
+    compositionVi: '28S rRNA + 5.8S rRNA (từ Pol I) + 5S rRNA (nhập từ Pol III) + ~47 protein ribosome (RPL) + Nmd3-CRM1/Ran-GTP.',
+    compositionEn: '28S + 5.8S rRNAs (Pol I) + 5S rRNA (extranucleolar Pol III) + ~47 large-subunit ribosomal proteins + Nmd3/CRM1/Ran-GTP export machinery.',
+    geometryVi: 'Hạt RNP lớn (~25 nm) chứa rãnh tổng hợp cầu nối peptide; xuất riêng qua kênh trung tâm NPC sau Pre-40S.',
+    geometryEn: '~25 nm RNP precursor containing the nascent peptidyl transferase core, exported independently through NPCs.',
+    biologicalFunctionVi: 'Tiền thân tiểu đơn vị lớn 60S xúc tác liên kết peptide ngoài bào tương sau khi tháo rời các nhân tố khóa eIF6/Nmd3.',
+    biologicalFunctionEn: 'Precursor to the catalytic 60S peptidyl-transferase subunit; joins 40S only after cytosolic anti-association factors (eIF6) release.',
+    locationVi: 'Lắp ráp tại Vùng hạt (GC) → Xuất riêng qua NPC (Nmd3 + CRM1 + Ran-GTP) → Bào tương.',
+    locationEn: 'GC assembly → Separate NPC translocation (Nmd3/CRM1/Ran-GTP) → Cytosol.',
+    scaleVi: '~25 nm · ~2.8 MDa · Xuất tách rời khỏi Pre-40S.',
+    scaleEn: '~25 nm · ~2.8 MDa · Independent NPC transit.',
+    scalePrecision: 'estimated',
+    confidenceTag: 'literature_derived',
+    nuclearFocusTarget: 'nucleolus_tripartite',
+    presenceConditions: { cellKinds: ['animal', 'plant'] },
+    associatedProcesses: ['ribosome_biogenesis'],
+    relatedStructureIds: ['nucleolus_gc', 'nucleolus_5s_rrna_pol3', 'nuc_pores', 'ribosomes'],
+    scientificReferencesVi: SGK_U1_VI,
+    scientificReferencesEn: SGK_U1_EN,
+    advancedNotesVi: 'Thụ thể CRM1 kết hợp Ran-GTP bám lên adaptor Nmd3 trên bề mặt Pre-60S để vượt qua hàng rào FG-Nup ra bào tương.',
+    advancedNotesEn: 'Pre-60S engages Nmd3 adaptor, CRM1 exportin, and Ran-GTP to traverse the FG-Nup hydrogel separately from Pre-40S.',
     validationStatus: 'verified',
   },
 
@@ -1572,19 +2674,23 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
     processId: 'nuclear_transport',
     implementedInWave: 1,
     applicableCellKinds: ['animal', 'plant'],
-    titleVi: '8. Vận chuyển qua Lỗ màng nhân (NPC & Chu trình Ran-GTP)',
-    titleEn: '8. Nucleocytoplasmic Transport (NPC & Ran-GTP Cycle)',
+    titleVi: '8. Vận chuyển qua Lỗ màng nhân (4 Cơ chế: Thụ động · NLS · NES · RNA)',
+    titleEn: '8. Nucleocytoplasmic Transport (4 Modules: Passive · NLS · NES · RNA)',
     subtitleVi:
-      'Phân biệt khuếch tán thụ động phân tử nhỏ (<40 kDa) với vận chuyển chủ động chọn lọc theo hướng Nhập nhân (NLS + Importin) và Xuất nhân (NES + Exportin) nhờ gradient Ran-GTP/Ran-GDP.',
+      'Mô phỏng 4 tuyến qua NPC: (A) Khuếch tán thụ động <40 kDa hai chiều, (B) Nhập nhân NLS + Importin, (C) Xuất nhân NES + CRM1/Ran-GTP, và (D) Xuất mRNA/mRNP qua NXF1/NXT1 + Dbp5.',
     subtitleEn:
-      'Contrasts passive small-molecule diffusion (<40 kDa) with active Ran-GTP-driven nuclear import (NLS + Importin) and export (NES + Exportin).',
-    initialStateVi: 'Phức hệ Cargo–Thụ thể chuẩn bị tiếp xúc sợi tế bào chất hoặc giỏ nhân của lỗ màng nhân (~40 nm).',
-    initialStateEn: 'Cargo–karyopherin complexes poised at the cytoplasmic filaments or nuclear basket of the ~40 nm NPC lumen.',
+      'Four distinct NPC pathways: (A) Passive <40 kDa diffusion, (B) NLS Import, (C) NES/CRM1 Export, and (D) Processed mRNA/RNP export via NXF1/NXT1 + Dbp5.',
+    initialStateVi: 'Phức hệ Cargo–Thụ thể chuẩn bị tiếp xúc sợi tế bào chất hoặc giỏ nhân của lỗ màng nhân (~40–55 nm).',
+    initialStateEn: 'Cargo–transport factor complexes poised at cytoplasmic filaments or nuclear basket of the ~40–55 nm NPC lumen.',
     components: [
       'nuc_pores',
+      'npc_cytoplasmic_ring',
+      'npc_inner_ring',
       'npc_central_channel',
+      'npc_fg_nucleoporins',
       'npc_cytoplasmic_filaments',
       'npc_nuclear_basket',
+      'npc_membrane_nups',
       'npc_ran_transport_complex',
       'nuc_envelope',
     ],
@@ -1596,12 +2702,12 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         endProgress: 0.25,
         compartmentVi: 'Cửa vào NPC (Sợi bào tương hoặc Giỏ nhân)',
         compartmentEn: 'NPC Entry Zone (Cytoplasmic Filaments or Nuclear Basket)',
-        titleVi: 'Giai đoạn 1: Nhận diện tín hiệu NLS / NES',
-        titleEn: 'Stage 1: Signal Recognition (NLS / NES Binding)',
+        titleVi: 'Giai đoạn 1: Nhận diện tín hiệu NLS / NES hoặc Đóng gói mRNP',
+        titleEn: 'Stage 1: Signal Recognition (NLS / NES / mRNP Adaptor)',
         descriptionVi:
-          'Protein nhân mang đoạn NLS gắn với Importin ở bào tương; hàng hóa xuất khẩu mang NES gắn với Exportin + Ran-GTP bên trong nhân.',
+          'Cargo-NLS gắn Importin ở bào tương; Cargo-NES gắn CRM1 + Ran-GTP trong nhân; mRNA trưởng thành gắn NXF1/NXT1 tại giỏ nhân để kiểm tra cắt nối intron.',
         descriptionEn:
-          'Nuclear cargoes expose NLS peptides to bind Importin in cytosol; export cargoes bind Exportin together with nuclear Ran-GTP.',
+          'NLS cargo binds Importin in cytosol; NES cargo recruits CRM1 + Ran-GTP in nucleus; spliced mRNA binds NXF1/NXT1 and undergoes basket QC.',
         activeStructureIds: ['npc_cytoplasmic_filaments', 'npc_nuclear_basket', 'npc_ran_transport_complex'],
       },
       {
@@ -1614,24 +2720,24 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         titleVi: 'Giai đoạn 2: Xuyên qua sàng chọn lọc FG-Nucleoporin',
         titleEn: 'Stage 2: Selective Passage Through FG-Nup Barrier',
         descriptionVi:
-          'Phức hệ thụ thể–cargo tương tác thuận nghịch với các lặp FG để trượt qua kênh trung tâm, trong khi đại phân tử >40 kDa không có thụ thể bị giữ lại.',
+          'Phức hệ thụ thể–cargo (Importin, CRM1 hoặc NXF1) trượt qua mạng lặp FG-Nup kỵ nước, trong khi phân tử trơ >40 kDa không có thụ thể bị giữ lại.',
         descriptionEn:
-          'Transport receptors rapidly partition through the hydrophobic FG-Nup mesh, whereas untagged macromolecules >40 kDa are excluded.',
-        activeStructureIds: ['npc_central_channel', 'nuc_pores'],
+          'Transport receptors (Importin, CRM1, NXF1) transiently partition through hydrophobic FG repeats, whereas inert solutes >40 kDa are excluded.',
+        activeStructureIds: ['npc_central_channel', 'npc_fg_nucleoporins', 'nuc_pores'],
       },
       {
         id: 'nt_ran_switch',
         order: 3,
         startProgress: 0.62,
         endProgress: 1.0,
-        compartmentVi: 'Bể Ran-GTP (Nhân) / RanGAP (Bào tương)',
-        compartmentEn: 'Nuclear Ran-GTP Release / Cytosolic RanGAP Hydrolysis',
-        titleVi: 'Giai đoạn 3: Công tắc Ran-GTP / Ran-GDP giải phóng hàng',
-        titleEn: 'Stage 3: Ran-GTP/GDP Directional Cargo Release & Recycling',
+        compartmentVi: 'Bể Ran-GTP (Nhân) / RanGAP & Dbp5 (Bào tương)',
+        compartmentEn: 'Nuclear Ran-GTP Release / Cytosolic RanGAP & Dbp5 Release',
+        titleVi: 'Giai đoạn 3: Giải phóng hàng định hướng (Ran-GTP hoặc Dbp5)',
+        titleEn: 'Stage 3: Directional Cargo Release & Receptor Recycling',
         descriptionVi:
-          'Trong nhân, Ran-GTP cao đẩy giải phóng Cargo-NLS khỏi Importin; ngoài bào tương, RanGAP trên sợi NPC thủy phân Ran-GTP → Ran-GDP tách Exportin khỏi hàng.',
+          'Ran-GTP trong nhân tách Cargo-NLS khỏi Importin; RanGAP tại sợi NPC giải phóng Cargo-NES; ATP-helicase Dbp5 ở Nup214 tách NXF1 khỏi mRNA ngoài bào tương.',
         descriptionEn:
-          'High nuclear Ran-GTP displaces imported cargo from Importin; cytosolic RanGAP triggers GTP hydrolysis to release exported cargo and recycle receptors.',
+          'Nuclear Ran-GTP releases NLS cargo from Importin; cytosolic RanGAP dissociates CRM1; Nup214-tethered Dbp5 strips NXF1 to release exported mRNA.',
         activeStructureIds: ['npc_ran_transport_complex', 'npc_nuclear_basket', 'npc_cytoplasmic_filaments'],
       },
     ],
@@ -1639,26 +2745,27 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
       {
         fromStageId: 'nt_recognition',
         toStageId: 'nt_fg_passage',
-        conditionVi: 'Thụ thể Karyopherin khớp NLS/NES hoặc phân tử <40 kDa',
-        conditionEn: 'Receptor engaged with NLS/NES or small solute <40 kDa',
+        conditionVi: 'Thụ thể Karyopherin / NXF1 khớp cargo hoặc phân tử <40 kDa',
+        conditionEn: 'Receptor engaged with cargo or small solute <40 kDa',
       },
       {
         fromStageId: 'nt_fg_passage',
         toStageId: 'nt_ran_switch',
-        conditionVi: 'Gradient Ran-GTP (trong nhân) / Ran-GDP (bào tương) đang hoạt động',
-        conditionEn: 'Active nuclear Ran-GTP / cytosolic Ran-GDP gradient',
+        conditionVi: 'Gradient Ran-GTP hoạt động (NLS/NES) hoặc ATP-Dbp5 (mRNA)',
+        conditionEn: 'Active nuclear Ran-GTP gradient (NLS/NES) or cytosolic Dbp5 (mRNA)',
       },
     ],
     parameters: [
       {
         id: 'npcDirection',
-        labelVi: 'Hướng & Cơ chế vận chuyển',
-        labelEn: 'Transport Direction & Mechanism',
+        labelVi: 'Module & Cơ chế vận chuyển',
+        labelEn: 'Transport Module & Mechanism',
         kind: 'select',
         options: [
-          { value: 'import', labelVi: 'Nhập nhân (Cargo-NLS + Importin)', labelEn: 'Nuclear Import (NLS + Importin)' },
-          { value: 'export', labelVi: 'Xuất nhân (Cargo-NES + Exportin + Ran-GTP)', labelEn: 'Nuclear Export (NES + Exportin)' },
-          { value: 'passive_small', labelVi: 'Khuếch tán thụ động qua lỗ NPC', labelEn: 'Passive Diffusion Check' },
+          { value: 'passive_small', labelVi: 'A. Khuếch tán thụ động (<40 kDa)', labelEn: 'A. Passive Diffusion (<40 kDa)' },
+          { value: 'import', labelVi: 'B. Nhập nhân (NLS + Importin)', labelEn: 'B. Nuclear Import (NLS + Importin)' },
+          { value: 'export', labelVi: 'C. Xuất nhân (NES + CRM1 + Ran-GTP)', labelEn: 'C. Nuclear Export (NES + CRM1)' },
+          { value: 'rna_export', labelVi: 'D. Xuất khẩu RNA/RNP (NXF1 + Dbp5)', labelEn: 'D. RNA/RNP Export (NXF1 + Dbp5)' },
         ],
         defaultValue: 'import',
       },
@@ -1681,21 +2788,22 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         defaultValue: 65,
       },
     ],
-    outputsVi: 'Nhập khẩu Histone/Polymerase vào nhân và xuất khẩu tiền-ribosome/protein định hướng một chiều.',
-    outputsEn: 'Unidirectional nuclear import of proteins and export of NES cargoes and pre-ribosomal particles.',
+    outputsVi: 'Nhập protein NLS, xuất protein NES/tiền-ribosome và xuất khẩu mRNP định hướng một chiều (*Động học minh họa).',
+    outputsEn: 'Directional NLS import, NES/pre-ribosome export, and mRNP export (*Illustrative simplified kinetics).',
     biologicalConstraintsVi: [
       'Giới hạn khuếch tán thụ động qua lưới FG-Nup là ~40 kDa: phân tử >40 kDa không có thụ thể sẽ bị chặn.',
-      'Vận chuyển chủ động (Importin / Exportin) bắt buộc phụ thuộc gradient Ran-GTP cao trong nhân và Ran-GDP cao ngoài bào tương.',
-      'Chủ động tách biệt cơ chế Ran-GTP (nhập/xuất protein & pre-ribosome) với cơ chế NXF1/Dbp5 của mRNA.',
+      'Nhập NLS và Xuất NES phụ thuộc gradient Ran-GTP cao trong nhân / Ran-GDP cao ngoài bào tương.',
+      'Xuất khẩu mRNA trưởng thành dùng phức hệ NXF1/NXT1 và ATP-helicase Dbp5 tại cửa bào tương (khác cơ chế Ran-GTP của CRM1).',
     ],
     biologicalConstraintsEn: [
       'Passive diffusion through FG-Nup hydrogel cuts off near ~40 kDa.',
-      'Collapsing the Ran-GTP/Ran-GDP gradient arrests receptor-mediated active import and export.',
-      'Nuclear import vs. export reverse Ran-GTP binding order: Importin drops cargo on Ran-GTP binding; Exportin requires Ran-GTP to bind cargo.',
+      'Collapsing the Ran-GTP/Ran-GDP gradient arrests karyopherin-mediated NLS import and NES/CRM1 export.',
+      'Bulk mRNA export utilizes NXF1/NXT1 and Dbp5 ATP-dependent remodeling rather than direct Ran-GTP cycling.',
     ],
     validationRules: [
       'Passive diffusion of >40 kDa cargo triggers FG-Nup barrier rejection.',
       'Disabling Ran-GTP gradient halts active Importin/Exportin cargo release.',
+      'RNA export route engages NXF1/NXT1 and Dbp5 at cytoplasmic filaments.',
     ],
     scientificRefVi: SGK_U1_VI,
     scientificRefEn: SGK_U1_EN,
@@ -1808,6 +2916,19 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         kind: 'boolean',
         defaultValue: false,
       },
+      {
+        id: 'remodelingAction',
+        labelVi: 'Tác động SWI/SNF phụ thuộc ATP',
+        labelEn: 'ATP-Dependent Remodeling Action',
+        kind: 'select',
+        options: [
+          { value: 'none', labelVi: 'Tĩnh (Không đẩy)', labelEn: 'Baseline' },
+          { value: 'slide', labelVi: 'Trượt Octamer (ISWI)', labelEn: 'Slide Octamer' },
+          { value: 'reposition', labelVi: 'Định vị Pha xoắn', labelEn: 'Reposition / Phase' },
+          { value: 'evict', labelVi: 'Tháo rời Octamer (Mở NFR)', labelEn: 'Evict Core → NFR' },
+        ],
+        defaultValue: 'none',
+      },
     ],
     outputsVi: 'Điều hòa đóng/mở tiếp cận promoter và bảo tồn mật độ nén DNA nhân thực.',
     outputsEn: 'Modulates promoter accessibility and higher-order DNA packaging.',
@@ -1842,8 +2963,12 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
     components: [
       'nuc_nucleolus',
       'nucleolus_fc',
+      'nucleolus_rdna_pol1',
       'nucleolus_dfc',
+      'nucleolus_5s_rrna_pol3',
       'nucleolus_gc',
+      'nucleolus_pre40s',
+      'nucleolus_pre60s',
       'nuc_pores',
       'ribosomes',
     ],
@@ -1853,15 +2978,15 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         order: 1,
         startProgress: 0,
         endProgress: 0.2,
-        compartmentVi: 'GĐ 1 · Trung tâm sợi (FC / Ranh giới DFC)',
-        compartmentEn: 'Stage 1 · Fibrillar Center (FC/DFC Boundary)',
-        titleVi: 'Bước 1: Phiên mã rDNA bởi RNA Polymerase I',
-        titleEn: 'Stage 1: rDNA Transcription by RNA Polymerase I',
+        compartmentVi: 'GĐ 1 · Trung tâm sợi (FC / Ranh giới DFC) + Pol III Ngoài Hạch nhân',
+        compartmentEn: 'Stage 1 · FC (Pol I rDNA) + Extranucleolar Pol III (5S rRNA)',
+        titleVi: 'Bước 1: Phiên mã 45S rDNA (Pol I tại FC) & 5S rRNA (Pol III ngoài hạch nhân)',
+        titleEn: 'Stage 1: rDNA Transcription by RNA Pol I (FC) & 5S rRNA by Pol III (Extranucleolar)',
         descriptionVi:
-          'Cụm RNA Polymerase I (PDB 8A43) phiên mã hàng trăm bản sao lặp rDNA tại vùng NOR để tạo chuỗi tiền-rRNA 45S/47S.',
+          'Cụm RNA Pol I (PDB 8A43) phiên mã cụm rDNA vùng NOR tạo tiền-rRNA 45S tại FC; đồng thời RNA Pol III tổng hợp riêng 5S rRNA ở ngoài hạch nhân.',
         descriptionEn:
-          'RNA Pol I clusters transcribe tandem rDNA arrays in the Fibrillar Center to produce precursor pre-rRNA.',
-        activeStructureIds: ['nucleolus_fc', 'nuc_nucleolus'],
+          'RNA Pol I clusters (PDB 8A43) transcribe tandem NOR rDNA repeats into 45S pre-rRNA in FC, while extranucleolar RNA Pol III synthesizes 5S rRNA separately.',
+        activeStructureIds: ['nucleolus_fc', 'nucleolus_rdna_pol1', 'nucleolus_5s_rrna_pol3', 'nuc_nucleolus'],
       },
       {
         id: 'rb_stage2_dfc',
@@ -1885,13 +3010,13 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         endProgress: 0.6,
         compartmentVi: 'GĐ 3 · Bào tương → Lỗ màng nhân (NPC)',
         compartmentEn: 'Stage 3 · Cytosol → NPC Nuclear Import',
-        titleVi: 'Bước 3: Nhập khẩu ~80 Protein Ribosome qua NPC',
-        titleEn: 'Stage 3: Import of Ribosomal Proteins via NPCs',
+        titleVi: 'Bước 3: Nhập khẩu ~80 Protein Ribosome qua NPC + Nhập 5S rRNA vào GC',
+        titleEn: 'Stage 3: NPC Import of Ribosomal Proteins & 5S RNP Delivery',
         descriptionVi:
-          'Protein ribosome sau khi tổng hợp ngoài bào tương phải được nhập ngược qua lỗ màng nhân nhờ Importin + Ran-GTP để đi tới hạch nhân.',
+          'Protein ribosome sau khi tổng hợp ngoài bào tương phải được nhập ngược qua lỗ màng nhân nhờ Importin + Ran-GTP, cùng 5S rRNA từ Pol III tiến vào hạch nhân.',
         descriptionEn:
-          'Cytosol-synthesized ribosomal proteins bearing NLS motifs are imported back through NPCs into the nucleolus.',
-        activeStructureIds: ['nuc_pores', 'npc_ran_transport_complex', 'nuc_nucleolus'],
+          'Cytosol-synthesized ribosomal proteins bearing NLS motifs are imported through NPCs while extranucleolar 5S rRNA converges into GC.',
+        activeStructureIds: ['nuc_pores', 'npc_ran_transport_complex', 'nucleolus_5s_rrna_pol3', 'nuc_nucleolus'],
       },
       {
         id: 'rb_stage4_gc',
@@ -1900,13 +3025,13 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         endProgress: 0.82,
         compartmentVi: 'GĐ 4 · Vùng hạt hạch nhân (GC)',
         compartmentEn: 'Stage 4 · Granular Component (GC)',
-        titleVi: 'Bước 4: Lắp ráp Tiểu đơn vị Tiền-40S & Tiền-60S',
-        titleEn: 'Stage 4: Assembly of Pre-40S & Pre-60S Subunits',
+        titleVi: 'Bước 4: Lắp ráp tách biệt Pre-40S & Pre-60S',
+        titleEn: 'Stage 4: Separate Assembly of Pre-40S & Pre-60S Subunits',
         descriptionVi:
           'Tại Vùng hạt (GC), 18S rRNA + ~33 protein tạo hạt tiền-40S; 28S + 5.8S + 5S rRNA (từ Pol III) + ~47 protein tạo hạt tiền-60S.',
         descriptionEn:
           'In the GC, 18S rRNA + proteins assemble pre-40S, while 28S/5.8S/5S rRNA + proteins assemble pre-60S subunits.',
-        activeStructureIds: ['nucleolus_gc', 'ribosomes'],
+        activeStructureIds: ['nucleolus_gc', 'nucleolus_pre40s', 'nucleolus_pre60s'],
       },
       {
         id: 'rb_stage5_export',
@@ -1915,13 +3040,13 @@ export const U1_NUCLEAR_ACTIVITIES: Record<NuclearActivityKind, CellularActivity
         endProgress: 1.0,
         compartmentVi: 'GĐ 5 · Lỗ màng nhân (NPC) → Bào tương',
         compartmentEn: 'Stage 5 · NPC Nuclear Export → Cytosol',
-        titleVi: 'Bước 5: Xuất khẩu tách rời Pre-40S & Pre-60S ra Bào tương',
+        titleVi: 'Bước 5: Xuất khẩu Tách rời Pre-40S & Pre-60S ra Bào tương',
         titleEn: 'Stage 5: Independent Pre-40S & Pre-60S NPC Export',
         descriptionVi:
           'Hai tiền-tiểu đơn vị được xuất tách riêng qua NPC nhờ Exportin/CRM1 + Ran-GTP và chỉ ghép lại thành ribosome 80S hoàn chỉnh khi gặp mRNA ngoài bào tương.',
         descriptionEn:
-          'Pre-40S and pre-60S are exported separately through NPCs to prevent premature intranuclear translation.',
-        activeStructureIds: ['nuc_pores', 'npc_central_channel', 'ribosomes'],
+          'Pre-40S and pre-60S are exported separately via CRM1/Ran-GTP through NPCs to prevent premature intranuclear translation.',
+        activeStructureIds: ['nuc_pores', 'npc_central_channel', 'nucleolus_pre40s', 'nucleolus_pre60s', 'ribosomes'],
       },
     ],
     stateTransitions: [
@@ -2009,8 +3134,9 @@ export function computeNuclearActivityTelemetry(
   if (kind === 'nuclear_transport') {
     const dir = params.npcDirection;
     const isPassive = dir === 'passive_small';
+    const isRnaExport = dir === 'rna_export';
     const isBlockedBySize = isPassive && params.cargoSizeKDa > 40;
-    const isBlockedByRan = !isPassive && !params.ranGradientActive;
+    const isBlockedByRan = !isPassive && !isRnaExport && !params.ranGradientActive;
     const blocked = isBlockedBySize || isBlockedByRan;
 
     return {
@@ -2029,10 +3155,12 @@ export function computeNuclearActivityTelemetry(
           labelEn: 'Transport Route',
           value:
             dir === 'import'
-              ? 'Importin + NLS → Nucleus'
+              ? 'Module B · NLS + Importin → Nucleus'
               : dir === 'export'
-                ? 'Exportin + NES + Ran-GTP → Cytosol'
-                : 'Passive Channel (~40 nm FG-Nup)',
+                ? 'Module C · NES + CRM1 + Ran-GTP → Cytosol'
+                : isRnaExport
+                  ? 'Module D · mRNP + NXF1/NXT1 + Dbp5 → Cytosol'
+                  : 'Module A · Passive (~40 nm FG-Nup)',
           tone: 'cyan',
         },
         {
@@ -2043,18 +3171,22 @@ export function computeNuclearActivityTelemetry(
               ? params.cargoSizeKDa <= 40
                 ? 'Pass (<40 kDa)'
                 : 'Blocked (>40 kDa)'
-              : 'Receptor-Gated'
+              : isRnaExport
+                ? 'NXF1/Dbp5-Gated'
+                : 'Receptor-Gated'
           }`,
           tone: isBlockedBySize ? 'rose' : 'emerald',
         },
         {
-          labelVi: 'Trạng thái Ran-GTP',
-          labelEn: 'Ran-GTP Gradient',
+          labelVi: isRnaExport ? 'Động lực giải phóng' : 'Trạng thái Ran-GTP',
+          labelEn: isRnaExport ? 'Release Energetics' : 'Ran-GTP Gradient',
           value: isPassive
-            ? '0 GTP (Passive)'
-            : params.ranGradientActive
-              ? 'Active (Nuc↑ / Cyto↓)'
-              : 'Collapsed (Blocked)',
+            ? '0 GTP (Passive*)'
+            : isRnaExport
+              ? 'Dbp5 ATP-Helicase (Ran-Indep.*)'
+              : params.ranGradientActive
+                ? 'Active (Nuc↑ / Cyto↓)'
+                : 'Collapsed (Blocked)',
           tone: isBlockedByRan ? 'rose' : 'amber',
         },
       ],
@@ -2074,10 +3206,16 @@ export function computeNuclearActivityTelemetry(
   }
 
   if (kind === 'chromatin_remodeling') {
+    const action = params.remodelingAction ?? 'none';
+    const isEvicted = action === 'evict';
+    const isShifted = action === 'slide' || action === 'reposition';
     const isEuchromatin =
-      params.chromatinState === 'euchromatin' && params.histoneAcetylated && !params.histoneH1Bound;
-    const isPartiallyOpen = params.chromatinState === 'euchromatin' && !isEuchromatin;
-    const opennessPct = isEuchromatin ? 92 : isPartiallyOpen ? 48 : 12;
+      (params.chromatinState === 'euchromatin' && params.histoneAcetylated && !params.histoneH1Bound) ||
+      isEvicted;
+    const isPartiallyOpen =
+      !isEuchromatin && (params.chromatinState === 'euchromatin' || isShifted);
+    const baseOpen = isEuchromatin ? 92 : isPartiallyOpen ? 56 : 12;
+    const opennessPct = Math.min(99, baseOpen + (action === 'evict' ? 7 : isShifted ? 16 : 0));
 
     return {
       processId: kind,
@@ -2089,26 +3227,30 @@ export function computeNuclearActivityTelemetry(
       descriptionVi: stage.descriptionVi,
       descriptionEn: stage.descriptionEn,
       activeStructureIds:
-        params.chromatinState === 'euchromatin'
+        isEuchromatin || isShifted
           ? ['chrom_euchromatin', 'chrom_nucleosome', 'chrom_histone_tails']
-          : ['chrom_heterochromatin', 'chrom_linker_h1', 'nuc_lamina'],
+          : ['chrom_heterochromatin', 'chrom_linker_h1', 'chrom_histone_h1', 'nuc_lamina'],
       metrics: [
         {
           labelVi: 'Trạng thái Chất nhiễm sắc',
           labelEn: 'Chromatin State',
-          value: isEuchromatin
-            ? 'Open Euchromatin (~10 nm)'
-            : isPartiallyOpen
-              ? 'Poised / H1-Tethered'
-              : 'Condensed Heterochromatin',
+          value: isEvicted
+            ? 'Promoter NFR Cleared (Core Evicted · Open)'
+            : isEuchromatin
+              ? 'Accessible Open Euchromatin (~5–24 nm)'
+              : isPartiallyOpen
+                ? isShifted
+                  ? `Remodeled (${action}) · Exposed Linker`
+                  : 'Poised / H1-Tethered'
+                : 'Condensed Heterochromatin',
           tone: isEuchromatin ? 'emerald' : isPartiallyOpen ? 'amber' : 'rose',
         },
         {
           labelVi: 'Độ mở Promoter DNA',
           labelEn: 'DNA Accessibility',
           value: `${opennessPct}% (${params.histoneAcetylated ? 'Ac+' : 'Deacetylated'} · ${
-            params.histoneH1Bound ? '+H1' : 'H1-free'
-          })`,
+            params.histoneH1Bound && !isEvicted ? '+H1' : 'H1-free'
+          }${action !== 'none' ? ` · ATP:${action}` : ''})`,
           tone: isEuchromatin ? 'cyan' : 'amber',
         },
         {
@@ -2123,16 +3265,17 @@ export function computeNuclearActivityTelemetry(
       ],
       constraintWarningVi:
         !isEuchromatin
-          ? 'Promoter đang bị che khuất một phần hoặc hoàn toàn bởi Histone H1 / khử acetyl hóa → RNA Polymerase II không thể khởi phát phiên mã hiệu quả.'
+          ? 'Promoter đang bị che khuất một phần hoặc hoàn toàn bởi Histone H1 / khử acetyl hóa → Dùng HAT hoặc tháo rời SWI/SNF (ATP) để mở vùng trống nucleosome (NFR).'
           : null,
       constraintWarningEn:
         !isEuchromatin
-          ? 'Compact chromatin / Histone H1 binding occludes the promoter and blocks efficient RNA Polymerase II recruitment.'
+          ? 'Compact chromatin / Histone H1 binding occludes the promoter—activate HAT acetylation or ATP-dependent SWI/SNF eviction to expose the NFR.'
           : null,
     };
   }
 
   // ribosome_biogenesis
+  const riboRanBlocked = !params.ranGradientActive && (stage.order === 3 || stage.order === 5);
   return {
     processId: kind,
     activeStageOrder: stage.order,
@@ -2158,7 +3301,7 @@ export function computeNuclearActivityTelemetry(
                   ? 'GC · Pre-40S/60S'
                   : 'NPC Export'
         })`,
-        tone: 'amber',
+        tone: riboRanBlocked ? 'rose' : 'amber',
       },
       {
         labelVi: 'Thành phần rRNA',
@@ -2169,11 +3312,19 @@ export function computeNuclearActivityTelemetry(
       {
         labelVi: 'Sản phẩm xuất NPC',
         labelEn: 'Export Output',
-        value: stage.order === 5 ? 'Pre-40S & Pre-60S (Separate)' : 'Maturing in Nucleolus',
-        tone: 'emerald',
+        value: riboRanBlocked
+          ? 'Stalled (Ran-GTP Depleted)'
+          : stage.order === 5
+            ? 'Pre-40S & Pre-60S (Separate)'
+            : 'Maturing in Nucleolus',
+        tone: riboRanBlocked ? 'rose' : 'emerald',
       },
     ],
-    constraintWarningVi: null,
-    constraintWarningEn: null,
+    constraintWarningVi: riboRanBlocked
+      ? 'Mất Gradient Ran-GTP: Ngưng nhập protein ribosome ở Giai đoạn 3 và ngưng xuất Pre-40S/Pre-60S qua NPC ở Giai đoạn 5.'
+      : null,
+    constraintWarningEn: riboRanBlocked
+      ? 'Ran-GTP Gradient Depleted: Halts NPC import of ribosomal proteins (Stage 3) and CRM1/Ran-GTP export of Pre-40S/Pre-60S (Stage 5).'
+      : null,
   };
 }

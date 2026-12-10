@@ -1055,7 +1055,7 @@ export function CellularActivity3DViewport({
         tagPartHierarchy(fgGrp, 'npc_central_channel');
         modelRoot.add(fgGrp);
 
-        // Moving Cargo + Importin/Exportin + Ran-GTP Indicator
+        // Moving Cargo + Importin/Exportin + Ran-GTP Indicator + mRNP/Dbp5 (Module D)
         const cargoGrp = new THREE.Group();
         const cargoSphere = new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.28, 1),
@@ -1080,15 +1080,40 @@ export function CellularActivity3DViewport({
           })
         );
         ranOrb.position.set(0.34, 0.28, 0);
-        cargoGrp.add(cargoSphere, carrierRing, ranOrb);
+        const mrnaRibbon = new THREE.Mesh(
+          new THREE.TorusKnotGeometry(0.26, 0.055, 32, 6, 2, 3),
+          createBioPbrMaterial('nucleic_acid', {
+            color: '#34D399',
+            emissive: '#047857',
+            emissiveIntensity: 0.55,
+            isSoftwareGl,
+          })
+        );
+        mrnaRibbon.visible = false;
+        const dbp5Ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.34, 0.055, 8, 16),
+          createBioPbrMaterial('protein_enzyme', {
+            color: '#F59E0B',
+            emissive: '#B45309',
+            emissiveIntensity: 0.5,
+            isSoftwareGl,
+          })
+        );
+        dbp5Ring.rotation.y = Math.PI / 2;
+        dbp5Ring.position.set(-0.95, 0, 0);
+        dbp5Ring.visible = false;
+        cargoGrp.add(cargoSphere, carrierRing, ranOrb, mrnaRibbon);
         tagPartHierarchy(cargoGrp, 'npc_ran_transport_complex');
-        modelRoot.add(cargoGrp);
+        modelRoot.add(cargoGrp, dbp5Ring);
 
         updateTimeline = (p, prm) => {
           const dir = prm.npcDirection;
           const sizeRatio = THREE.MathUtils.clamp(prm.cargoSizeKDa / 45, 0.55, 2.2);
           cargoSphere.scale.setScalar(sizeRatio);
           if (dir === 'passive_small') {
+            cargoSphere.visible = true;
+            mrnaRibbon.visible = false;
+            dbp5Ring.visible = false;
             carrierRing.visible = false;
             ranOrb.visible = false;
             const blocked = prm.cargoSizeKDa > 40;
@@ -1099,7 +1124,20 @@ export function CellularActivity3DViewport({
             (cargoSphere.material as THREE.MeshStandardMaterial).color.set(
               blocked ? '#F43F5E' : '#34D399'
             );
+          } else if (dir === 'rna_export') {
+            cargoSphere.visible = false;
+            mrnaRibbon.visible = true;
+            dbp5Ring.visible = true;
+            carrierRing.visible = p < 0.78;
+            ranOrb.visible = false;
+            const x = THREE.MathUtils.lerp(2.45, -2.5, p);
+            cargoGrp.position.set(x, Math.sin(p * Math.PI * 3) * 0.09, 0);
+            carrierRing.scale.setScalar(p < 0.72 ? 1.05 : 0.7);
+            dbp5Ring.scale.setScalar(p > 0.65 && p < 0.88 ? 1.25 : 0.95);
           } else if (dir === 'import') {
+            cargoSphere.visible = true;
+            mrnaRibbon.visible = false;
+            dbp5Ring.visible = false;
             carrierRing.visible = true;
             ranOrb.visible = prm.ranGradientActive && p > 0.55;
             const stall = !prm.ranGradientActive;
@@ -1112,6 +1150,9 @@ export function CellularActivity3DViewport({
               stall ? '#F43F5E' : '#FBBF24'
             );
           } else {
+            cargoSphere.visible = true;
+            mrnaRibbon.visible = false;
+            dbp5Ring.visible = false;
             carrierRing.visible = true;
             ranOrb.visible = prm.ranGradientActive && p < 0.65;
             const stall = !prm.ranGradientActive;
@@ -1180,10 +1221,11 @@ export function CellularActivity3DViewport({
         modelRoot.add(dnaGroup, histoneGroup, h1Group, rnaPolMesh);
 
         updateTimeline = (p, prm) => {
-          const isHetero = prm.chromatinState === 'heterochromatin';
-          const isEu = prm.chromatinState === 'euchromatin';
+          const action = prm.remodelingAction ?? 'none';
+          const isHetero = action !== 'evict' && prm.chromatinState === 'heterochromatin';
+          const isEu = prm.chromatinState === 'euchromatin' || action === 'evict';
           const targetCompact = isHetero ? 1 : isEu ? 0 : 0.48;
-          const modShift = (prm.histoneH1Bound ? 0.2 : -0.15) + (prm.histoneAcetylated ? -0.2 : 0.15);
+          const modShift = (prm.histoneH1Bound && action !== 'evict' ? 0.2 : -0.15) + (prm.histoneAcetylated ? -0.2 : 0.15);
           const c = THREE.MathUtils.clamp(
             THREE.MathUtils.lerp(0.25, targetCompact + modShift, 0.72),
             0,
@@ -1195,13 +1237,19 @@ export function CellularActivity3DViewport({
             const spread = THREE.MathUtils.lerp(1.08, 0.42, c);
             const zigY = (idx % 2 === 0 ? 1 : -1) * THREE.MathUtils.lerp(0.18, 0.62, c);
             const zigZ = (idx % 3 - 1) * THREE.MathUtils.lerp(0.08, 0.56, c);
-            n.position.set(u * spread, zigY, zigZ);
+            const isCenter = idx === 2 || idx === 3;
+            const slideShift =
+              action === 'slide' ? (idx < 3 ? -0.52 : 0.52) : action === 'reposition' ? u * 0.18 : 0;
+            const evictLift = action === 'evict' && isCenter ? 1.45 : 0;
+            n.visible = !(action === 'evict' && isCenter);
+            n.position.set(u * spread + slideShift, zigY + evictLift, zigZ);
             n.rotation.y = p * Math.PI * 0.4 + idx * 0.5;
-            h1Nodes[idx].visible = prm.histoneH1Bound || isHetero;
-            h1Nodes[idx].position.set(u * spread + 0.25, zigY + 0.36, zigZ);
+            h1Nodes[idx].visible = (prm.histoneH1Bound || isHetero) && action !== 'evict';
+            h1Nodes[idx].position.set(u * spread + slideShift + 0.25, zigY + evictLift + 0.36, zigZ);
           });
 
-          const accessible = !isHetero && (prm.histoneAcetylated || !prm.histoneH1Bound);
+          const accessible =
+            action === 'evict' || action === 'slide' || (!isHetero && (prm.histoneAcetylated || !prm.histoneH1Bound));
           rnaPolMesh.visible = accessible;
           rnaPolMesh.position.set(THREE.MathUtils.lerp(-2.5, 2.5, p), 0.75, 0.35);
           rnaPolMesh.rotation.y = p * Math.PI * 3;
@@ -1275,13 +1323,46 @@ export function CellularActivity3DViewport({
         tagPartHierarchy(cyto80S, 'ribosomes');
         modelRoot.add(cyto80S);
 
-        // Moving Pre-40S/60S Cargo + Imported Cytosolic R-Protein Cargo
-        const preSubunit = new THREE.Mesh(
+        // Extranucleolar RNA Pol III 5S rRNA locus outside FC/Nucleolus
+        const pol3FiveSGrp = new THREE.Group();
+        pol3FiveSGrp.position.set(-2.2, 1.35, 0.4);
+        pol3FiveSGrp.add(
+          new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.26, 1),
+            createBioPbrMaterial('protein_enzyme', { color: '#A78BFA', isSoftwareGl })
+          )
+        );
+        tagPartHierarchy(pol3FiveSGrp, 'nucleolus_5s_rrna_pol3');
+        modelRoot.add(pol3FiveSGrp);
+
+        // Independent Pre-40S (Cyan) & Pre-60S (Amber) Subunit Export + R-Protein Import + 5S Delivery
+        const pre40Orb = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.22, 1),
+          createBioPbrMaterial('protein_enzyme', {
+            color: '#22D3EE',
+            emissive: '#0891B2',
+            emissiveIntensity: 0.6,
+            isSoftwareGl,
+          })
+        );
+        const pre60Orb = new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.32, 1),
           createBioPbrMaterial('protein_enzyme', {
-            color: '#67E8F9',
-            emissive: '#0891B2',
+            color: '#F59E0B',
+            emissive: '#B45309',
             emissiveIntensity: 0.55,
+            isSoftwareGl,
+          })
+        );
+        tagPartHierarchy(pre40Orb, 'nucleolus_pre40s');
+        tagPartHierarchy(pre60Orb, 'nucleolus_pre60s');
+
+        const fiveSOrb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 12, 10),
+          createBioPbrMaterial('nucleic_acid', {
+            color: '#C084FC',
+            emissive: '#9333EA',
+            emissiveIntensity: 0.6,
             isSoftwareGl,
           })
         );
@@ -1294,12 +1375,20 @@ export function CellularActivity3DViewport({
             isSoftwareGl,
           })
         );
-        modelRoot.add(preSubunit, rProteinImport);
+        modelRoot.add(pre40Orb, pre60Orb, fiveSOrb, rProteinImport);
 
         updateTimeline = (p, prm) => {
           const ranOk = prm.ranGradientActive;
           dfcGrp.rotation.z = p * Math.PI * 2;
           gcGrp.rotation.z = -p * Math.PI * 1.5;
+
+          // Extranucleolar 5S rRNA moves from Pol III (-2.2, 1.35) into GC (-1.35, 0.25)
+          const f5T = THREE.MathUtils.clamp(p / 0.65, 0, 1);
+          fiveSOrb.position.set(
+            THREE.MathUtils.lerp(-2.2, -1.35, f5T),
+            THREE.MathUtils.lerp(1.35, 0.25, f5T),
+            THREE.MathUtils.lerp(0.4, 0, f5T)
+          );
 
           // Stage 3 R-protein import from Cytosol (+2.6) -> NPC (+0.85) -> GC (-1.35)
           const impT = THREE.MathUtils.clamp((p - 0.32) / 0.3, 0, 1);
@@ -1310,13 +1399,20 @@ export function CellularActivity3DViewport({
             0
           );
 
-          // Pre-subunit export FC (-2.6) -> GC (-1.35) -> NPC (+0.85) -> Cytosol (+2.9)
-          const exportX = ranOk
-            ? THREE.MathUtils.lerp(-2.5, 2.75, p)
-            : THREE.MathUtils.lerp(-2.5, 0.35, Math.min(1, p * 1.4));
-          preSubunit.position.set(exportX, 0.1, 0);
-          preSubunit.scale.setScalar(0.65 + p * 0.55);
-          cyto80S.scale.setScalar(p > 0.78 && ranOk ? 1.18 : 0.78);
+          // Independent Pre-40S and Pre-60S NPC Export
+          const t40 = THREE.MathUtils.clamp(p * 1.08, 0, 1);
+          const t60 = THREE.MathUtils.clamp(Math.max(0, p - 0.12) * 1.14, 0, 1);
+          pre40Orb.position.set(
+            ranOk ? THREE.MathUtils.lerp(-2.4, 2.75, t40) : THREE.MathUtils.lerp(-2.4, 0.35, Math.min(1, t40 * 1.4)),
+            0.32,
+            0.12
+          );
+          pre60Orb.position.set(
+            ranOk ? THREE.MathUtils.lerp(-2.35, 2.7, t60) : THREE.MathUtils.lerp(-2.35, 0.3, Math.min(1, t60 * 1.4)),
+            -0.22,
+            -0.12
+          );
+          cyto80S.scale.setScalar(p > 0.84 && ranOk ? 1.2 : 0.78);
         };
       } else {
         // Wave 2 Module 7: Cell Signaling Cascade (Reception -> Smooth ER Ca2+ -> Nuclear Response)

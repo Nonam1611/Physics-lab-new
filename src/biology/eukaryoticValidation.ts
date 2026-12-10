@@ -11,7 +11,18 @@ import {
   getSubComponents,
   getVisibleOrganelles,
 } from './eukaryoticCatalog';
-import { PDB_EMDB_PROVENANCE } from './nuclearCatalog';
+import {
+  CHROMATIN_7_LEVELS,
+  CHROMATIN_FIBER_DISCLAIMER_EN,
+  INDIVIDUAL_HISTONE_IDS,
+  NPC_ARCHITECTURAL_PART_IDS,
+  NUCLEOLUS_P4_COMPONENT_IDS,
+  NUCLEOSOME_BUILDER_8_STAGES,
+  P5_INTEGRATED_PATHWAY_FLOWS,
+  P5_TRACKABLE_CARGO_OPTIONS,
+  PDB_EMDB_PROVENANCE,
+  computeNuclearActivityTelemetry,
+} from './nuclearCatalog';
 import type { EukaryoticValidationCheck } from './types';
 
 export function runEukaryoticValidationReport(): EukaryoticValidationCheck[] {
@@ -523,6 +534,147 @@ export function runEukaryoticValidationReport(): EukaryoticValidationCheck[] {
     observedSummary: u1ProcOk
       ? 'NPC >40 kDa cutoff, Ran-GTP cycling, chromatin remodeling & 5-stage ribosome biogenesis verified'
       : 'One or more U1 nuclear process assertions failed',
+  });
+
+  // 7d. P2 Nuclear Pore Complex 9-Part Architecture, 4 Categories, Accuracy Disclosure & 4 Transport Modules
+  const p2MissingParts = NPC_ARCHITECTURAL_PART_IDS.filter(
+    (id) => !EUKARYOTIC_STRUCTURE_REGISTRY[id]
+  );
+  const p2Categories = new Set(
+    [...NPC_ARCHITECTURAL_PART_IDS, 'npc_ran_transport_complex']
+      .map((id) => EUKARYOTIC_STRUCTURE_REGISTRY[id]?.npcMolecularCategory)
+      .filter(Boolean)
+  );
+  const fgNode = EUKARYOTIC_STRUCTURE_REGISTRY['npc_fg_nucleoporins'];
+  const rnaExportTelemetry = computeCellularActivityTelemetry('nuclear_transport', 0.8, {
+    ...DEFAULT_ACTIVITY_PARAMS,
+    npcDirection: 'rna_export',
+    ranGradientActive: false,
+  });
+  const passiveOkTelemetry = computeCellularActivityTelemetry('nuclear_transport', 0.5, {
+    ...DEFAULT_ACTIVITY_PARAMS,
+    npcDirection: 'passive_small',
+    cargoSizeKDa: 25,
+  });
+  const exportNesTelemetry = computeCellularActivityTelemetry('nuclear_transport', 0.5, {
+    ...DEFAULT_ACTIVITY_PARAMS,
+    npcDirection: 'export',
+    ranGradientActive: true,
+  });
+  const p2Ok =
+    p2MissingParts.length === 0 &&
+    p2Categories.size === 4 &&
+    Boolean(fgNode?.accuracyClassificationEn?.includes('INCOMPLETE')) &&
+    rnaExportTelemetry.metrics[0].value.includes('NXF1') &&
+    rnaExportTelemetry.constraintWarningEn === null &&
+    passiveOkTelemetry.metrics[1].value.includes('Pass') &&
+    exportNesTelemetry.metrics[0].value.includes('CRM1');
+
+  checks.push({
+    id: 'p2_npc_architecture_and_4_transport',
+    suite: 'u1_nuclear',
+    titleVi: 'P2 Phức hệ Lỗ màng nhân: 9 Cấu phần · 4 Nhóm phân tử · Cảnh báo FG-Nup · 4 Module Vận chuyển',
+    titleEn: 'P2 NPC: 9 Architectural Parts · 4 Molecular Categories · FG-Nup Disclosure · 4 Transport Modules',
+    status: p2Ok ? 'PASS' : 'FAIL',
+    expectedSummary: '9 NPC parts + 4 categories + FG-Nup incomplete disclosure + Passive/Import/Export/RNA Export modules verified',
+    observedSummary: p2Ok
+      ? `9/9 NPC parts · 4/4 molecular categories · RNA Export=${rnaExportTelemetry.metrics[0].value}`
+      : `Missing=${p2MissingParts.join(',')} | Cats=${p2Categories.size}`,
+  });
+
+  // 7e. P3 Chromatin, 5 Individual Histones, 8-Stage Builder, ~5-24 nm Heterogeneous Fiber & SWI/SNF Remodeling
+  const p3MissingHistones = INDIVIDUAL_HISTONE_IDS.filter(
+    (id) => !EUKARYOTIC_STRUCTURE_REGISTRY[id]
+  );
+  const chromLvl6 = CHROMATIN_7_LEVELS.find((c) => c.level === 6);
+  const evictTelemetry = computeNuclearActivityTelemetry('chromatin_remodeling', 0.6, {
+    ...DEFAULT_ACTIVITY_PARAMS,
+    chromatinState: 'heterochromatin',
+    histoneAcetylated: false,
+    histoneH1Bound: true,
+    remodelingAction: 'evict',
+  });
+  const p3Ok =
+    p3MissingHistones.length === 0 &&
+    NUCLEOSOME_BUILDER_8_STAGES.length === 8 &&
+    Boolean(chromLvl6?.summaryEn.includes('5–24 nm')) &&
+    CHROMATIN_FIBER_DISCLAIMER_EN.includes('5–24 nm') &&
+    evictTelemetry.metrics[0].value.includes('NFR Cleared') &&
+    evictTelemetry.constraintWarningEn === null;
+
+  checks.push({
+    id: 'p3_chromatin_nucleosome_builder',
+    suite: 'u1_nuclear',
+    titleVi: 'P3 Chất nhiễm sắc: 5 Histone riêng lẻ · 8 Bước Nucleosome · Sợi ~5–24 nm · SWI/SNF NFR',
+    titleEn: 'P3 Chromatin: 5 Histone Nodes (H2A/H2B/H3/H4/H1) · 8 Builder Stages · ~5–24 nm · SWI/SNF',
+    status: p3Ok ? 'PASS' : 'FAIL',
+    expectedSummary:
+      '5 individual histones + 8 builder stages + ~5-24 nm heterogeneous fiber disclosure + ATP eviction opens NFR',
+    observedSummary: p3Ok
+      ? `5/5 histones · 8/8 builder stages · Evict=${evictTelemetry.metrics[0].value}`
+      : `MissingHistones=${p3MissingHistones.join(',')} | Stages=${NUCLEOSOME_BUILDER_8_STAGES.length}`,
+  });
+
+  // 7f. P4 Nucleolus: 7 Components, Non-Membranous Disclosure, Extranucleolar Pol III 5S rRNA, Separate Pre-40S/60S Export
+  const p4Missing = NUCLEOLUS_P4_COMPONENT_IDS.filter((id) => !EUKARYOTIC_STRUCTURE_REGISTRY[id]);
+  const pol3Node = EUKARYOTIC_STRUCTURE_REGISTRY['nucleolus_5s_rrna_pol3'];
+  const nucleolusNode = EUKARYOTIC_STRUCTURE_REGISTRY['nuc_nucleolus'];
+  const riboStage5 = computeNuclearActivityTelemetry('ribosome_biogenesis', 0.9, {
+    ...DEFAULT_ACTIVITY_PARAMS,
+    ranGradientActive: true,
+  });
+  const p4Ok =
+    p4Missing.length === 0 &&
+    Boolean(nucleolusNode?.compositionEn.toLowerCase().includes('non-membrane')) &&
+    Boolean(pol3Node?.accuracyClassificationEn?.includes('Pol III')) &&
+    Boolean(pol3Node?.accuracyClassificationEn?.includes('OUTSIDE')) &&
+    riboStage5.metrics[2].value.includes('Pre-40S & Pre-60S (Separate)') &&
+    riboStage5.activeStructureIds.includes('nucleolus_pre40s') &&
+    riboStage5.activeStructureIds.includes('nucleolus_pre60s');
+
+  checks.push({
+    id: 'p4_nucleolus_pol3_and_subunits',
+    suite: 'u1_nuclear',
+    titleVi: 'P4 Hạch nhân: 7 Cấu phần · Không màng · 5S rRNA (Pol III ngoài hạch nhân) · Xuất Pre-40S/60S tách rời',
+    titleEn: 'P4 Nucleolus: 7 Parts · Non-Membranous · Extranucleolar Pol III 5S rRNA · Separate Pre-40S/60S Export',
+    status: p4Ok ? 'PASS' : 'FAIL',
+    expectedSummary:
+      '7 nucleolar components present; non-membranous; 5S rRNA attributed to extranucleolar Pol III; separate Pre-40S/60S export',
+    observedSummary: p4Ok
+      ? `7/7 nucleolus parts · 5S Pol III outside FC · Output=${riboStage5.metrics[2].value}`
+      : `Missing=${p4Missing.join(',')}`,
+  });
+
+  // 7g. P5 Integrated Exploration: Separated mRNA vs rRNA Biogenesis Flows & 5 Trackable Cargo Options
+  const mrnaSteps = P5_INTEGRATED_PATHWAY_FLOWS.mrna_biogenesis.steps;
+  const rrnaSteps = P5_INTEGRATED_PATHWAY_FLOWS.rrna_biogenesis.steps;
+  const allP5StepSids = [...mrnaSteps, ...rrnaSteps].map((s) => s.structureId);
+  const p5MissingSids = allP5StepSids.filter((id) => !EUKARYOTIC_STRUCTURE_REGISTRY[id]);
+  const p5CargoIds = new Set(P5_TRACKABLE_CARGO_OPTIONS.map((c) => c.id));
+  const plantRootOrg = new Set(
+    getVisibleOrganelles('plant', 'standard', 'root_parenchyma', false).map((n) => n.structureId)
+  );
+  const p5Ok =
+    p5MissingSids.length === 0 &&
+    mrnaSteps.some((s) => s.structureId === 'chrom_euchromatin') &&
+    mrnaSteps.some((s) => s.structureId === 'nuc_body_speckles') &&
+    mrnaSteps.some((s) => s.machineryEn.includes('NXF1')) &&
+    rrnaSteps.some((s) => s.structureId === 'nucleolus_5s_rrna_pol3') &&
+    rrnaSteps.some((s) => s.machineryEn.includes('CRM1')) &&
+    ['none', 'mrna', 'nls_cargo', 'pre40s', 'pre60s'].every((id) => p5CargoIds.has(id as never)) &&
+    !plantRootOrg.has('chloroplast');
+
+  checks.push({
+    id: 'p5_integrated_flows_and_regressions',
+    suite: 'u1_nuclear',
+    titleVi: 'P5 Khám phá Tích hợp: Tách luồng mRNA (NXF1) vs rRNA (CRM1) · 5 Tùy chọn Theo dõi · Bảo toàn Thực/Động vật',
+    titleEn: 'P5 Integrated Flows: Separated mRNA (NXF1) vs rRNA (CRM1) · 5 Trackable Cargos · Cell Regressions',
+    status: p5Ok ? 'PASS' : 'FAIL',
+    expectedSummary:
+      'Separated mRNA/rRNA step graphs resolve valid registry IDs, 5 trackable cargos, and Plant root_parenchyma chloroplast exclusion',
+    observedSummary: p5Ok
+      ? `mRNA=${mrnaSteps.length} steps (NXF1) · rRNA=${rrnaSteps.length} steps (CRM1) · 5/5 trackable cargos · 0 missing IDs`
+      : `MissingSids=${p5MissingSids.join(',')} | Cargos=${p5CargoIds.size}`,
   });
 
   // 8. Cross-Module Integration Verification across ALL 10 modules (Wave 1 + Wave 2 + U1)

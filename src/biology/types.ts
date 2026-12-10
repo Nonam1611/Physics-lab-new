@@ -99,8 +99,24 @@ export type NuclearActivityKind =
   | 'chromatin_remodeling'
   | 'ribosome_biogenesis';
 
-export type NpcTransportDirection = 'import' | 'export' | 'passive_small';
+export type NpcTransportDirection = 'import' | 'export' | 'passive_small' | 'rna_export';
 export type ChromatinStateMode = 'euchromatin' | 'heterochromatin';
+export type NpcMolecularCategory =
+  | 'scaffold_nup'
+  | 'fg_nup'
+  | 'membrane_nup'
+  | 'transport_factor';
+export type ChromatinRemodelingAction = 'none' | 'slide' | 'reposition' | 'evict';
+export type P5TrackableCargoId = 'none' | 'mrna' | 'nls_cargo' | 'pre40s' | 'pre60s';
+export type P5PathwayFlowId = 'all' | 'mrna_biogenesis' | 'rrna_biogenesis';
+
+export interface NucleosomeBuilderState {
+  stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  hiddenHistones: Record<string, boolean>;
+  dnaSeparated: boolean;
+  compareConfigMode: boolean;
+  activeGeneSymbol: string;
+}
 
 export type StructureTreeGroupId = 'external' | 'envelope' | 'cytoplasm' | 'genetic';
 
@@ -382,6 +398,9 @@ export interface EukaryoticStructureNode {
   multiscaleDepthLabel?: string;
   nuclearFocusTarget?: NuclearFocusSceneId;
   chromatinDefaultLevel?: ChromatinDrillLevel;
+  npcMolecularCategory?: NpcMolecularCategory;
+  accuracyClassificationVi?: string;
+  accuracyClassificationEn?: string;
   organismIsoformsVi?: string;
   organismIsoformsEn?: string;
   presenceConditions: EukaryoticPresenceCondition;
@@ -472,13 +491,14 @@ export interface CellularActivityParams {
   motorDirection: CytoskeletonMotorMode;
   signalPresent: boolean;
   signalingMode: CellSignalingMode;
-  // U1 Nuclear Activity Simulation parameters
+  // U1/P2-P5 Nuclear Activity Simulation parameters
   npcDirection: NpcTransportDirection;
   ranGradientActive: boolean;
   cargoSizeKDa: number;
   chromatinState: ChromatinStateMode;
   histoneAcetylated: boolean;
   histoneH1Bound: boolean;
+  remodelingAction?: ChromatinRemodelingAction;
 }
 
 export interface EukaryoticValidationCheck {

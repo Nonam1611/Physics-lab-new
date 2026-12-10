@@ -6,6 +6,12 @@ import {
   computeCellularActivityTelemetry,
 } from './cellularActivityCatalog';
 import { EUKARYOTIC_STRUCTURE_REGISTRY } from './eukaryoticCatalog';
+import {
+  NPC_TRANSPORT_4_MODULES,
+  REMODELING_ACTION_SPECS,
+  type P5PathwayStepSpec,
+} from './nuclearCatalog';
+import { NuclearIntegratedFlowPanel } from './NuclearExplorerControls';
 import type {
   CellSignalingMode,
   CellularActivityId,
@@ -15,8 +21,9 @@ import type {
   DigestionMode,
   EukaryoticCellKind,
   MembraneTransportMode,
-  NpcTransportDirection,
   OsmoticTonicity,
+  P5PathwayFlowId,
+  P5TrackableCargoId,
   ProteinPathwayMode,
 } from './types';
 
@@ -25,6 +32,11 @@ interface CellularActivityPanelProps {
   progress: number;
   params: CellularActivityParams;
   activeCellKind: EukaryoticCellKind;
+  p5TrackCargo?: P5TrackableCargoId;
+  p5ActiveFlow?: P5PathwayFlowId;
+  onChangeP5TrackCargo?: (cargo: P5TrackableCargoId) => void;
+  onChangeP5ActiveFlow?: (flow: P5PathwayFlowId) => void;
+  onSelectFlowStep?: (step: P5PathwayStepSpec) => void;
   onSelectProcess: (id: CellularActivityId) => void;
   onChangeParams: (next: CellularActivityParams) => void;
   onSwitchToPlantLeaf: () => void;
@@ -37,6 +49,11 @@ export function CellularActivityPanel({
   progress,
   params,
   activeCellKind,
+  p5TrackCargo = 'none',
+  p5ActiveFlow = 'all',
+  onChangeP5TrackCargo,
+  onChangeP5ActiveFlow,
+  onSelectFlowStep,
   onSelectProcess,
   onChangeParams,
   onSwitchToPlantLeaf,
@@ -474,30 +491,69 @@ export function CellularActivityPanel({
 
         {processId === 'nuclear_transport' && (
           <div className="space-y-2.5">
-            <div className="grid gap-2 sm:grid-cols-3">
-              {(
-                [
-                  ['import', isEn ? 'NLS Import (Ran-GTP)' : 'Nhập nhân (NLS + Ran-GTP)'],
-                  ['export', isEn ? 'mRNA / Pre-Ribosome Export' : 'Xuất nhân (mRNA / Tiền Ribosome)'],
-                  ['passive_small', isEn ? 'Passive Diffusion (~40 kDa)' : 'Khuếch tán thụ động (~40 kDa)'],
-                ] as const
-              ).map(([dir, label]) => (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {NPC_TRANSPORT_4_MODULES.map((mod) => (
                 <button
-                  key={dir}
+                  key={mod.id}
                   type="button"
                   onClick={() =>
-                    onChangeParams({ ...params, npcDirection: dir as NpcTransportDirection })
+                    onChangeParams({ ...params, npcDirection: mod.id })
                   }
-                  className={`rounded-lg border px-2.5 py-2 text-xs font-medium ${
-                    params.npcDirection === dir
+                  className={`rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                    params.npcDirection === mod.id
                       ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
                       : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-cyan-500/40'
                   }`}
                 >
-                  {label}
+                  {isEn ? mod.titleEn : mod.titleVi}
                 </button>
               ))}
             </div>
+
+            {(() => {
+              const activeMod =
+                NPC_TRANSPORT_4_MODULES.find((m) => m.id === params.npcDirection) ??
+                NPC_TRANSPORT_4_MODULES[1];
+              return (
+                <div className="grid gap-2 rounded-lg border border-slate-800 bg-[#040814] p-2.5 text-[11px] sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <div className="font-mono text-[9.5px] uppercase text-slate-400">
+                      {isEn ? 'Cargo' : 'Hàng hóa'}
+                    </div>
+                    <div className="mt-0.5 text-slate-200">
+                      {isEn ? activeMod.cargoEn : activeMod.cargoVi}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[9.5px] uppercase text-slate-400">
+                      {isEn ? 'Transport Receptor' : 'Thụ thể Vận chuyển'}
+                    </div>
+                    <div className="mt-0.5 text-cyan-200">
+                      {isEn ? activeMod.receptorEn : activeMod.receptorVi}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[9.5px] uppercase text-slate-400">
+                      {isEn ? 'Nucleoporins Engaged' : 'Nucleoporin tham gia'}
+                    </div>
+                    <div className="mt-0.5 text-emerald-200">
+                      {isEn ? activeMod.nupsEn : activeMod.nupsVi}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[9.5px] uppercase text-slate-400">
+                      {isEn ? 'Direction & Kinetics*' : 'Hướng & Động học*'}
+                    </div>
+                    <div className="mt-0.5 text-amber-200">
+                      {isEn ? activeMod.directionLabelEn : activeMod.directionLabelVi}
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-slate-400">
+                      {isEn ? activeMod.kineticsNoteEn : activeMod.kineticsNoteVi}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-slate-800 bg-[#040814] p-2.5">
@@ -566,8 +622,8 @@ export function CellularActivityPanel({
             <div className="grid gap-2 sm:grid-cols-2">
               {(
                 [
-                  ['euchromatin', isEn ? 'Euchromatin (Open 11 nm)' : 'Chất nhiễm sắc thật (Mở 11 nm)'],
-                  ['heterochromatin', isEn ? 'Heterochromatin (Dense)' : 'Chất dị nhiễm sắc (Nén chặt)'],
+                  ['euchromatin', isEn ? 'Euchromatin (Open ~5–24 nm)' : 'Nguyên nhiễm sắc (Mở ~5–24 nm)'],
+                  ['heterochromatin', isEn ? 'Heterochromatin (Dense)' : 'Dị nhiễm sắc (Nén chặt)'],
                 ] as const
               ).map(([st, label]) => (
                 <button
@@ -629,9 +685,36 @@ export function CellularActivityPanel({
                     ? '● Linker Histone H1 Bound (Compacted)'
                     : '● Có Histone H1 Liên kết (Nén dày)'
                   : isEn
-                    ? '○ H1 Released (Unfolded 11 nm Fiber)'
-                    : '○ Giải phóng H1 (Sợi 11 nm dãn mở)'}
+                    ? '○ H1 Released (Unfolded ~5–24 nm Chain)'
+                    : '○ Giải phóng H1 (Chuỗi ~5–24 nm mở)'}
               </button>
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-[#040814] p-2.5 space-y-1.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-300">
+                {isEn
+                  ? 'ATP-Dependent SWI/SNF Chromatin Remodeling Actions'
+                  : 'Tác động Tái cấu trúc SWI/SNF phụ thuộc ATP'}
+              </div>
+              <div className="grid gap-1.5 sm:grid-cols-4">
+                {REMODELING_ACTION_SPECS.map((act) => {
+                  const active = (params.remodelingAction ?? 'none') === act.id;
+                  return (
+                    <button
+                      key={act.id}
+                      type="button"
+                      onClick={() => onChangeParams({ ...params, remodelingAction: act.id })}
+                      className={`rounded-md border px-2 py-1.5 text-left font-mono text-[10.5px] transition-colors ${
+                        active
+                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100 font-semibold'
+                          : 'border-slate-800 bg-[#0A1224] text-slate-300 hover:border-cyan-500/40'
+                      }`}
+                    >
+                      {isEn ? act.labelEn : act.labelVi}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -721,6 +804,28 @@ export function CellularActivityPanel({
           ))}
         </ul>
       </div>
+
+      {/* Package P5: Interactive mRNA vs rRNA Pathway Flow & Trackable Cargo inside Activities */}
+      {(processId === 'ribosome_biogenesis' ||
+        processId === 'nuclear_transport' ||
+        processId === 'chromatin_remodeling' ||
+        processId === 'gene_expression') &&
+        onChangeP5ActiveFlow &&
+        onChangeP5TrackCargo && (
+          <NuclearIntegratedFlowPanel
+            activeFlow={p5ActiveFlow}
+            trackCargo={p5TrackCargo}
+            onChangeFlow={onChangeP5ActiveFlow}
+            onChangeTrackCargo={onChangeP5TrackCargo}
+            onSelectFlowStep={(step) => {
+              if (onSelectFlowStep) {
+                onSelectFlowStep(step);
+              } else {
+                onInspectOrganelle(step.structureId);
+              }
+            }}
+          />
+        )}
     </div>
   );
 }

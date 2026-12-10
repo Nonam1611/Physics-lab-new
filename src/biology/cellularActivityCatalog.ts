@@ -32,6 +32,7 @@ export const DEFAULT_ACTIVITY_PARAMS: CellularActivityParams = {
   chromatinState: 'euchromatin',
   histoneAcetylated: true,
   histoneH1Bound: false,
+  remodelingAction: 'none',
 };
 
 export const CELLULAR_ACTIVITY_CATALOG: Record<

@@ -26,6 +26,9 @@ import type {
   NuclearActivityKind,
   NuclearFocusSceneId,
   NuclearVisualizationMode,
+  NucleosomeBuilderState,
+  P5PathwayFlowId,
+  P5TrackableCargoId,
 } from './types';
 
 interface NuclearUltrastructure3DViewportProps {
@@ -34,11 +37,16 @@ interface NuclearUltrastructure3DViewportProps {
   visualMode: NuclearVisualizationMode;
   chromatinLevel: ChromatinDrillLevel;
   activeHistoneMods: HistoneModificationKey[];
+  nucleosomeBuilder?: NucleosomeBuilderState;
   activeNuclearActivity: NuclearActivityKind;
   activityProgress: number; // 0..1
   activityParams: CellularActivityParams;
   selectedStructureId: string;
   visibleParts: Record<string, boolean>;
+  isolatedNpcPartId?: string | null;
+  npcCrossSectionActive?: boolean;
+  p5TrackCargo?: P5TrackableCargoId;
+  p5ActiveFlow?: P5PathwayFlowId;
   cutawayDepth: number; // 0..1
   explodeAmount: number; // 0..1
   autoRotate: boolean;
@@ -67,6 +75,7 @@ interface HoverState {
 }
 
 const _tmpVec = new THREE.Vector3();
+const _trackVec = new THREE.Vector3();
 const _tmpColor = new THREE.Color();
 
 export function NuclearUltrastructure3DViewport({
@@ -75,11 +84,16 @@ export function NuclearUltrastructure3DViewport({
   visualMode,
   chromatinLevel,
   activeHistoneMods,
+  nucleosomeBuilder,
   activeNuclearActivity,
   activityProgress,
   activityParams,
   selectedStructureId,
   visibleParts,
+  isolatedNpcPartId = null,
+  npcCrossSectionActive = false,
+  p5TrackCargo = 'none',
+  p5ActiveFlow = 'all',
   cutawayDepth,
   explodeAmount,
   autoRotate,
@@ -110,12 +124,17 @@ export function NuclearUltrastructure3DViewport({
     visualMode,
     chromatinLevel,
     activeHistoneMods,
+    nucleosomeBuilder,
     activeNuclearActivity,
     activityProgress,
     activityParams,
     selectedStructureId,
     hoveredPartId: null as string | null,
     visibleParts,
+    isolatedNpcPartId,
+    npcCrossSectionActive,
+    p5TrackCargo,
+    p5ActiveFlow,
     cutawayDepth,
     explodeAmount,
     autoRotate,
@@ -127,11 +146,16 @@ export function NuclearUltrastructure3DViewport({
   liveRef.current.visualMode = visualMode;
   liveRef.current.chromatinLevel = chromatinLevel;
   liveRef.current.activeHistoneMods = activeHistoneMods;
+  liveRef.current.nucleosomeBuilder = nucleosomeBuilder;
   liveRef.current.activeNuclearActivity = activeNuclearActivity;
   liveRef.current.activityProgress = activityProgress;
   liveRef.current.activityParams = activityParams;
   liveRef.current.selectedStructureId = selectedStructureId;
   liveRef.current.visibleParts = visibleParts;
+  liveRef.current.isolatedNpcPartId = isolatedNpcPartId;
+  liveRef.current.npcCrossSectionActive = npcCrossSectionActive;
+  liveRef.current.p5TrackCargo = p5TrackCargo;
+  liveRef.current.p5ActiveFlow = p5ActiveFlow;
   liveRef.current.cutawayDepth = cutawayDepth;
   liveRef.current.explodeAmount = explodeAmount;
   liveRef.current.autoRotate = autoRotate;
@@ -604,19 +628,105 @@ export function NuclearUltrastructure3DViewport({
         );
         registerPart('nucleolus_gc', gcGrp, new THREE.Vector3(0.5, 0.3, 0.6));
 
-        // Dynamic particles for overview mode (NPC shuttle + rRNA export glow)
+        // Dynamic particles + P5 Integrated Flow Trajectories (mRNA vs rRNA/Ribosome Biogenesis)
         const shuttle = new THREE.Mesh(
           new THREE.SphereGeometry(0.085, 12, 10),
           makePbr('protein_enzyme', { color: '#22D3EE', emissive: '#0891B2', emissiveIntensity: 0.85 })
         );
-        modelRoot.add(shuttle);
+        const mrnaCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.22, 0.14, 0.25),
+          new THREE.Vector3(-0.76, 0.54, 0.28),
+          new THREE.Vector3(0.45, 0.42, -0.05),
+          new THREE.Vector3(1.96, 0.28, -0.18),
+          new THREE.Vector3(2.82, 0.34, -0.22),
+        ]);
+        const rrnaCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0.24, 0.18, 0.25),
+          new THREE.Vector3(0.95, -0.02, 0.1),
+          new THREE.Vector3(1.96, -0.16, -0.18),
+          new THREE.Vector3(2.85, -0.22, -0.22),
+        ]);
+        const nlsCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(2.85, 0.06, -0.18),
+          new THREE.Vector3(1.96, 0.04, -0.18),
+          new THREE.Vector3(0.45, 0.15, 0.15),
+          new THREE.Vector3(0.24, 0.18, 0.25),
+        ]);
+        const activeFlowFilter = liveRef.current.p5ActiveFlow;
+        const showMrnaFlow =
+          activeFlowFilter !== 'rrna_biogenesis' &&
+          (liveRef.current.p5TrackCargo === 'mrna' || liveRef.current.visualMode !== 'structural');
+        const showRrnaFlow =
+          activeFlowFilter !== 'mrna_biogenesis' &&
+          (liveRef.current.p5TrackCargo === 'pre40s' ||
+            liveRef.current.p5TrackCargo === 'pre60s' ||
+            liveRef.current.p5TrackCargo === 'nls_cargo' ||
+            liveRef.current.visualMode !== 'structural');
+        const mrnaGuide = new THREE.Mesh(
+          new THREE.TubeGeometry(mrnaCurve, 36, 0.026, 8, false),
+          makePbr('protein_enzyme', {
+            color: '#10B981',
+            emissive: '#059669',
+            emissiveIntensity: 0.72,
+            transparent: true,
+            opacity: 0.68,
+          })
+        );
+        mrnaGuide.visible = showMrnaFlow;
+        const rrnaGuide = new THREE.Mesh(
+          new THREE.TubeGeometry(rrnaCurve, 32, 0.026, 8, false),
+          makePbr('protein_enzyme', {
+            color: '#F59E0B',
+            emissive: '#B45309',
+            emissiveIntensity: 0.72,
+            transparent: true,
+            opacity: 0.68,
+          })
+        );
+        rrnaGuide.visible = showRrnaFlow;
+
+        const trackedBeacon = new THREE.Group();
+        const beaconOrb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.135, 16, 14),
+          makePbr('protein_enzyme', { color: '#10B981', emissive: '#10B981', emissiveIntensity: 0.95 })
+        );
+        const beaconHalo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.23, 0.022, 8, 24),
+          makePbr('structural_metal', { color: '#FDE047', emissive: '#CA8A04', emissiveIntensity: 0.8 })
+        );
+        trackedBeacon.add(beaconOrb, beaconHalo);
+        trackedBeacon.visible = false;
+        modelRoot.add(shuttle, mrnaGuide, rrnaGuide, trackedBeacon);
 
         updateDynamicCallback = (p, m) => {
-          shuttle.visible = m === 'dynamic' || m === 'explanatory';
+          shuttle.visible = (m === 'dynamic' || m === 'explanatory') && liveRef.current.p5TrackCargo === 'none';
           if (shuttle.visible) {
             const ang = p * Math.PI * 2;
             const r = 1.45 + Math.sin(p * Math.PI * 4) * 0.85;
             shuttle.position.set(Math.cos(ang * 0.25) * r, Math.sin(p * Math.PI * 2) * 0.45, -0.35);
+          }
+          const trackId = liveRef.current.p5TrackCargo;
+          trackedBeacon.visible = trackId !== 'none';
+          if (trackId !== 'none') {
+            const t = THREE.MathUtils.clamp(p, 0, 1);
+            const curve =
+              trackId === 'mrna' ? mrnaCurve : trackId === 'nls_cargo' ? nlsCurve : rrnaCurve;
+            curve.getPointAt(t, _trackVec);
+            trackedBeacon.position.copy(_trackVec);
+            beaconHalo.rotation.y = p * Math.PI * 4;
+            beaconHalo.rotation.x = Math.PI * 0.28;
+            const hex =
+              trackId === 'mrna'
+                ? '#10B981'
+                : trackId === 'nls_cargo'
+                  ? '#F472B6'
+                  : trackId === 'pre40s'
+                    ? '#22D3EE'
+                    : '#F59E0B';
+            const mat = beaconOrb.material as THREE.MeshStandardMaterial;
+            mat.color.set(hex);
+            mat.emissive.set(hex);
+            beaconOrb.scale.setScalar(trackId === 'pre60s' ? 1.25 : trackId === 'pre40s' ? 0.92 : 1.0);
           }
         };
         return;
@@ -719,72 +829,156 @@ export function NuclearUltrastructure3DViewport({
       }
 
       // =========================================================================
-      // SCENE 3: NUCLEAR PORE COMPLEX (NPC) & RAN-GTP/GDP TRANSPORT (U1.2)
+      // SCENE 3: P2 NUCLEAR PORE COMPLEX (9 DISCRETE PARTS + CROSS-SECTION + 4 TRANSPORT MODULES)
       // =========================================================================
       if (sceneId === 'npc_complex') {
-        // Membrane cuff surrounding NPC
+        const crossCut = Boolean(liveRef.current.npcCrossSectionActive);
+        const arcSpan = crossCut ? Math.PI * 1.32 : Math.PI * 2;
+        const arcSteps = crossCut ? 26 : 36;
+        const includeSector = (ang: number) => !crossCut || ang <= arcSpan + 0.04;
+
+        // Curved ONM-INM pore lipid bilayer cuff surrounding the NPC
         const memRingGrp = new THREE.Group();
         memRingGrp.add(
           new THREE.Mesh(
-            new THREE.TorusGeometry(1.52, 0.32, 16, 36),
+            new THREE.TorusGeometry(1.56, 0.3, 16, arcSteps, arcSpan),
             makePbr('lipid_bilayer', { color: '#4338CA', transparent: true, opacity: 0.56, cutaway: true })
           )
         );
-        registerPart('nuc_envelope', memRingGrp, new THREE.Vector3(0, 0, -0.6), {
+        registerPart('nuc_envelope', memRingGrp, new THREE.Vector3(0, 0, -0.7), {
           shellFade: true,
           baseOpacity: 0.56,
         });
 
-        // Outer + Inner Scaffold Rings
-        const scafGrp = new THREE.Group();
+        // 1. Cytoplasmic Ring (+Z, Y-complex double outer coat)
+        const cytoRingGrp = new THREE.Group();
         const scafMat = makePbr('protein_enzyme', { color: '#22D3EE', bumpMap: bumpProt, bumpScale: 0.03 });
-        const innerMat = makePbr('protein_enzyme', { color: '#0EA5E9' });
-        const cytoR = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.16, 12, 36), scafMat);
-        cytoR.position.z = 0.48;
-        const innerR = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.2, 12, 36), innerMat);
-        const nucR = new THREE.Mesh(new THREE.TorusGeometry(1.14, 0.15, 12, 36), scafMat);
-        nucR.position.z = -0.48;
-        scafGrp.add(cytoR, innerR, nucR);
+        const cytoRingMesh = new THREE.Mesh(
+          new THREE.TorusGeometry(1.18, 0.145, 12, arcSteps, arcSpan),
+          scafMat
+        );
+        cytoRingMesh.position.z = 0.5;
+        cytoRingGrp.add(cytoRingMesh);
         for (let i = 0; i < 8; i++) {
           const ang = (i / 8) * Math.PI * 2;
-          const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 1.05), scafMat);
-          spoke.position.set(Math.cos(ang) * 1.06, Math.sin(ang) * 1.06, 0);
-          scafGrp.add(spoke);
+          if (!includeSector(ang)) continue;
+          const node = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.16), scafMat);
+          node.position.set(Math.cos(ang) * 1.18, Math.sin(ang) * 1.18, 0.56);
+          node.rotation.z = ang;
+          cytoRingGrp.add(node);
         }
-        registerPart('npc_scaffold_rings', scafGrp, new THREE.Vector3(0.45, 0, 0));
+        registerPart('npc_cytoplasmic_ring', cytoRingGrp, new THREE.Vector3(0.32, 0.28, 0.55));
 
-        // Central FG-Nup Selective Hydrogel Mesh
+        // 2. Outer Scaffold Bridges (8 axial Y-complex spokes spanning rings)
+        const outerScafGrp = new THREE.Group();
+        const outerMat = makePbr('protein_enzyme', { color: '#06B6D4', bumpMap: bumpProt, bumpScale: 0.02 });
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2;
+          if (!includeSector(ang)) continue;
+          const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.96), outerMat);
+          spoke.position.set(Math.cos(ang) * 1.12, Math.sin(ang) * 1.12, 0);
+          spoke.rotation.z = ang;
+          outerScafGrp.add(spoke);
+        }
+        registerPart('npc_outer_scaffold', outerScafGrp, new THREE.Vector3(0.62, 0, 0));
+
+        // 3. Inner Ring Scaffold (Equatorial elastic ring)
+        const innerRingGrp = new THREE.Group();
+        const innerMat = makePbr('protein_enzyme', { color: '#0284C7' });
+        innerRingGrp.add(
+          new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.19, 12, arcSteps, arcSpan), innerMat)
+        );
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2;
+          if (!includeSector(ang)) continue;
+          const block = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.34), innerMat);
+          block.position.set(Math.cos(ang) * 0.88, Math.sin(ang) * 0.88, 0);
+          block.rotation.z = ang;
+          innerRingGrp.add(block);
+        }
+        registerPart('npc_inner_ring', innerRingGrp, new THREE.Vector3(-0.55, 0, 0));
+
+        // 4. Nuclear Ring (-Z, nucleoplasmic Y-complex ring)
+        const nucRingGrp = new THREE.Group();
+        const nucRingMat = makePbr('protein_enzyme', { color: '#38BDF8', bumpMap: bumpProt, bumpScale: 0.03 });
+        const nucRingMesh = new THREE.Mesh(
+          new THREE.TorusGeometry(1.14, 0.14, 12, arcSteps, arcSpan),
+          nucRingMat
+        );
+        nucRingMesh.position.z = -0.5;
+        nucRingGrp.add(nucRingMesh);
+        registerPart('npc_nuclear_ring', nucRingGrp, new THREE.Vector3(-0.32, -0.28, -0.55));
+
+        // 5. Membrane-Associated Nucleoporins (POMs: gp210 / NDC1 / POM121 anchors)
+        const memNupGrp = new THREE.Group();
+        const memNupMat = makePbr('structural_metal', {
+          color: curCell === 'plant' ? '#34D399' : '#818CF8',
+          emissive: curCell === 'plant' ? '#065F46' : '#3730A3',
+          emissiveIntensity: 0.32,
+        });
+        for (let i = 0; i < 8; i++) {
+          const ang = ((i + 0.5) / 8) * Math.PI * 2;
+          if (!includeSector(ang)) continue;
+          const pom = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.56, 10), memNupMat);
+          pom.rotation.z = ang + Math.PI / 2;
+          pom.position.set(Math.cos(ang) * 1.24, Math.sin(ang) * 1.24, 0);
+          memNupGrp.add(pom);
+        }
+        registerPart('npc_membrane_nups', memNupGrp, new THREE.Vector3(0.45, -0.45, 0));
+
+        // 6. Central Transport Channel (~40-55 nm open conduit cylinder)
+        const chanGrp = new THREE.Group();
+        const chanMesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.65, 0.65, 0.94, arcSteps, 1, true, 0, arcSpan),
+          makePbr('capsule_gel', { color: '#22D3EE', transparent: true, opacity: 0.34 })
+        );
+        chanMesh.rotation.x = Math.PI / 2;
+        if (crossCut) chanMesh.rotation.y = Math.PI / 2;
+        chanGrp.add(chanMesh);
+        registerPart('npc_central_channel', chanGrp, new THREE.Vector3(0, 0, 0), {
+          shellFade: true,
+          baseOpacity: 0.38,
+        });
+
+        // 7. FG-Nucleoporins (Intrinsically disordered selective hydrogel mesh — illustrative)
         const fgGrp = new THREE.Group();
-        const fgMat = makePbr('capsule_gel', { color: '#67E8F9', transparent: true, opacity: 0.38 });
-        fgGrp.add(new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.92, 20, 1, true), fgMat).rotateX(Math.PI / 2));
+        const fgStrandMat = makePbr('protein_enzyme', {
+          color: '#A5F3FC',
+          emissive: '#0E7490',
+          emissiveIntensity: 0.28,
+        });
         for (let s = 0; s < 12; s++) {
           const ang = (s / 12) * Math.PI * 2;
+          if (!includeSector(ang)) continue;
           const strand = new THREE.Mesh(
             new THREE.TubeGeometry(
               new THREE.CatmullRomCurve3([
-                new THREE.Vector3(Math.cos(ang) * 0.65, Math.sin(ang) * 0.65, 0.2),
-                new THREE.Vector3(Math.cos(ang + 0.5) * 0.18, Math.sin(ang + 0.5) * 0.18, 0),
-                new THREE.Vector3(Math.cos(ang + 1.0) * 0.65, Math.sin(ang + 1.0) * 0.65, -0.2),
+                new THREE.Vector3(Math.cos(ang) * 0.64, Math.sin(ang) * 0.64, 0.24),
+                new THREE.Vector3(Math.cos(ang + 0.5) * 0.16, Math.sin(ang + 0.5) * 0.16, 0),
+                new THREE.Vector3(Math.cos(ang + 1.0) * 0.64, Math.sin(ang + 1.0) * 0.64, -0.24),
               ]),
               10,
-              0.022,
+              0.024,
               6,
               false
             ),
-            makePbr('protein_enzyme', { color: '#A5F3FC' })
+            fgStrandMat
           );
           fgGrp.add(strand);
         }
-        registerPart('npc_central_channel', fgGrp, new THREE.Vector3(0, 0, 0), {
-          shellFade: true,
-          baseOpacity: 0.45,
-        });
+        registerPart('npc_fg_nucleoporins', fgGrp, new THREE.Vector3(0, 0.25, 0));
 
-        // 8 Cytoplasmic Filaments (+Z)
+        // 8. Cytoplasmic Filaments (+Z, Nup358/RanBP2 & Dbp5 hub)
         const cFilGrp = new THREE.Group();
         const cFilMat = makePbr('structural_metal', { color: '#38BDF8' });
+        const dbp5BeadMat = makePbr('protein_enzyme', {
+          color: '#F59E0B',
+          emissive: '#B45309',
+          emissiveIntensity: 0.4,
+        });
         for (let i = 0; i < 8; i++) {
           const ang = (i / 8) * Math.PI * 2;
+          if (!includeSector(ang)) continue;
           const x = Math.cos(ang) * 1.15;
           const y = Math.sin(ang) * 1.15;
           cFilGrp.add(
@@ -803,17 +997,24 @@ export function NuclearUltrastructure3DViewport({
               cFilMat
             )
           );
+          const dbpBead = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), dbp5BeadMat);
+          dbpBead.position.set(x * 0.92, y * 0.92, 0.92);
+          cFilGrp.add(dbpBead);
         }
         registerPart('npc_cytoplasmic_filaments', cFilGrp, new THREE.Vector3(0, 0, 0.95));
 
-        // Nuclear Basket (-Z)
+        // 9. Nuclear Basket (-Z, Tpr/Nup153 or Plant NUA/Nup136)
         const basketGrp = new THREE.Group();
         const basMat = makePbr('structural_metal', { color: '#A78BFA' });
-        const distalRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.065, 10, 24), basMat);
+        const distalRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.56, 0.065, 10, crossCut ? 18 : 24, arcSpan),
+          basMat
+        );
         distalRing.position.z = -1.95;
         basketGrp.add(distalRing);
         for (let i = 0; i < 8; i++) {
           const ang = (i / 8) * Math.PI * 2;
+          if (!includeSector(ang)) continue;
           basketGrp.add(
             new THREE.Mesh(
               new THREE.TubeGeometry(
@@ -832,12 +1033,17 @@ export function NuclearUltrastructure3DViewport({
         }
         registerPart('npc_nuclear_basket', basketGrp, new THREE.Vector3(0, 0, -0.95));
 
-        // Cargo + Receptor + Ran-GTP Transport Shuttle
+        // 4-Module Dynamic Transport Complex (Passive, NLS Import, NES Export, RNA/mRNP Export)
         const cargoGrp = new THREE.Group();
         const cargoSphere = new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.24, 1),
           makePbr('protein_enzyme', { color: '#10B981', emissive: '#047857', emissiveIntensity: 0.6 })
         );
+        const mrnpStrand = new THREE.Mesh(
+          new THREE.TorusKnotGeometry(0.21, 0.045, 32, 6, 2, 3),
+          makePbr('nucleic_acid', { color: '#34D399', emissive: '#047857', emissiveIntensity: 0.65 })
+        );
+        mrnpStrand.visible = false;
         const receptorCap = new THREE.Mesh(
           new THREE.TorusGeometry(0.26, 0.065, 8, 18),
           makePbr('protein_enzyme', { color: '#F59E0B', emissive: '#B45309', emissiveIntensity: 0.45 })
@@ -847,32 +1053,70 @@ export function NuclearUltrastructure3DViewport({
           makePbr('protein_enzyme', { color: '#F43F5E', emissive: '#BE123C', emissiveIntensity: 0.65 })
         );
         ranOrb.position.set(0.24, 0.22, 0);
-        cargoGrp.add(cargoSphere, receptorCap, ranOrb);
+        const p5NpcRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.38, 0.024, 8, 22),
+          makePbr('structural_metal', { color: '#FDE047', emissive: '#CA8A04', emissiveIntensity: 0.85 })
+        );
+        p5NpcRing.visible = false;
+        cargoGrp.add(cargoSphere, mrnpStrand, receptorCap, ranOrb, p5NpcRing);
         registerPart('npc_ran_transport_complex', cargoGrp, new THREE.Vector3(0, 0.35, 0));
 
         updateDynamicCallback = (p, _mode, prm) => {
-          const dir = prm.npcDirection;
+          const track = liveRef.current.p5TrackCargo;
+          p5NpcRing.visible = track !== 'none';
+          const dir =
+            track === 'mrna'
+              ? 'rna_export'
+              : track === 'nls_cargo'
+                ? 'import'
+                : track === 'pre40s' || track === 'pre60s'
+                  ? 'export'
+                  : prm.npcDirection;
           const isPassive = dir === 'passive_small';
+          const isRnaExport = dir === 'rna_export';
           const blockedPassive = isPassive && prm.cargoSizeKDa > 40;
-          const blockedRan = !isPassive && !prm.ranGradientActive;
+          const blockedRan = !isPassive && !isRnaExport && !prm.ranGradientActive;
 
-          receptorCap.visible = !isPassive;
-          ranOrb.visible = !isPassive && prm.ranGradientActive && (dir === 'export' || p > 0.58);
+          cargoSphere.visible = !isRnaExport;
+          mrnpStrand.visible = isRnaExport;
+          receptorCap.visible = isRnaExport ? p < 0.78 : !isPassive;
+          ranOrb.visible =
+            !isPassive && !isRnaExport && prm.ranGradientActive && (dir === 'export' || p > 0.58);
 
-          const scaleFactor = THREE.MathUtils.clamp(0.45 + (prm.cargoSizeKDa / 120) * 0.85, 0.45, 1.3);
+          const scaleFactor =
+            track === 'pre60s'
+              ? 1.15
+              : track === 'pre40s'
+                ? 0.82
+                : THREE.MathUtils.clamp(0.45 + (prm.cargoSizeKDa / 120) * 0.85, 0.45, 1.3);
           cargoSphere.scale.setScalar(scaleFactor);
 
           if (blockedPassive || blockedRan) {
-            // Oscillate stalled at barrier entrance
             const stallZ = dir === 'export' ? -0.92 : 0.92;
             cargoGrp.position.set(0, 0, stallZ + Math.sin(p * Math.PI * 8) * 0.08);
+            (cargoSphere.material as THREE.MeshStandardMaterial).color.set('#F43F5E');
+          } else if (isRnaExport) {
+            cargoGrp.position.set(0, Math.sin(p * Math.PI * 3) * 0.07, THREE.MathUtils.lerp(-1.95, 1.95, p));
+            cargoGrp.rotation.y = p * Math.PI * 2;
+            receptorCap.scale.setScalar(p < 0.75 ? 1.05 : 0.65);
           } else if (dir === 'export') {
+            (cargoSphere.material as THREE.MeshStandardMaterial).color.set(
+              track === 'pre60s' ? '#F59E0B' : '#22D3EE'
+            );
             cargoGrp.position.set(0, 0, THREE.MathUtils.lerp(-1.95, 1.95, p));
             cargoGrp.rotation.z = p * Math.PI * 2;
+          } else if (isPassive) {
+            (cargoSphere.material as THREE.MeshStandardMaterial).color.set('#34D399');
+            const zOsc = Math.sin(p * Math.PI * 2) * 1.95;
+            cargoGrp.position.set(0, 0, zOsc);
           } else {
+            (cargoSphere.material as THREE.MeshStandardMaterial).color.set(
+              track === 'nls_cargo' ? '#F472B6' : '#10B981'
+            );
             cargoGrp.position.set(0, 0, THREE.MathUtils.lerp(1.95, -1.95, p));
             cargoGrp.rotation.z = -p * Math.PI * 2;
           }
+          p5NpcRing.rotation.y = p * Math.PI * 4;
         };
         return;
       }
@@ -962,7 +1206,7 @@ export function NuclearUltrastructure3DViewport({
       }
 
       // =========================================================================
-      // SCENE 5: 7-LEVEL CHROMATIN & NUCLEOSOME DRILLDOWN (U1.4)
+      // SCENE 5: P3 CHROMATIN, 8-STAGE NUCLEOSOME BUILDER & INDIVIDUAL HISTONES
       // =========================================================================
       if (sceneId === 'chromatin_nucleosome') {
         const strandA = makePbr('nucleic_acid', { color: '#22D3EE', emissive: '#0E7490', emissiveIntensity: 0.38 });
@@ -971,113 +1215,294 @@ export function NuclearUltrastructure3DViewport({
         const h2bMat = makePbr('protein_enzyme', { color: '#2DD4BF', bumpMap: bumpProt, bumpScale: 0.025 });
         const h3Mat = makePbr('protein_enzyme', { color: '#10B981', bumpMap: bumpProt, bumpScale: 0.025 });
         const h4Mat = makePbr('protein_enzyme', { color: '#F59E0B', bumpMap: bumpProt, bumpScale: 0.025 });
+        const h1Mat = makePbr('protein_enzyme', { color: '#EC4899', emissive: '#9D174D', emissiveIntensity: 0.42 });
 
-        if (cLevel === 1) {
-          // Level 1: ~2 nm DNA Double Helix
-          const dnaGrp = new THREE.Group();
+        const nb = liveRef.current.nucleosomeBuilder;
+        const fallbackStage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 =
+          cLevel === 1
+            ? 1
+            : cLevel === 2
+              ? 2
+              : cLevel === 3
+                ? 3
+                : cLevel === 4
+                  ? 5
+                  : cLevel === 5
+                    ? 7
+                    : 8;
+        const nbStage = nb?.stage ?? fallbackStage;
+        const dnaSeparated = Boolean(nb?.dnaSeparated);
+        const compareMode = Boolean(nb?.compareConfigMode);
+        const locusColor = nb?.activeGeneSymbol === 'rDNA_NOR' ? '#FBBF24' : '#34D399';
+
+        // Helper for asymmetric major/minor groove B-DNA rungs
+        const buildAsymmetricHelix = (dnaGrp: THREE.Group, separated: boolean) => {
           const pts1: THREE.Vector3[] = [];
           const pts2: THREE.Vector3[] = [];
-          for (let i = 0; i <= 80; i++) {
-            const t = i / 80;
-            const x = -2.4 + t * 4.8;
-            const ang = t * Math.PI * 5;
-            pts1.push(new THREE.Vector3(x, Math.cos(ang) * 0.56, Math.sin(ang) * 0.56));
-            pts2.push(new THREE.Vector3(x, Math.cos(ang + Math.PI) * 0.56, Math.sin(ang + Math.PI) * 0.56));
+          const grooveOffset = Math.PI * 0.76; // asymmetric major vs minor groove (~137 deg)
+          for (let i = 0; i <= 88; i++) {
+            const t = i / 88;
+            const x = -2.6 + t * 5.2;
+            const ang = t * Math.PI * 5.4;
+            const unzipSpread = separated && t > 0.48 ? ((t - 0.48) / 0.52) * 0.72 : 0;
+            pts1.push(new THREE.Vector3(x, Math.cos(ang) * 0.54 + unzipSpread, Math.sin(ang) * 0.54));
+            pts2.push(
+              new THREE.Vector3(
+                x,
+                Math.cos(ang + grooveOffset) * 0.54 - unzipSpread,
+                Math.sin(ang + grooveOffset) * 0.54
+              )
+            );
           }
           dnaGrp.add(
-            new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts1), 90, 0.075, 10, false), strandA),
-            new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts2), 90, 0.075, 10, false), strandB)
+            new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts1), 96, 0.072, 10, false), strandA),
+            new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts2), 96, 0.072, 10, false), strandB)
           );
-          const rungGeo = new THREE.CylinderGeometry(0.032, 0.032, 1.08, 6);
-          const rungMat = makePbr('storage_granule', { color: '#FDE047' });
-          for (let i = 2; i < 80; i += 4) {
+          const atMat = makePbr('storage_granule', { color: '#FDE047', emissive: '#854D0E', emissiveIntensity: 0.25 });
+          const gcMat = makePbr('protein_enzyme', { color: '#10B981', emissive: '#065F46', emissiveIntensity: 0.28 });
+          for (let i = 3; i < 86; i += 4) {
+            if (separated && i > 44) continue;
+            const d = pts1[i].distanceTo(pts2[i]);
             const mid = pts1[i].clone().add(pts2[i]).multiplyScalar(0.5);
-            const rung = new THREE.Mesh(rungGeo, rungMat);
+            const rung = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.03, 0.03, Math.max(0.25, d * 0.92), 6),
+              i % 8 === 3 ? atMat : gcMat
+            );
             rung.position.copy(mid);
             rung.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pts1[i].clone().sub(pts2[i]).normalize());
             dnaGrp.add(rung);
           }
+          // Active locus ring tag on dsDNA
+          const locusRing = new THREE.Mesh(
+            new THREE.TorusGeometry(0.68, 0.032, 8, 22),
+            makePbr('protein_enzyme', { color: locusColor, emissive: locusColor, emissiveIntensity: 0.65 })
+          );
+          locusRing.rotation.y = Math.PI / 2;
+          locusRing.position.set(-0.6, 0, 0);
+          dnaGrp.add(locusRing);
+        };
+
+        // Helper for 5 individually selectable/hideable histones
+        const registerIndividualHistones = (spreadMode: boolean) => {
+          const sp = spreadMode ? 1.48 : 0.44;
+          const h2aGrp = new THREE.Group();
+          const h2bGrp = new THREE.Group();
+          const h3Grp = new THREE.Group();
+          const h4Grp = new THREE.Group();
+
+          const addPair = (
+            grp: THREE.Group,
+            mat: THREE.Material,
+            positions: Array<[number, number, number]>
+          ) => {
+            positions.forEach(([px, py, pz], idx) => {
+              const body = new THREE.Mesh(new THREE.SphereGeometry(0.38, 18, 14), mat);
+              body.scale.set(1.08, 0.84, 0.96);
+              body.position.set(px, py, pz);
+              grp.add(body);
+              const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.02, 0.56, 7), mat);
+              tail.position.set(px * 1.45, py + (idx === 0 ? 0.34 : -0.34), pz * 1.45);
+              tail.rotation.z = idx === 0 ? 0.45 : -0.45;
+              grp.add(tail);
+            });
+          };
+
+          addPair(h3Grp, h3Mat, [
+            [-sp * 0.62, 0.32 * sp, 0.34 * sp],
+            [sp * 0.62, 0.32 * sp, -0.34 * sp],
+          ]);
+          addPair(h4Grp, h4Mat, [
+            [-sp * 0.62, -0.32 * sp, 0.34 * sp],
+            [sp * 0.62, -0.32 * sp, -0.34 * sp],
+          ]);
+          addPair(h2aGrp, h2aMat, [
+            [-sp * 1.15, 0.3 * sp, -0.42 * sp],
+            [sp * 1.15, 0.3 * sp, 0.42 * sp],
+          ]);
+          addPair(h2bGrp, h2bMat, [
+            [-sp * 1.15, -0.3 * sp, -0.42 * sp],
+            [sp * 1.15, -0.3 * sp, 0.42 * sp],
+          ]);
+
+          registerPart('chrom_histone_h3', h3Grp, new THREE.Vector3(0, 0.4, 0.4));
+          registerPart('chrom_histone_h4', h4Grp, new THREE.Vector3(0, -0.4, 0.4));
+          registerPart('chrom_histone_h2a', h2aGrp, new THREE.Vector3(-0.65, 0.3, -0.35));
+          registerPart('chrom_histone_h2b', h2bGrp, new THREE.Vector3(0.65, -0.3, -0.35));
+        };
+
+        // Side-by-Side Open Euchromatin vs Compacted Heterochromatin Comparison Mode
+        if (compareMode) {
+          const buildSideArray = (
+            xOffset: number,
+            condensed: boolean,
+            partId: string
+          ) => {
+            const grp = new THREE.Group();
+            grp.position.set(xOffset, 0, 0);
+            const count = 7;
+            const nucInst = new THREE.InstancedMesh(
+              new THREE.CylinderGeometry(0.28, 0.28, 0.15, 16),
+              makePbr('protein_enzyme', { color: condensed ? '#F59E0B' : '#10B981' }),
+              count
+            );
+            const wrapInst = new THREE.InstancedMesh(
+              new THREE.TorusGeometry(0.31, 0.042, 8, 18),
+              condensed ? strandB : strandA,
+              count
+            );
+            const dummy = new THREE.Object3D();
+            const pts: THREE.Vector3[] = [];
+            for (let i = 0; i < count; i++) {
+              const span = condensed ? 0.29 : 0.48;
+              const y = (i - (count - 1) / 2) * span;
+              const rad = condensed ? 0.42 : 0.78;
+              const ang = i * (condensed ? 1.75 : 0.92);
+              const pos = new THREE.Vector3(Math.cos(ang) * rad * 0.55, y, Math.sin(ang) * rad * 0.55);
+              pts.push(pos);
+              dummy.position.copy(pos);
+              dummy.rotation.set(ang * 0.4, i * 0.6, 0.35);
+              dummy.updateMatrix();
+              nucInst.setMatrixAt(i, dummy.matrix);
+              wrapInst.setMatrixAt(i, dummy.matrix);
+              if (condensed) {
+                const h1Lock = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), h1Mat);
+                h1Lock.position.copy(pos).add(new THREE.Vector3(0.22, 0.05, 0.16));
+                grp.add(h1Lock);
+              } else if (i % 2 === 0) {
+                const acTag = new THREE.Mesh(
+                  new THREE.SphereGeometry(0.085, 8, 8),
+                  makePbr('protein_enzyme', { color: '#10B981', emissive: '#059669', emissiveIntensity: 0.7 })
+                );
+                acTag.position.copy(pos).add(new THREE.Vector3(-0.24, 0.14, 0.18));
+                grp.add(acTag);
+              }
+            }
+            nucInst.instanceMatrix.needsUpdate = true;
+            wrapInst.instanceMatrix.needsUpdate = true;
+            const link = new THREE.Mesh(
+              new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.036, 7, false),
+              condensed ? strandB : strandA
+            );
+            grp.add(nucInst, wrapInst, link);
+            registerPart(partId, grp, new THREE.Vector3(xOffset * 0.35, 0, 0));
+          };
+
+          buildSideArray(-1.55, false, 'chrom_euchromatin');
+          buildSideArray(1.55, true, 'chrom_heterochromatin');
+
+          // Center comparison divider bar
+          const divGrp = new THREE.Group();
+          const bar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.018, 0.018, 3.2, 8),
+            makePbr('structural_metal', { color: '#64748B', transparent: true, opacity: 0.45 })
+          );
+          divGrp.add(bar);
+          registerPart('chrom_histone_tails', divGrp, new THREE.Vector3(0, 0, 0));
+          return;
+        }
+
+        // Stage 1: B-dsDNA Double Helix
+        if (nbStage === 1) {
+          const dnaGrp = new THREE.Group();
+          buildAsymmetricHelix(dnaGrp, dnaSeparated);
           registerPart('chrom_dna_helix', dnaGrp, new THREE.Vector3(0, 0, 0));
           return;
         }
 
-        if (cLevel === 2 || cLevel === 3) {
-          // Level 2: 4 Separated Core Histone Monomers | Level 3: Assembled 8-subunit Histone Octamer
-          const histGrp = new THREE.Group();
-          const spread = cLevel === 2 ? 1.45 : 0.42;
-          const pairs: Array<{ mat: THREE.Material; pos: [number, number, number] }> = [
-            { mat: h3Mat, pos: [-spread * 0.65, 0.35 * spread, 0.35 * spread] },
-            { mat: h3Mat, pos: [spread * 0.65, 0.35 * spread, -0.35 * spread] },
-            { mat: h4Mat, pos: [-spread * 0.65, -0.35 * spread, 0.35 * spread] },
-            { mat: h4Mat, pos: [spread * 0.65, -0.35 * spread, -0.35 * spread] },
-            { mat: h2aMat, pos: [-spread * 1.15, 0.32 * spread, -0.4 * spread] },
-            { mat: h2aMat, pos: [spread * 1.15, 0.32 * spread, 0.4 * spread] },
-            { mat: h2bMat, pos: [-spread * 1.15, -0.32 * spread, -0.4 * spread] },
-            { mat: h2bMat, pos: [spread * 1.15, -0.32 * spread, 0.4 * spread] },
-          ];
-          pairs.forEach((p, idx) => {
-            const sub = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 16), p.mat);
-            sub.scale.set(1.05, 0.85, 0.95);
-            sub.position.set(p.pos[0], p.pos[1], p.pos[2]);
-            histGrp.add(sub);
-
-            if (cLevel === 3) {
-              // Emerging N-terminal histone tail
-              const tail = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.032, 0.025, 0.65, 8),
-                p.mat
-              );
-              tail.position.set(p.pos[0] * 1.65, p.pos[1] * 1.85, p.pos[2] * 1.65);
-              tail.rotation.z = idx % 2 === 0 ? 0.5 : -0.5;
-              histGrp.add(tail);
-            }
-          });
-          registerPart(
-            cLevel === 2 ? 'chrom_histone_core' : 'chrom_histone_octamer',
-            histGrp,
-            new THREE.Vector3(0, 0, 0)
-          );
+        // Stages 2 & 3: 4 Core Histones -> 8-subunit Octamer Core
+        if (nbStage === 2 || nbStage === 3) {
+          registerIndividualHistones(nbStage === 2);
+          if (nbStage === 3) {
+            const octRing = new THREE.Group();
+            const halo = new THREE.Mesh(
+              new THREE.TorusGeometry(0.86, 0.03, 8, 28),
+              makePbr('protein_enzyme', { color: '#34D399', transparent: true, opacity: 0.4 })
+            );
+            halo.rotation.x = Math.PI / 2;
+            octRing.add(halo);
+            registerPart('chrom_histone_octamer', octRing, new THREE.Vector3(0, 0, 0));
+          }
           return;
         }
 
-        if (cLevel === 4 || cLevel === 5) {
-          // Level 4: 147 bp Nucleosome Core Particle + Epigenetic Tails | Level 5: Chromatosome + Linker H1
-          const octGrp = new THREE.Group();
-          const octDiscs = [
-            { mat: h3Mat, pos: [0, 0.25, 0.22] },
-            { mat: h4Mat, pos: [0, -0.25, 0.22] },
-            { mat: h2aMat, pos: [-0.36, 0.2, -0.2] },
-            { mat: h2bMat, pos: [0.36, -0.2, -0.2] },
-          ];
-          octDiscs.forEach((d) => {
-            const m = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.28, 24), d.mat);
-            m.position.set(d.pos[0] * 0.45, d.pos[1], d.pos[2] * 0.45);
-            octGrp.add(m);
-          });
-          registerPart('chrom_histone_octamer', octGrp, new THREE.Vector3(0, -0.45, 0));
+        // Stages 4–7: Electrostatic Docking -> 147 bp Nucleosome -> Linker DNA -> Chromatosome + H1
+        if (nbStage >= 4 && nbStage <= 7) {
+          // 4 individual histone octamer wedges (selectable & toggleable individually!)
+          const addSector = (id: string, mat: THREE.Material, pos: [number, number, number]) => {
+            const g = new THREE.Group();
+            const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.34, 18), mat);
+            cyl.position.set(pos[0], pos[1], pos[2]);
+            g.add(cyl);
+            registerPart(id, g, new THREE.Vector3(pos[0] * 1.4, pos[1] * 1.4, pos[2] * 1.4));
+          };
+          addSector('chrom_histone_h3', h3Mat, [0, 0.22, 0.16]);
+          addSector('chrom_histone_h4', h4Mat, [0, -0.22, 0.16]);
+          addSector('chrom_histone_h2a', h2aMat, [-0.24, 0.16, -0.18]);
+          addSector('chrom_histone_h2b', h2bMat, [0.24, -0.16, -0.18]);
 
-          // ~1.65 left-handed superhelical turns (~147 bp) wrapped around octamer
+          // Superhelical DNA wrap (separated lifts outward cleanly to inspect octamer surface)
           const wrapGrp = new THREE.Group();
-          const wrapPts: THREE.Vector3[] = [];
-          const turns = 1.65;
-          for (let i = 0; i <= 110; i++) {
-            const t = i / 110;
+          const wrapPtsA: THREE.Vector3[] = [];
+          const wrapPtsB: THREE.Vector3[] = [];
+          const turns = nbStage === 4 ? 1.15 : 1.65;
+          const wrapRad = dnaSeparated ? 1.66 : nbStage === 4 ? 1.26 : 1.04;
+          const yLift = dnaSeparated ? 0.85 : 0;
+          for (let i = 0; i <= 116; i++) {
+            const t = i / 116;
             const ang = -t * Math.PI * 2 * turns;
-            const y = 0.48 - t * 0.96;
-            wrapPts.push(new THREE.Vector3(Math.cos(ang) * 1.05, y, Math.sin(ang) * 1.05));
+            const y = 0.46 - t * 0.92 + yLift * (0.65 + 0.35 * Math.sin(t * Math.PI));
+            wrapPtsA.push(new THREE.Vector3(Math.cos(ang) * wrapRad, y, Math.sin(ang) * wrapRad));
+            wrapPtsB.push(
+              new THREE.Vector3(
+                Math.cos(ang + 0.14) * (wrapRad + 0.08),
+                y - 0.09,
+                Math.sin(ang + 0.14) * (wrapRad + 0.08)
+              )
+            );
           }
-          // Linker entry & exit arms if Level 5
-          if (cLevel === 5) {
-            wrapPts.unshift(new THREE.Vector3(1.85, 0.85, 1.35));
-            wrapPts.push(new THREE.Vector3(-1.85, -0.85, 1.45));
+
+          if (nbStage >= 6) {
+            const pinch = nbStage === 7 ? 0.38 : 0.95;
+            wrapPtsA.unshift(new THREE.Vector3(1.92, 0.82 + yLift * 0.4, pinch));
+            wrapPtsA.push(new THREE.Vector3(-1.92, -0.82 + yLift * 0.4, pinch + 0.2));
+            wrapPtsB.unshift(new THREE.Vector3(1.92, 0.72 + yLift * 0.4, pinch + 0.08));
+            wrapPtsB.push(new THREE.Vector3(-1.92, -0.92 + yLift * 0.4, pinch + 0.28));
           }
+
           wrapGrp.add(
-            new THREE.Mesh(
-              new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wrapPts), 140, 0.088, 12, false),
-              strandA
-            )
+            new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wrapPtsA), 140, 0.072, 10, false), strandA),
+            new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wrapPtsB), 140, 0.064, 10, false), strandB)
           );
-          registerPart('chrom_nucleosome', wrapGrp, new THREE.Vector3(0, 0.35, 0));
+
+          // Electrostatic contact markers at Stage 4
+          if (nbStage === 4 && !dnaSeparated) {
+            for (let k = 0; k < 7; k++) {
+              const ang = -(k / 7) * Math.PI * 2.2;
+              const orb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.085, 10, 8),
+                makePbr('protein_enzyme', { color: '#FDE047', emissive: '#CA8A04', emissiveIntensity: 0.75 })
+              );
+              orb.position.set(Math.cos(ang) * 0.96, 0.38 - k * 0.12, Math.sin(ang) * 0.96);
+              wrapGrp.add(orb);
+            }
+          }
+
+          // Active gene locus collar at Stage >= 6
+          if (nbStage >= 6) {
+            const locusCuff = new THREE.Mesh(
+              new THREE.TorusGeometry(0.18, 0.036, 8, 18),
+              makePbr('protein_enzyme', { color: locusColor, emissive: locusColor, emissiveIntensity: 0.8 })
+            );
+            locusCuff.position.set(1.55, 0.68 + yLift * 0.35, nbStage === 7 ? 0.52 : 0.95);
+            locusCuff.rotation.y = 0.85;
+            wrapGrp.add(locusCuff);
+          }
+
+          registerPart(
+            nbStage === 6 ? 'chrom_linker_h1' : 'chrom_nucleosome',
+            wrapGrp,
+            new THREE.Vector3(0, 0.45, 0)
+          );
 
           // Epigenetic Histone Tail Modifications
           const tailGrp = new THREE.Group();
@@ -1094,94 +1519,101 @@ export function NuclearUltrastructure3DViewport({
             const tailStem = new THREE.Mesh(
               new THREE.TubeGeometry(
                 new THREE.CatmullRomCurve3([
-                  new THREE.Vector3(Math.cos(ang) * 0.72, (t % 2 === 0 ? 1 : -1) * 0.32, Math.sin(ang) * 0.72),
-                  new THREE.Vector3(Math.cos(ang) * 1.38, (t % 2 === 0 ? 1 : -1) * 0.62, Math.sin(ang) * 1.38),
+                  new THREE.Vector3(Math.cos(ang) * 0.66, (t % 2 === 0 ? 1 : -1) * 0.3, Math.sin(ang) * 0.66),
+                  new THREE.Vector3(Math.cos(ang) * 1.32, (t % 2 === 0 ? 1 : -1) * 0.58, Math.sin(ang) * 1.32),
                 ]),
                 8,
-                0.032,
+                0.03,
                 6,
                 false
               ),
               h3Mat
             );
             tailGrp.add(tailStem);
-
             const modKey = activeMods[t % activeMods.length];
             const badge = new THREE.Mesh(
-              new THREE.SphereGeometry(0.11, 14, 12),
+              new THREE.SphereGeometry(0.105, 14, 12),
               makePbr('protein_enzyme', {
                 color: modColorMap[modKey],
                 emissive: modColorMap[modKey],
                 emissiveIntensity: 0.65,
               })
             );
-            badge.position.set(Math.cos(ang) * 1.42, (t % 2 === 0 ? 1 : -1) * 0.65, Math.sin(ang) * 1.42);
+            badge.position.set(Math.cos(ang) * 1.36, (t % 2 === 0 ? 1 : -1) * 0.61, Math.sin(ang) * 1.36);
             tailGrp.add(badge);
           }
           registerPart('chrom_histone_tails', tailGrp, new THREE.Vector3(0.45, 0.25, 0.45));
 
-          // Linker Histone H1 locking DNA entry/exit dyad at Level 5
-          if (cLevel === 5) {
+          // Linker Histone H1 at Stage 7 (chrom_histone_h1 discrete selectable & hideable!)
+          if (nbStage === 7) {
             const h1Grp = new THREE.Group();
-            const h1Body = new THREE.Mesh(
-              new THREE.CapsuleGeometry(0.26, 0.42, 10, 16),
-              makePbr('protein_enzyme', { color: '#EC4899', emissive: '#9D174D', emissiveIntensity: 0.42 })
-            );
-            h1Body.position.set(0.88, 0.0, 1.02);
+            const h1Body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.4, 10, 16), h1Mat);
+            h1Body.position.set(0.86, 0.0, 0.72);
             h1Grp.add(h1Body);
-            registerPart('chrom_linker_h1', h1Grp, new THREE.Vector3(0.4, 0, 0.8));
+            registerPart('chrom_histone_h1', h1Grp, new THREE.Vector3(0.4, 0, 0.8));
           }
           return;
         }
 
-        // Level 6 & 7: Dynamic Chromatin Fiber (Open Euchromatin vs. Condensed Heterochromatin) & Domains
+        // Stage 8 / Level 6 & 7: Dynamic ~5–24 nm Heterogeneous Chromatin Domains & SWI/SNF Remodeling
         const fiberGrp = new THREE.Group();
         const isHetero =
           cLevel === 7 ||
           liveRef.current.activityParams.chromatinState === 'heterochromatin' ||
           hMods.includes('methylation_repressive');
-        const nucleosomeCount = 12;
-        const nucInst = new THREE.InstancedMesh(
-          new THREE.CylinderGeometry(0.32, 0.32, 0.16, 16),
-          makePbr('protein_enzyme', { color: isHetero ? '#F59E0B' : '#10B981' }),
-          nucleosomeCount
-        );
-        const dnaWrapInst = new THREE.InstancedMesh(
-          new THREE.TorusGeometry(0.35, 0.045, 8, 20),
-          strandA,
-          nucleosomeCount
-        );
+        const nucleosomeCount = 10;
+        const nucBeads: THREE.Mesh[] = [];
+        const wrapRings: THREE.Mesh[] = [];
+        const h1Locks: THREE.Mesh[] = [];
+        const basePosArr: THREE.Vector3[] = [];
 
-        const dummy = new THREE.Object3D();
-        const dnaPts: THREE.Vector3[] = [];
         for (let i = 0; i < nucleosomeCount; i++) {
-          const t = i / (nucleosomeCount - 1);
-          const spacing = isHetero ? 0.32 : 0.56;
+          const spacing = isHetero ? 0.34 : 0.56;
           const x = (i - (nucleosomeCount - 1) / 2) * spacing;
-          const rad = isHetero ? 0.58 : 1.05;
-          const ang = i * (isHetero ? 1.55 : 0.85);
-          const pos = new THREE.Vector3(x, Math.sin(ang) * rad * 0.55, Math.cos(ang) * rad * 0.55);
-          dnaPts.push(pos);
+          const rad = isHetero ? 0.56 : 1.02;
+          const ang = i * (isHetero ? 1.62 : 0.88);
+          const pos = new THREE.Vector3(x, Math.sin(ang) * rad * 0.52, Math.cos(ang) * rad * 0.52);
+          basePosArr.push(pos);
 
-          dummy.position.copy(pos);
-          dummy.rotation.set(ang * 0.5, t * Math.PI, 0.4);
-          dummy.updateMatrix();
-          nucInst.setMatrixAt(i, dummy.matrix);
-          dnaWrapInst.setMatrixAt(i, dummy.matrix);
+          const nMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.3, 0.3, 0.15, 16),
+            makePbr('protein_enzyme', { color: isHetero ? '#F59E0B' : '#10B981' })
+          );
+          nMesh.position.copy(pos);
+          nMesh.rotation.set(ang * 0.45, i * 0.35, 0.38);
+          nucBeads.push(nMesh);
+          fiberGrp.add(nMesh);
+
+          const wMesh = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.042, 8, 18), strandA);
+          wMesh.position.copy(pos);
+          wMesh.rotation.copy(nMesh.rotation);
+          wrapRings.push(wMesh);
+          fiberGrp.add(wMesh);
+
+          const h1Bead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), h1Mat);
+          h1Bead.position.copy(pos).add(new THREE.Vector3(0.18, 0.22, 0.15));
+          h1Locks.push(h1Bead);
+          fiberGrp.add(h1Bead);
         }
-        nucInst.instanceMatrix.needsUpdate = true;
-        dnaWrapInst.instanceMatrix.needsUpdate = true;
 
         const linkerTube = new THREE.Mesh(
-          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(dnaPts), 120, 0.042, 8, false),
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(basePosArr), 110, 0.04, 8, false),
           strandB
         );
-        fiberGrp.add(nucInst, dnaWrapInst, linkerTube);
+        fiberGrp.add(linkerTube);
 
-        // Optional RNA Pol II docked on open promoter in Euchromatin
+        // Active Gene Locus glow cuff at central promoter region
+        const locusMarker = new THREE.Mesh(
+          new THREE.TorusGeometry(0.24, 0.036, 8, 18),
+          makePbr('protein_enzyme', { color: locusColor, emissive: locusColor, emissiveIntensity: 0.78 })
+        );
+        locusMarker.position.set(0, 0.18, 0);
+        fiberGrp.add(locusMarker);
+
+        // RNA Pol II docked on open promoter in Euchromatin / NFR
         const polII = new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.28, 1),
-          makePbr('protein_enzyme', { color: '#22D3EE', emissive: '#0891B2', emissiveIntensity: 0.5 })
+          makePbr('protein_enzyme', { color: '#22D3EE', emissive: '#0891B2', emissiveIntensity: 0.55 })
         );
         polII.position.set(0, 0.72, 0);
         fiberGrp.add(polII);
@@ -1193,41 +1625,84 @@ export function NuclearUltrastructure3DViewport({
         );
 
         updateDynamicCallback = (p, _m, prm) => {
+          const action = prm.remodelingAction ?? 'none';
           const heteroNow =
-            prm.chromatinState === 'heterochromatin' ||
-            (!prm.histoneAcetylated && prm.histoneH1Bound);
-          polII.visible = !heteroNow;
+            action !== 'evict' &&
+            (prm.chromatinState === 'heterochromatin' ||
+              (!prm.histoneAcetylated && prm.histoneH1Bound));
+
+          for (let i = 0; i < nucleosomeCount; i++) {
+            const base = basePosArr[i];
+            const isCenterPromoter = i === 4 || i === 5;
+            let dx = 0;
+            let dy = 0;
+            if (action === 'slide') {
+              dx = i < 5 ? -0.42 : 0.42;
+            } else if (action === 'reposition') {
+              dx = (i - 4.5) * 0.11;
+            } else if (action === 'evict' && isCenterPromoter) {
+              dy = 1.25;
+            }
+            nucBeads[i].position.set(base.x + dx, base.y + dy, base.z);
+            wrapRings[i].position.set(base.x + dx, base.y + (action === 'evict' && isCenterPromoter ? 0 : dy), base.z);
+            nucBeads[i].visible = !(action === 'evict' && isCenterPromoter);
+            h1Locks[i].visible = prm.histoneH1Bound && action !== 'evict';
+            h1Locks[i].position.set(base.x + dx + 0.18, base.y + dy + 0.22, base.z + 0.15);
+          }
+
+          polII.visible = !heteroNow || action === 'slide';
           if (polII.visible) {
             polII.position.x = THREE.MathUtils.lerp(-1.9, 1.9, p);
           }
-          fiberGrp.scale.x = heteroNow ? 0.68 : 1.15;
+          fiberGrp.scale.x = heteroNow ? 0.72 : 1.12;
         };
         return;
       }
 
       // =========================================================================
-      // SCENE 6: TRIPARTITE REFERENCE NUCLEOLUS (FC · DFC · GC, U1.5)
+      // SCENE 6: P4 TRIPARTITE REFERENCE NUCLEOLUS (FC · rDNA/Pol I · DFC · 5S Pol III · GC · Pre-40S/60S)
       // =========================================================================
       if (sceneId === 'nucleolus_tripartite') {
-        // Inner Fibrillar Center (FC): rDNA loops + RNA Pol I clusters
+        // 1. Inner Fibrillar Center (FC) shell
         const fcGrp = new THREE.Group();
-        const fcCore = new THREE.Mesh(
-          new THREE.SphereGeometry(0.62, 24, 18),
-          makePbr('nucleic_acid', { color: '#FDE047', emissive: '#CA8A04', emissiveIntensity: 0.45 })
+        fcGrp.add(
+          new THREE.Mesh(
+            new THREE.SphereGeometry(0.64, 24, 18),
+            makePbr('nucleic_acid', {
+              color: '#FDE047',
+              emissive: '#CA8A04',
+              emissiveIntensity: 0.35,
+              transparent: true,
+              opacity: 0.45,
+              cutaway: true,
+            })
+          )
         );
+        registerPart('nucleolus_fc', fcGrp, new THREE.Vector3(-0.7, 0.2, 0), {
+          shellFade: true,
+          baseOpacity: 0.45,
+        });
+
+        // 2. rDNA NOR Repeats & RNA Pol I Holoenzyme (PDB 8A43) inside FC / FC-DFC interface
+        const rdnaPol1Grp = new THREE.Group();
         const rDnaLoop = new THREE.Mesh(
           new THREE.TorusKnotGeometry(0.36, 0.042, 64, 8, 2, 3),
-          makePbr('nucleic_acid', { color: '#22D3EE', emissive: '#0891B2', emissiveIntensity: 0.5 })
+          makePbr('nucleic_acid', { color: '#22D3EE', emissive: '#0891B2', emissiveIntensity: 0.55 })
         );
-        const pol1 = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.18, 1),
-          makePbr('protein_enzyme', { color: '#34D399' })
-        );
-        pol1.position.set(0.45, 0.2, 0.35);
-        fcGrp.add(fcCore, rDnaLoop, pol1);
-        registerPart('nucleolus_fc', fcGrp, new THREE.Vector3(-0.7, 0.2, 0));
+        const pol1Mat = makePbr('protein_enzyme', { color: '#34D399', emissive: '#059669', emissiveIntensity: 0.45 });
+        [
+          [0.42, 0.18, 0.28],
+          [-0.36, -0.24, 0.32],
+          [0.12, 0.4, -0.25],
+        ].forEach(([px, py, pz]) => {
+          const p = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 1), pol1Mat);
+          p.position.set(px, py, pz);
+          rdnaPol1Grp.add(p);
+        });
+        rdnaPol1Grp.add(rDnaLoop);
+        registerPart('nucleolus_rdna_pol1', rdnaPol1Grp, new THREE.Vector3(-0.95, -0.25, 0.25));
 
-        // Middle Dense Fibrillar Component (DFC): nascent pre-rRNA & snoRNP collar
+        // 3. Middle Dense Fibrillar Component (DFC): nascent pre-rRNA & snoRNP collar
         const dfcGrp = new THREE.Group();
         dfcGrp.add(
           new THREE.Mesh(
@@ -1235,34 +1710,34 @@ export function NuclearUltrastructure3DViewport({
             makePbr('nucleic_acid', {
               color: '#FB7185',
               emissive: '#BE123C',
-              emissiveIntensity: 0.3,
+              emissiveIntensity: 0.28,
               transparent: true,
-              opacity: 0.56,
+              opacity: 0.5,
               cutaway: true,
             })
           )
         );
         registerPart('nucleolus_dfc', dfcGrp, new THREE.Vector3(0, 0.45, -0.35), {
           shellFade: true,
-          baseOpacity: 0.56,
+          baseOpacity: 0.5,
         });
 
-        // Outer Granular Component (GC): pre-40S & pre-60S subunit assembly
+        // 4. Outer Granular Component (GC): pre-ribosomal assembly zone
         const gcGrp = new THREE.Group();
         gcGrp.add(
           new THREE.Mesh(
-            new THREE.SphereGeometry(1.85, 34, 26),
+            new THREE.SphereGeometry(1.82, 34, 26),
             makePbr('protein_enzyme', {
               color: '#E11D48',
               transparent: true,
-              opacity: 0.34,
+              opacity: 0.28,
               cutaway: true,
             })
           )
         );
-        const preCount = 26;
+        const preCount = 20;
         const preInst = new THREE.InstancedMesh(
-          new THREE.SphereGeometry(0.11, 10, 8),
+          new THREE.SphereGeometry(0.095, 10, 8),
           makePbr('protein_enzyme', { color: '#FBBF24', bumpMap: bumpProt, bumpScale: 0.02 }),
           preCount
         );
@@ -1271,19 +1746,43 @@ export function NuclearUltrastructure3DViewport({
           const y = 1 - (i / (preCount - 1)) * 2;
           const r = Math.sqrt(Math.max(0, 1 - y * y));
           const th = i * 2.3999;
-          dummy.position.set(Math.cos(th) * r * 1.48, y * 1.48, Math.sin(th) * r * 1.48);
+          dummy.position.set(Math.cos(th) * r * 1.46, y * 1.46, Math.sin(th) * r * 1.46);
           dummy.scale.setScalar(i % 2 === 0 ? 1.15 : 0.85);
           dummy.updateMatrix();
           preInst.setMatrixAt(i, dummy.matrix);
         }
         preInst.instanceMatrix.needsUpdate = true;
         gcGrp.add(preInst);
-        registerPart('nucleolus_gc', gcGrp, new THREE.Vector3(0.75, -0.35, 0.35), {
+        registerPart('nucleolus_gc', gcGrp, new THREE.Vector3(0.55, -0.35, 0.35), {
           shellFade: true,
-          baseOpacity: 0.34,
+          baseOpacity: 0.28,
         });
 
-        // Peripheral NPC Gateway for Ribosomal Protein Import (Stage 3) & Pre-40S/60S Export (Stage 5)
+        // 5. Extranucleolar 5S rRNA (RNA Pol III OUTSIDE FC/Nucleolus, importing into GC)
+        const pol3Grp = new THREE.Group();
+        pol3Grp.position.set(-2.35, 1.35, 0.55);
+        const pol3Complex = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.28, 1),
+          makePbr('protein_enzyme', { color: '#A78BFA', emissive: '#6D28D9', emissiveIntensity: 0.55 })
+        );
+        const fiveSPath = new THREE.Mesh(
+          new THREE.TubeGeometry(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(0, 0, 0),
+              new THREE.Vector3(0.85, -0.32, -0.15),
+              new THREE.Vector3(1.55, -0.78, -0.32),
+            ]),
+            24,
+            0.045,
+            8,
+            false
+          ),
+          makePbr('nucleic_acid', { color: '#C084FC', emissive: '#9333EA', emissiveIntensity: 0.55 })
+        );
+        pol3Grp.add(pol3Complex, fiveSPath);
+        registerPart('nucleolus_5s_rrna_pol3', pol3Grp, new THREE.Vector3(-0.7, 0.55, 0.3));
+
+        // 6. Peripheral NPC Gateway
         const npcPortal = createNpcUnit(0.55, 'compact', {
           scaffold: makePbr('protein_enzyme', { color: '#22D3EE' }),
           inner: makePbr('protein_enzyme', { color: '#06B6D4' }),
@@ -1295,34 +1794,89 @@ export function NuclearUltrastructure3DViewport({
         npcPortal.rotation.y = Math.PI / 2;
         registerPart('nuc_pores', npcPortal, new THREE.Vector3(0.8, 0, 0));
 
-        // Animated maturation / ribosomal cargo orb
-        const rnaStageOrb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.18, 16, 14),
-          makePbr('protein_enzyme', { color: '#10B981', emissive: '#059669', emissiveIntensity: 0.75 })
+        // 7 & 8. Independent Pre-40S (Cyan) & Pre-60S (Amber) Subunit Particles
+        const pre40Grp = new THREE.Group();
+        const pre40Orb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.17, 16, 14),
+          makePbr('protein_enzyme', { color: '#22D3EE', emissive: '#0891B2', emissiveIntensity: 0.72 })
         );
-        modelRoot.add(rnaStageOrb);
+        pre40Grp.add(pre40Orb);
+        pre40Grp.position.set(1.38, 0.45, 0.25);
+        registerPart('nucleolus_pre40s', pre40Grp, new THREE.Vector3(0.45, 0.45, 0.25));
 
-        updateDynamicCallback = (p) => {
-          if (p < 0.2) {
-            // Stage 1: FC transcription
-            rnaStageOrb.position.set(0.2, 0.1, 0.2);
-          } else if (p < 0.4) {
-            // Stage 2: DFC pre-rRNA processing
-            const u = (p - 0.2) / 0.2;
-            rnaStageOrb.position.set(THREE.MathUtils.lerp(0.2, 1.05, u), 0.15, 0.2);
-          } else if (p < 0.6) {
-            // Stage 3: Cytosolic ribosomal proteins imported through NPC into GC
-            const u = (p - 0.4) / 0.2;
-            rnaStageOrb.position.set(THREE.MathUtils.lerp(3.4, 1.45, u), 0.15, 0);
-          } else if (p < 0.82) {
-            // Stage 4: Pre-40S/60S assembly in GC
-            const u = (p - 0.6) / 0.22;
-            rnaStageOrb.position.set(1.45, Math.sin(u * Math.PI * 2) * 0.45, 0.25);
+        const pre60Grp = new THREE.Group();
+        const pre60Orb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 18, 16),
+          makePbr('protein_enzyme', { color: '#F59E0B', emissive: '#B45309', emissiveIntensity: 0.68 })
+        );
+        pre60Grp.add(pre60Orb);
+        pre60Grp.position.set(1.32, -0.35, -0.2);
+        registerPart('nucleolus_pre60s', pre60Grp, new THREE.Vector3(0.45, -0.45, -0.2));
+
+        // Cytosolic imported R-protein orb + incoming 5S RNP orb
+        const rProtOrb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.12, 12, 10),
+          makePbr('storage_granule', { color: '#F472B6', emissive: '#BE185D', emissiveIntensity: 0.65 })
+        );
+        const fiveSOrb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 12, 10),
+          makePbr('nucleic_acid', { color: '#C084FC', emissive: '#9333EA', emissiveIntensity: 0.75 })
+        );
+        const trackHalo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.32, 0.025, 8, 22),
+          makePbr('structural_metal', { color: '#FDE047', emissive: '#CA8A04', emissiveIntensity: 0.85 })
+        );
+        trackHalo.visible = false;
+        modelRoot.add(rProtOrb, fiveSOrb, trackHalo);
+
+        const pre40Base = new THREE.Vector3(1.38, 0.45, 0.25);
+        const pre60Base = new THREE.Vector3(1.32, -0.35, -0.2);
+        const pre40Entry = partEntries.find((e) => e.partId === 'nucleolus_pre40s');
+        const pre60Entry = partEntries.find((e) => e.partId === 'nucleolus_pre60s');
+
+        updateDynamicCallback = (p, _m, prm) => {
+          const ranOk = prm.ranGradientActive;
+          const track = liveRef.current.p5TrackCargo;
+          // 5S rRNA travel from extranucleolar Pol III (-2.35,1.35,0.55) into GC (-0.8, 0.57, 0.23)
+          const fT = Math.min(1, p * 1.8);
+          fiveSOrb.position.set(
+            THREE.MathUtils.lerp(-2.35, -0.8, fT),
+            THREE.MathUtils.lerp(1.35, 0.57, fT),
+            THREE.MathUtils.lerp(0.55, 0.23, fT)
+          );
+
+          // Stage 3 R-protein import through NPC
+          const impT = THREE.MathUtils.clamp((p - 0.35) / 0.28, 0, 1);
+          rProtOrb.visible = track === 'nls_cargo' || (p >= 0.32 && p <= 0.7);
+          rProtOrb.position.set(
+            THREE.MathUtils.lerp(3.55, ranOk ? 1.35 : 2.9, impT),
+            0.55,
+            0
+          );
+
+          // Stage 5: Pre-40S exports FIRST, Pre-60S exports SECOND & INDEPENDENTLY
+          if (p < 0.72) {
+            pre40Base.set(1.38, 0.42 + Math.sin(p * Math.PI * 3) * 0.14, 0.22);
+            pre60Base.set(1.32, -0.35 + Math.cos(p * Math.PI * 3) * 0.14, -0.2);
           } else {
-            // Stage 5: Pre-40S & Pre-60S exported out through NPC
-            const u = (p - 0.82) / 0.18;
-            rnaStageOrb.position.set(THREE.MathUtils.lerp(1.45, 3.65, u), 0.15, 0);
+            const u40 = THREE.MathUtils.clamp((p - 0.72) / 0.16, 0, 1);
+            const u60 = THREE.MathUtils.clamp((p - 0.8) / 0.2, 0, 1);
+            pre40Base.set(THREE.MathUtils.lerp(1.38, ranOk ? 3.8 : 2.45, u40), 0.24, 0.08);
+            pre60Base.set(THREE.MathUtils.lerp(1.32, ranOk ? 3.65 : 2.3, u60), -0.05, -0.06);
           }
+          if (pre40Entry) pre40Entry.basePos.copy(pre40Base);
+          if (pre60Entry) pre60Entry.basePos.copy(pre60Base);
+
+          trackHalo.visible = track === 'pre40s' || track === 'pre60s' || track === 'nls_cargo';
+          if (track === 'pre40s') {
+            trackHalo.position.copy(pre40Base);
+          } else if (track === 'pre60s') {
+            trackHalo.position.copy(pre60Base);
+          } else if (track === 'nls_cargo') {
+            trackHalo.position.copy(rProtOrb.position);
+          }
+          trackHalo.rotation.y = p * Math.PI * 4;
+          trackHalo.rotation.x = Math.PI * 0.25;
         };
         return;
       }
@@ -1460,7 +2014,15 @@ export function NuclearUltrastructure3DViewport({
 
       for (let i = 0; i < partEntries.length; i++) {
         const entry = partEntries[i];
-        const isVisible = live.visibleParts[entry.partId] !== false;
+        const isolatedMismatch =
+          live.focusScene === 'npc_complex' &&
+          Boolean(live.isolatedNpcPartId) &&
+          entry.partId !== live.isolatedNpcPartId;
+        const histoneHidden =
+          live.focusScene === 'chromatin_nucleosome' &&
+          Boolean(live.nucleosomeBuilder?.hiddenHistones?.[entry.partId]);
+        const isVisible =
+          live.visibleParts[entry.partId] !== false && !isolatedMismatch && !histoneHidden;
         entry.group.visible = isVisible;
 
         _tmpVec.copy(entry.basePos).addScaledVector(entry.explodeOffset, currentExplode);
@@ -1718,19 +2280,36 @@ export function NuclearUltrastructure3DViewport({
   useEffect(() => {
     controllerRef.current?.rebuildScene();
     controllerRef.current?.applyCameraPreset('isometric');
-  }, [cellKind, focusScene, chromatinLevel, activeHistoneMods, visualMode]);
+  }, [
+    cellKind,
+    focusScene,
+    chromatinLevel,
+    activeHistoneMods,
+    visualMode,
+    npcCrossSectionActive,
+    nucleosomeBuilder?.stage,
+    nucleosomeBuilder?.dnaSeparated,
+    nucleosomeBuilder?.compareConfigMode,
+    nucleosomeBuilder?.activeGeneSymbol,
+    p5ActiveFlow,
+    p5TrackCargo,
+  ]);
 
   useEffect(() => {
     controllerRef.current?.requestRender();
   }, [
     selectedStructureId,
     visibleParts,
+    isolatedNpcPartId,
+    nucleosomeBuilder?.hiddenHistones,
     cutawayDepth,
     explodeAmount,
     autoRotate,
     activityProgress,
     activityParams,
     activeNuclearActivity,
+    p5TrackCargo,
+    p5ActiveFlow,
   ]);
 
   useEffect(() => {

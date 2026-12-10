@@ -29,6 +29,7 @@ import {
   NuclearBreadcrumbAndModeBar,
   NuclearSubSceneConsole,
 } from '../biology/NuclearExplorerControls';
+import type { P5PathwayStepSpec } from '../biology/nuclearCatalog';
 import { GeneBuilderPanel } from '../biology/GeneBuilderPanel';
 import { GenomeMapPanel } from '../biology/GenomeMapPanel';
 import type { MolecularDisplayMode } from '../biology/GenomeMolecule3DViewport';
@@ -91,7 +92,6 @@ import type {
   CellularActivityId,
   CellularActivityParams,
   ChromatinDrillLevel,
-  ChromatinRemodelingAction,
   ExplorationLevel,
   GramComparisonMode,
   GramStainType,
@@ -101,6 +101,8 @@ import type {
   NuclearVisualizationMode,
   NucleosomeBuilderState,
   OrganismId,
+  P5PathwayFlowId,
+  P5TrackableCargoId,
   PlantCellVariant,
   ProkaryoteMorphology,
   ReplicationModel,
@@ -150,8 +152,19 @@ export function BiologyLabPage({
   const [activeHistoneMods, setActiveHistoneMods] = useState<HistoneModificationKey[]>([
     'acetylation',
   ]);
+  const [isolatedNpcPartId, setIsolatedNpcPartId] = useState<string | null>(null);
+  const [npcCrossSectionActive, setNpcCrossSectionActive] = useState<boolean>(false);
+  const [nucleosomeBuilder, setNucleosomeBuilder] = useState<NucleosomeBuilderState>({
+    stage: 5,
+    hiddenHistones: {},
+    dnaSeparated: false,
+    compareConfigMode: false,
+    activeGeneSymbol: 'lacZ_frag',
+  });
   const [activeNuclearActivity, setActiveNuclearActivity] =
     useState<NuclearActivityKind>('nuclear_transport');
+  const [p5TrackCargo, setP5TrackCargo] = useState<P5TrackableCargoId>('none');
+  const [p5ActiveFlow, setP5ActiveFlow] = useState<P5PathwayFlowId>('all');
   const [activeActivityId, setActiveActivityId] =
     useState<CellularActivityId>('gene_expression');
   const [activityParams, setActivityParams] = useState<CellularActivityParams>(
@@ -291,6 +304,7 @@ export function BiologyLabPage({
 
   const handleSelectNuclearFocusScene = (scene: NuclearFocusSceneId) => {
     setNuclearFocusScene(scene);
+    setIsolatedNpcPartId(null);
     const kind = specimenId === 'plant_cell' ? 'plant' : 'animal';
     const defaultStructureMap: Record<NuclearFocusSceneId, string> = {
       overview: 'nucleus',
@@ -359,6 +373,41 @@ export function BiologyLabPage({
     }
     setProcessProgress(0.2);
     switchTab('cellular_activities');
+  };
+
+  const handleSelectP5FlowStep = (step: P5PathwayStepSpec) => {
+    if (specimenId !== 'animal_cell' && specimenId !== 'plant_cell') {
+      setSpecimenId('animal_cell');
+      setActivityParams((prev) => ({ ...prev, cellKind: 'animal' }));
+    }
+    if (step.defaultCargo) {
+      setP5TrackCargo(step.defaultCargo);
+    }
+    const targetL2 = findLevel2Ancestor(step.structureId);
+    if (targetL2 === 'nucleus') {
+      setActiveOrganelleId('nucleus');
+      setExplorationLevel(step.structureId === 'nucleus' ? 2 : 3);
+      setNuclearFocusScene(step.focusScene);
+      syncNuclearStateFromStructure(step.structureId);
+    } else {
+      // e.g. cytosolic 'ribosomes': keep inside Nucleus overview or jump to L2 organelle safely
+      setActiveOrganelleId(targetL2);
+      setSelectedEukStructureId(step.structureId);
+      setExplorationLevel(2);
+    }
+    if (
+      step.suggestedActivity === 'nuclear_transport' ||
+      step.suggestedActivity === 'chromatin_remodeling' ||
+      step.suggestedActivity === 'ribosome_biogenesis'
+    ) {
+      setActiveNuclearActivity(step.suggestedActivity);
+      setActiveActivityId(step.suggestedActivity);
+    }
+    setIsolatedNpcPartId(null);
+    setFocusPartReq((prev) => ({ partId: step.structureId, nonce: (prev?.nonce ?? 0) + 1 }));
+    if (activeTab !== 'cells_viruses') {
+      switchTab('cells_viruses');
+    }
   };
 
   const handleSelectGene = (nextGeneId: string) => {
@@ -432,7 +481,11 @@ export function BiologyLabPage({
     EUKARYOTIC_STRUCTURE_REGISTRY[selectedEukStructureId] ??
     EUKARYOTIC_STRUCTURE_REGISTRY.nucleus;
 
-  const handleSemanticZoomToGenome = () => {
+  const handleSemanticZoomToGenome = (locusSymbol?: string) => {
+    if (locusSymbol === 'lacZ_frag') {
+      setOrganismId('ecoli');
+      setGeneId('lacZ_frag');
+    }
     setMacroCamReq((prev) => ({ preset: 'nucleoid_focus', nonce: (prev?.nonce ?? 0) + 1 }));
     window.setTimeout(() => {
       switchTab('genome_explorer');
@@ -760,11 +813,16 @@ export function BiologyLabPage({
                         visualMode={nuclearVisualMode}
                         chromatinLevel={chromatinLevel}
                         activeHistoneMods={activeHistoneMods}
+                        nucleosomeBuilder={nucleosomeBuilder}
                         activeNuclearActivity={activeNuclearActivity}
                         activityProgress={processProgress}
                         activityParams={activityParams}
                         selectedStructureId={selectedEukStructureId}
                         visibleParts={eukVisibleParts}
+                        isolatedNpcPartId={isolatedNpcPartId}
+                        npcCrossSectionActive={npcCrossSectionActive}
+                        p5TrackCargo={p5TrackCargo}
+                        p5ActiveFlow={p5ActiveFlow}
                         cutawayDepth={cutawayDepth}
                         explodeAmount={explodeAmount}
                         autoRotate={autoRotate}
@@ -902,6 +960,7 @@ export function BiologyLabPage({
                   <NuclearSubSceneConsole
                     cellKind={activeEukKind}
                     focusScene={nuclearFocusScene}
+                    selectedStructureId={selectedEukStructureId}
                     chromatinLevel={chromatinLevel}
                     activeHistoneMods={activeHistoneMods}
                     activeNuclearActivity={activeNuclearActivity}
@@ -909,7 +968,32 @@ export function BiologyLabPage({
                     progress={processProgress}
                     speed={playbackSpeed}
                     params={activityParams}
+                    isolatedNpcPartId={isolatedNpcPartId}
+                    npcCrossSectionActive={npcCrossSectionActive}
+                    nucleosomeBuilder={nucleosomeBuilder}
+                    p5TrackCargo={p5TrackCargo}
+                    p5ActiveFlow={p5ActiveFlow}
+                    onChangeP5TrackCargo={(cargo) => {
+                      setP5TrackCargo(cargo);
+                      if (cargo !== 'none' && nuclearVisualMode === 'structural') {
+                        setNuclearVisualMode('dynamic');
+                      }
+                    }}
+                    onChangeP5ActiveFlow={setP5ActiveFlow}
+                    onSelectFlowStep={handleSelectP5FlowStep}
+                    onSelectStructure={(sid) => {
+                      syncNuclearStateFromStructure(sid);
+                      setFocusPartReq((prev) => ({ partId: sid, nonce: (prev?.nonce ?? 0) + 1 }));
+                    }}
+                    onFocusStructure={(sid) =>
+                      setFocusPartReq((prev) => ({ partId: sid, nonce: (prev?.nonce ?? 0) + 1 }))
+                    }
+                    onToggleIsolateNpcPart={(partId) =>
+                      setIsolatedNpcPartId((prev) => (prev === partId ? null : partId))
+                    }
+                    onToggleNpcCrossSection={() => setNpcCrossSectionActive((v) => !v)}
                     onSelectFocusScene={handleSelectNuclearFocusScene}
+                    onChangeNucleosomeBuilder={setNucleosomeBuilder}
                     onSelectChromatinLevel={(lvl) => {
                       setChromatinLevel(lvl);
                       setNuclearFocusScene('chromatin_nucleosome');
@@ -922,7 +1006,21 @@ export function BiologyLabPage({
                         6: 'chrom_euchromatin',
                         7: 'nuc_chromatin_territories',
                       };
+                      const stageMap: Record<ChromatinDrillLevel, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8> = {
+                        1: 1,
+                        2: 2,
+                        3: 3,
+                        4: 5,
+                        5: 7,
+                        6: 8,
+                        7: 8,
+                      };
                       setSelectedEukStructureId(lvlMap[lvl]);
+                      setNucleosomeBuilder((prev) => ({
+                        ...prev,
+                        stage: stageMap[lvl],
+                        compareConfigMode: false,
+                      }));
                     }}
                     onToggleHistoneMod={(key) => {
                       setActiveHistoneMods((prev) => {
@@ -1434,6 +1532,11 @@ export function BiologyLabPage({
               progress={processProgress}
               params={activityParams}
               activeCellKind={isEukaryoticSpecimen ? activeEukKind : activityParams.cellKind}
+              p5TrackCargo={p5TrackCargo}
+              p5ActiveFlow={p5ActiveFlow}
+              onChangeP5TrackCargo={setP5TrackCargo}
+              onChangeP5ActiveFlow={setP5ActiveFlow}
+              onSelectFlowStep={handleSelectP5FlowStep}
               onSelectProcess={(id) => {
                 setIsPlaying(false);
                 setActiveActivityId(id);

@@ -23,7 +23,7 @@ import {
   getSubComponents,
   getVisibleOrganelles,
 } from './eukaryoticCatalog';
-import { PDB_EMDB_PROVENANCE } from './nuclearCatalog';
+import { NPC_MOLECULAR_CATEGORY_LABELS, PDB_EMDB_PROVENANCE } from './nuclearCatalog';
 import type {
   AnimalCellVariant,
   CellularActivityId,
@@ -570,6 +570,26 @@ export function EukaryoticScientificInspector({
               })}
             </div>
           )}
+
+          {node.npcMolecularCategory && (
+            <div className="pt-1">
+              <span
+                className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[9.5px] ${
+                  NPC_MOLECULAR_CATEGORY_LABELS[node.npcMolecularCategory].colorClass
+                }`}
+              >
+                {isEn
+                  ? NPC_MOLECULAR_CATEGORY_LABELS[node.npcMolecularCategory].labelEn
+                  : NPC_MOLECULAR_CATEGORY_LABELS[node.npcMolecularCategory].labelVi}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {node.accuracyClassificationEn && (
+        <div className="rounded-lg border border-cyan-500/35 bg-cyan-500/10 p-2 text-[11px] leading-relaxed text-cyan-100">
+          {isEn ? node.accuracyClassificationEn : node.accuracyClassificationVi}
         </div>
       )}
 
