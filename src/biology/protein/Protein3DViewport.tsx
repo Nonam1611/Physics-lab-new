@@ -24,6 +24,7 @@ import type {
   ProteinAtom,
   ProteinChain,
   ProteinColorScheme,
+  ProteinHighlightOverlay,
   ProteinRecord,
   ProteinRepresentation,
   ProteinResidue,
@@ -48,6 +49,7 @@ interface Protein3DViewportProps {
   measureMode: boolean;
   measuredPair: MeasuredAtomRef[];
   cameraReq: { preset: ProteinCameraPreset; nonce: number } | null;
+  highlightOverlays?: ProteinHighlightOverlay[];
   onSelectTarget: (target: ProteinSelectionTarget) => void;
   onPickMeasureAtom: (atomRef: MeasuredAtomRef) => void;
   onViewerReady?: (ready: boolean) => void;
@@ -154,6 +156,7 @@ export function Protein3DViewport({
   measureMode,
   measuredPair,
   cameraReq,
+  highlightOverlays,
   onSelectTarget,
   onPickMeasureAtom,
   onViewerReady,
@@ -1225,9 +1228,40 @@ export function Protein3DViewport({
       }
     }
 
+    // Part 2 Multi-Region Highlight Overlays (Active Sites, PTMs, Mutations, Contact Pockets)
+    if (highlightOverlays && highlightOverlays.length > 0) {
+      for (const layer of highlightOverlays) {
+        const pts: THREE.Vector3[] = [];
+        for (const rk of layer.residueKeys) {
+          const hit = residueIndexMap.get(rk);
+          if (hit && hit.res.caAtomIndex !== null) {
+            const a = record.atoms[hit.res.caAtomIndex];
+            pts.push(new THREE.Vector3(a.x - center.x, a.y - center.y, a.z - center.z));
+          }
+        }
+        if (pts.length > 0) {
+          const mat = new THREE.MeshBasicMaterial({
+            color: layer.color,
+            transparent: true,
+            opacity: 0.48,
+            depthWrite: false,
+          });
+          const r = layer.radius ?? 1.25;
+          const inst = new THREE.InstancedMesh(sphereGeo, mat, pts.length);
+          inst.userData.isSelectionOverlay = true;
+          for (let i = 0; i < pts.length; i++) {
+            _mat4.makeScale(r, r, r).setPosition(pts[i]);
+            inst.setMatrixAt(i, _mat4);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          overlayGroup.add(inst);
+        }
+      }
+    }
+
     sphereGeo.dispose();
     requestRenderRef.current();
-  }, [selection, interfaceResidueKeys, record, layoutMetrics, residueIndexMap]);
+  }, [selection, interfaceResidueKeys, highlightOverlays, record, layoutMetrics, residueIndexMap]);
 
   // Distance Measurement 3D Probe Rendering
   useEffect(() => {

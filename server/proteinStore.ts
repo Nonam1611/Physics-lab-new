@@ -255,6 +255,16 @@ export async function fetchAlphaFoldProtein(rawAcc: string): Promise<AlphaFoldPr
   throw new Error(`Unable to retrieve AlphaFold DB prediction for ${acc}.`);
 }
 
+export interface UniProtFeatureItem {
+  type: string;
+  description: string;
+  start: number;
+  end: number;
+  evidenceCode?: string;
+  alternativeSequence?: string;
+  originalSequence?: string;
+}
+
 export interface UniProtSummaryResponse {
   accession: string;
   entryId: string;
@@ -265,9 +275,15 @@ export interface UniProtSummaryResponse {
   sequence: string;
   sequenceLength: number;
   functionSummary: string;
+  ecNumbers: string[];
+  subcellularLocations: string[];
   pdbRefs: Array<{ pdbId: string; method?: string; resolution?: string; chains?: string }>;
   alphafoldId?: string;
   domains: Array<{ type: string; description: string; start: number; end: number }>;
+  ptmFeatures: UniProtFeatureItem[];
+  functionalSites: UniProtFeatureItem[];
+  variantFeatures: UniProtFeatureItem[];
+  interproRefs: Array<{ id: string; name: string; type?: string }>;
   retrievedAt: string;
   isCachedFallback: boolean;
   cacheAgeSeconds?: number;
@@ -275,7 +291,7 @@ export interface UniProtSummaryResponse {
 
 export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryResponse> {
   const acc = sanitizeUniProtAcc(rawAcc);
-  const cachePath = path.join(DATA_DIR, `uniprot_${acc}.json`);
+  const cachePath = path.join(DATA_DIR, `uniprot_v2_${acc}.json`);
 
   try {
     const res = await fetchJson<Record<string, unknown>>(
@@ -286,7 +302,10 @@ export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryR
     if (res.ok && res.data) {
       const d = res.data;
       const protDesc = d.proteinDescription as {
-        recommendedName?: { fullName?: { value?: string } };
+        recommendedName?: {
+          fullName?: { value?: string };
+          ecNumbers?: Array<{ value?: string }>;
+        };
         alternativeNames?: Array<{ fullName?: { value?: string } }>;
       } | undefined;
       const genes = Array.isArray(d.genes)
@@ -294,9 +313,29 @@ export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryR
         : [];
       const org = (d.organism as { scientificName?: string } | undefined)?.scientificName || '';
       const seqObj = (d.sequence as { value?: string; length?: number } | undefined) ?? {};
-      const comments = Array.isArray(d.comments) ? (d.comments as Array<{ commentType?: string; texts?: Array<{ value?: string }> }>) : [];
+      const comments = Array.isArray(d.comments)
+        ? (d.comments as Array<{
+            commentType?: string;
+            texts?: Array<{ value?: string }>;
+            subcellularLocations?: Array<{ location?: { value?: string } }>;
+          }>)
+        : [];
       const funcText =
         comments.find((c) => c.commentType === 'FUNCTION')?.texts?.[0]?.value || '';
+
+      const subcellularLocations: string[] = [];
+      for (const c of comments) {
+        if (c.commentType === 'SUBCELLULAR LOCATION' && Array.isArray(c.subcellularLocations)) {
+          for (const sl of c.subcellularLocations) {
+            const val = sl.location?.value;
+            if (val && !subcellularLocations.includes(val)) subcellularLocations.push(val);
+          }
+        }
+      }
+
+      const ecNumbers = (protDesc?.recommendedName?.ecNumbers ?? [])
+        .map((e) => e.value)
+        .filter((x): x is string => Boolean(x));
 
       const xrefs = Array.isArray(d.uniProtKBCrossReferences)
         ? (d.uniProtKBCrossReferences as Array<{
@@ -316,6 +355,14 @@ export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryR
           chains: x.properties?.find((p) => p.key === 'Chains')?.value,
         }));
 
+      const interproRefs = xrefs
+        .filter((x) => x.database === 'InterPro' && x.id)
+        .slice(0, 20)
+        .map((x) => ({
+          id: x.id as string,
+          name: x.properties?.find((p) => p.key === 'EntryName')?.value || (x.id as string),
+        }));
+
       const afRef = xrefs.find((x) => x.database === 'AlphaFoldDB')?.id;
 
       const features = Array.isArray(d.features)
@@ -323,10 +370,23 @@ export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryR
             type?: string;
             description?: string;
             location?: { start?: { value?: number }; end?: { value?: number } };
+            evidences?: Array<{ evidenceCode?: string }>;
+            alternativeSequence?: { originalSequence?: string; alternativeSequences?: string[] };
           }>)
         : [];
+
+      const mapFeature = (f: (typeof features)[number]): UniProtFeatureItem => ({
+        type: f.type || 'Site',
+        description: f.description || f.type || '',
+        start: Number(f.location?.start?.value) || 0,
+        end: Number(f.location?.end?.value) || Number(f.location?.start?.value) || 0,
+        evidenceCode: f.evidences?.[0]?.evidenceCode,
+        originalSequence: f.alternativeSequence?.originalSequence,
+        alternativeSequence: f.alternativeSequence?.alternativeSequences?.[0],
+      });
+
       const domains = features
-        .filter((f) => f.type === 'Domain' || f.type === 'Region' || f.type === 'Topological domain')
+        .filter((f) => f.type === 'Domain' || f.type === 'Region' || f.type === 'Topological domain' || f.type === 'Motif' || f.type === 'Repeat')
         .map((f) => ({
           type: f.type || 'Domain',
           description: f.description || f.type || 'Domain',
@@ -334,7 +394,37 @@ export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryR
           end: Number(f.location?.end?.value) || 0,
         }))
         .filter((dom) => dom.start > 0 && dom.end >= dom.start)
-        .slice(0, 16);
+        .slice(0, 24);
+
+      const ptmTypes = new Set([
+        'Modified residue',
+        'Glycosylation',
+        'Lipidation',
+        'Cross-link',
+        'Disulfide bond',
+        'Propeptide',
+        'Signal peptide',
+        'Chain',
+        'Transit peptide',
+      ]);
+      const ptmFeatures = features
+        .filter((f) => f.type && ptmTypes.has(f.type))
+        .map(mapFeature)
+        .filter((x) => x.start > 0)
+        .slice(0, 40);
+
+      const siteTypes = new Set(['Active site', 'Binding site', 'Site', 'Metal binding', 'Transmembrane']);
+      const functionalSites = features
+        .filter((f) => f.type && siteTypes.has(f.type))
+        .map(mapFeature)
+        .filter((x) => x.start > 0)
+        .slice(0, 32);
+
+      const variantFeatures = features
+        .filter((f) => f.type === 'Natural variant' || f.type === 'Mutagenesis')
+        .map(mapFeature)
+        .filter((x) => x.start > 0)
+        .slice(0, 32);
 
       const payload: UniProtSummaryResponse = {
         accession: acc,
@@ -349,9 +439,15 @@ export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryR
         sequence: seqObj.value || '',
         sequenceLength: seqObj.length || (seqObj.value?.length ?? 0),
         functionSummary: funcText,
+        ecNumbers,
+        subcellularLocations,
         pdbRefs,
         alphafoldId: afRef,
         domains,
+        ptmFeatures,
+        functionalSites,
+        variantFeatures,
+        interproRefs,
         retrievedAt: new Date().toISOString(),
         isCachedFallback: false,
       };
@@ -373,6 +469,101 @@ export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryR
   }
 
   throw new Error(`Unable to fetch UniProt record ${acc}.`);
+}
+
+export interface InterProEntryItem {
+  accession: string;
+  name: string;
+  type: 'family' | 'homologous_superfamily' | 'domain' | 'repeat' | 'conserved_site' | 'active_site' | 'binding_site' | string;
+  sourceDatabase: string;
+  fragments: Array<{ start: number; end: number }>;
+  goTerms: Array<{ id: string; name: string; category: string }>;
+}
+
+export interface InterProProteinResponse {
+  uniprotAccession: string;
+  entries: InterProEntryItem[];
+  retrievedAt: string;
+  isCachedFallback: boolean;
+  cacheAgeSeconds?: number;
+}
+
+export async function fetchInterProEntries(rawAcc: string): Promise<InterProProteinResponse> {
+  const acc = sanitizeUniProtAcc(rawAcc);
+  const cachePath = path.join(DATA_DIR, `interpro_${acc}.json`);
+
+  try {
+    const res = await fetchJson<{
+      results?: Array<{
+        metadata?: {
+          accession?: string;
+          name?: string;
+          type?: string;
+          source_database?: string;
+          go_terms?: Array<{ identifier?: string; name?: string; category?: { name?: string } }>;
+        };
+        proteins?: Array<{
+          entry_protein_locations?: Array<{
+            fragments?: Array<{ start?: number; end?: number }>;
+          }>;
+        }>;
+      }>;
+    }>(`https://www.ebi.ac.uk/interpro/api/entry/interpro/protein/uniprot/${encodeURIComponent(acc)}/`, 9000);
+
+    if (res.ok && Array.isArray(res.data?.results)) {
+      const entries: InterProEntryItem[] = res.data.results.map((r) => {
+        const meta = r.metadata ?? {};
+        const frags: Array<{ start: number; end: number }> = [];
+        for (const p of r.proteins ?? []) {
+          for (const loc of p.entry_protein_locations ?? []) {
+            for (const f of loc.fragments ?? []) {
+              if (typeof f.start === 'number' && typeof f.end === 'number') {
+                frags.push({ start: f.start, end: f.end });
+              }
+            }
+          }
+        }
+        return {
+          accession: String(meta.accession || ''),
+          name: String(meta.name || meta.accession || ''),
+          type: String(meta.type || 'domain'),
+          sourceDatabase: String(meta.source_database || 'interpro'),
+          fragments: frags,
+          goTerms: (meta.go_terms ?? [])
+            .map((g) => ({
+              id: String(g.identifier || ''),
+              name: String(g.name || ''),
+              category: String(g.category?.name || ''),
+            }))
+            .filter((g) => g.id && g.name)
+            .slice(0, 6),
+        };
+      });
+
+      const payload: InterProProteinResponse = {
+        uniprotAccession: acc,
+        entries,
+        retrievedAt: new Date().toISOString(),
+        isCachedFallback: false,
+      };
+      writeCacheAtomic(cachePath, { retrievedAt: payload.retrievedAt, data: payload });
+      return payload;
+    }
+  } catch {
+    // Fall back to cache
+  }
+
+  const cached = readCacheWithAge<InterProProteinResponse>(cachePath);
+  if (cached) {
+    return {
+      ...cached.data,
+      retrievedAt: cached.retrievedAt,
+      isCachedFallback: true,
+      cacheAgeSeconds: cached.cacheAgeSeconds,
+    };
+  }
+
+  throw new Error(`Unable to fetch InterPro classifications for ${acc}.`);
 }
 
 export interface ProteinSearchHit {

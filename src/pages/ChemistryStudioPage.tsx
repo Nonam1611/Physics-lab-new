@@ -1554,6 +1554,7 @@ export function ChemistryStudioPage() {
                   setSelectedAtomIds([]);
                   setRightTab('inspect');
                 }}
+                onLoadMolecule={handleSelectPreset}
               />
             )}
 

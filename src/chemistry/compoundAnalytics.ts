@@ -907,7 +907,8 @@ export function detectFunctionalGroupsFromFormula(rawFormula: string): Functiona
  */
 export function detectFunctionalGroupsFromMolecule(molecule: MoleculeData | null): FunctionalGroupHit[] {
   if (!molecule || molecule.atoms.length === 0) return [];
-  const byFormula = detectFunctionalGroupsFromFormula(molecule.formula || molecule.canonicalFormula);
+  const byFormula = detectFunctionalGroupsFromFormula(molecule.formula || molecule.canonicalFormula)
+    .filter((h) => h.id !== 'alkene' && h.id !== 'alkyne');
   const hits: FunctionalGroupHit[] = [...byFormula];
 
   const atomById = new Map(molecule.atoms.map((a) => [a.id, a]));
@@ -925,6 +926,7 @@ export function detectFunctionalGroupsFromMolecule(molecule: MoleculeData | null
   let cDoubleC = 0;
   let cTripleC = 0;
   let ohCount = 0;
+  let phenolOhCount = 0;
   let nh2Count = 0;
   let coohCount = 0;
 
@@ -948,8 +950,15 @@ export function detectFunctionalGroupsFromMolecule(molecule: MoleculeData | null
     }
     if (a.element === 'O') {
       const hasH = nbs.some((n) => atomById.get(n.neighborId)?.element === 'H');
-      const hasC = nbs.some((n) => atomById.get(n.neighborId)?.element === 'C');
-      if (hasH && hasC) ohCount++;
+      const cNb = nbs.find((n) => atomById.get(n.neighborId)?.element === 'C');
+      if (hasH && cNb) {
+        const cNeighbors = adj.get(cNb.neighborId) ?? [];
+        const isAromatic = cNeighbors.some(
+          (n) => atomById.get(n.neighborId)?.element === 'C' && n.order >= 2
+        );
+        if (isAromatic) phenolOhCount++;
+        else ohCount++;
+      }
     }
     if (a.element === 'N') {
       const hNbs = nbs.filter((n) => atomById.get(n.neighborId)?.element === 'H').length;
@@ -965,6 +974,16 @@ export function detectFunctionalGroupsFromMolecule(molecule: MoleculeData | null
       familyVi: 'Axit cacboxylic',
       countLabel: `${coohCount} nhóm`,
       structurePropertyLink: 'Cacbon lai hoá sp² (120°) tạo nhóm –C(=O)–OH phân cực mạnh, phân li H⁺ tạo tính axit.',
+    });
+  }
+  if (phenolOhCount > 0 && coohCount === 0) {
+    pushHit({
+      id: 'phenol',
+      nameVi: 'Nhóm Phenol (Ar–OH)',
+      symbol: 'Ar–OH',
+      familyVi: 'Phenol',
+      countLabel: `${phenolOhCount} nhóm`,
+      structurePropertyLink: '–OH gắn trực tiếp vào vòng thơm làm H linh động (tác dụng NaOH) và hoạt hoá vòng dễ thế Br₂.',
     });
   }
   if (ohCount > 0 && coohCount === 0) {

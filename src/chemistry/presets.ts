@@ -13,7 +13,7 @@ function makeMolecule(
   pubchemCid: number | undefined,
   description: string,
   rawAtoms: Array<[string, number, number, number]>,
-  rawBonds: Array<[number, number, 1 | 2 | 3]>
+  rawBonds: Array<[number, number, 1 | 2 | 3] | [number, number, 1 | 2 | 3, boolean]>
 ): MoleculeData {
   // Center geometry cleanly around centroid so OrbitControls / fitToView start balanced
   const n = rawAtoms.length || 1;
@@ -44,11 +44,12 @@ function makeMolecule(
     };
   });
 
-  const bonds: BondRecord[] = rawBonds.map(([a, b, order], idx) => ({
+  const bonds: BondRecord[] = rawBonds.map(([a, b, order, aromatic], idx) => ({
     id: idx,
     a,
     b,
     order,
+    ...(aromatic ? { aromatic: true } : {}),
   }));
 
   return {
@@ -82,6 +83,135 @@ const NH3_SIN_ALPHA = (2 * Math.sin((106.7 * Math.PI) / 360)) / Math.sqrt(3);
 const NH3_COS_ALPHA = Math.sqrt(Math.max(0, 1 - NH3_SIN_ALPHA * NH3_SIN_ALPHA));
 const NH3_RXY = NH3_R * NH3_SIN_ALPHA;
 const NH3_DY = -NH3_R * NH3_COS_ALPHA;
+
+function buildAllTransAlkane(nCarbons: number): {
+  atoms: Array<[string, number, number, number]>;
+  bonds: Array<[number, number, 1 | 2 | 3]>;
+} {
+  const rCC = 1.535;
+  const rCH = 1.092;
+  const halfTet = (109.471 * Math.PI) / 360;
+  const dx = rCC * Math.sin(halfTet);
+  const yAmp = 0.5 * rCC * Math.cos(halfTet);
+
+  const atoms: Array<[string, number, number, number]> = [];
+  const bonds: Array<[number, number, 1 | 2 | 3]> = [];
+
+  for (let i = 0; i < nCarbons; i++) {
+    const ySign = i % 2 === 0 ? -1 : 1;
+    atoms.push(['C', i * dx, ySign * yAmp, 0]);
+    if (i > 0) bonds.push([i - 1, i, 1]);
+  }
+
+  for (let i = 0; i < nCarbons; i++) {
+    const [cx, cy, cz] = [atoms[i][1], atoms[i][2], atoms[i][3]];
+    const ySign = i % 2 === 0 ? -1 : 1;
+
+    if (i === 0 || i === nCarbons - 1) {
+      const nbIdx = i === 0 ? 1 : nCarbons - 2;
+      const vx = atoms[nbIdx][1] - cx;
+      const vy = atoms[nbIdx][2] - cy;
+      const vLen = Math.hypot(vx, vy) || 1;
+      const bx = -vx / vLen;
+      const by = -vy / vLen;
+      // Perpendicular in XY plane pointing outward (same sign as ySign)
+      let px = -by;
+      let py = bx;
+      if (py * ySign < 0) {
+        px = -px;
+        py = -py;
+      }
+      const c1 = 1 / 3;
+      const c2 = (2 * Math.SQRT2) / 3;
+      const c3 = Math.SQRT2 / 3;
+      const c4 = Math.sqrt(2 / 3);
+
+      const dirs: Array<[number, number, number]> = [
+        [c1 * bx + c2 * px, c1 * by + c2 * py, 0],
+        [c1 * bx - c3 * px, c1 * by - c3 * py, c4],
+        [c1 * bx - c3 * px, c1 * by - c3 * py, -c4],
+      ];
+      for (const [ux, uy, uz] of dirs) {
+        const hIdx = atoms.length;
+        atoms.push(['H', cx + rCH * ux, cy + rCH * uy, cz + rCH * uz]);
+        bonds.push([i, hIdx, 1]);
+      }
+    } else {
+      const cosA = Math.cos(halfTet);
+      const sinA = Math.sin(halfTet);
+      const h1 = atoms.length;
+      atoms.push(['H', cx, cy + ySign * rCH * cosA, cz + rCH * sinA]);
+      bonds.push([i, h1, 1]);
+      const h2 = atoms.length;
+      atoms.push(['H', cx, cy + ySign * rCH * cosA, cz - rCH * sinA]);
+      bonds.push([i, h2, 1]);
+    }
+  }
+
+  return { atoms, bonds };
+}
+
+function buildCyclohexanolChair(): {
+  atoms: Array<[string, number, number, number]>;
+  bonds: Array<[number, number, 1 | 2 | 3]>;
+} {
+  const atoms: Array<[string, number, number, number]> = [];
+  const bonds: Array<[number, number, 1 | 2 | 3]> = [];
+  const rRing = 1.45;
+  const zPucker = 0.24;
+  const rCH = 1.092;
+  const rCO = 1.43;
+  const rOH = 0.965;
+
+  for (let k = 0; k < 6; k++) {
+    const phi = (k * Math.PI) / 3;
+    const z = k % 2 === 0 ? zPucker : -zPucker;
+    atoms.push(['C', rRing * Math.cos(phi), rRing * Math.sin(phi), z]);
+  }
+  for (let k = 0; k < 6; k++) {
+    bonds.push([k, (k + 1) % 6, 1]);
+  }
+
+  for (let k = 0; k < 6; k++) {
+    const [, cx, cy, cz] = atoms[k];
+    const phi = (k * Math.PI) / 3;
+    const zSign = k % 2 === 0 ? 1 : -1;
+
+    // Axial H
+    const hAxIdx = atoms.length;
+    atoms.push(['H', cx, cy, cz + zSign * rCH]);
+    bonds.push([k, hAxIdx, 1]);
+
+    // Equatorial direction (pointing outward and slightly opposite to zSign)
+    const ex0 = Math.cos(phi);
+    const ey0 = Math.sin(phi);
+    const ez0 = -zSign * 0.36;
+    const eLen = Math.hypot(ex0, ey0, ez0);
+    const ex = ex0 / eLen;
+    const ey = ey0 / eLen;
+    const ez = ez0 / eLen;
+
+    if (k === 0) {
+      // Attach -OH equatorially on C1
+      const oIdx = atoms.length;
+      const ox = cx + rCO * ex;
+      const oy = cy + rCO * ey;
+      const oz = cz + rCO * ez;
+      atoms.push(['O', ox, oy, oz]);
+      bonds.push([0, oIdx, 1]);
+
+      const hOhIdx = atoms.length;
+      atoms.push(['H', ox + rOH * 0.34, oy + rOH * 0.91, oz + rOH * 0.23]);
+      bonds.push([oIdx, hOhIdx, 1]);
+    } else {
+      const hEqIdx = atoms.length;
+      atoms.push(['H', cx + rCH * ex, cy + rCH * ey, cz + rCH * ez]);
+      bonds.push([k, hEqIdx, 1]);
+    }
+  }
+
+  return { atoms, bonds };
+}
 
 export const VERIFIED_MOLECULE_PRESETS: MoleculeData[] = [
   makeMolecule(
@@ -378,6 +508,329 @@ export const VERIFIED_MOLECULE_PRESETS: MoleculeData[] = [
       [2, 6, 1],
     ]
   ),
+  // === CÁC MẪU HỮU CƠ BẬC ALCOHOL & ĐỐI CHIẾU CTCT – TÍNH CHẤT (SGK) ===
+  makeMolecule(
+    'ch3oh',
+    'CH3OH',
+    'CH4O',
+    'Methanol (Ancol metylic)',
+    'Methanol',
+    'Methanol',
+    'Hợp chất hữu cơ · Alcohol',
+    'PubChem 3D Conformer (CID 887 · t°s = 64,7 °C · Tan vô hạn trong nước)',
+    887,
+    'Khác với CH₄ (-161,5 °C, không tan), nhóm –OH phân cực giúp CH₃OH tạo liên kết Hydrogen với nước → tan vô hạn và sôi ở 64,7 °C.',
+    [
+      ['C', -0.715, 0.015, 0],
+      ['O', 0.708, -0.042, 0],
+      ['H', -1.08, 1.044, 0],
+      ['H', -1.09, -0.506, 0.889],
+      ['H', -1.09, -0.506, -0.889],
+      ['H', 1.045, 0.861, 0],
+    ],
+    [
+      [0, 1, 1],
+      [0, 2, 1],
+      [0, 3, 1],
+      [0, 4, 1],
+      [1, 5, 1],
+    ]
+  ),
+  (() => {
+    const p = buildAllTransAlkane(3);
+    return makeMolecule(
+      'c3h8',
+      'C3H8',
+      'C3H8',
+      'Propane (Propan)',
+      'Propane',
+      'Propane',
+      'Hiđrocacbon · Ankan',
+      'NIST / PubChem 3D (CID 6334 · t°s = -42,1 °C · Dùng làm nhiên liệu gas)',
+      6334,
+      'Ankan mạch ngắn C₃H₈ có lực Van der Waals yếu → chất khí ở điều kiện thường (t°s = -42,1 °C), chứa 2 C bậc I và 1 C bậc II.',
+      p.atoms,
+      p.bonds
+    );
+  })(),
+  (() => {
+    const eic = buildAllTransAlkane(20);
+    return makeMolecule(
+      'c20h42',
+      'C20H42',
+      'C20H42',
+      'Eicosane (Icosan)',
+      'Eicosane',
+      'Icosane',
+      'Hiđrocacbon · Ankan',
+      'PubChem 3D (CID 8222 · t°s = 343 °C · Dùng làm nến, sáp)',
+      8222,
+      'Số lượng nguyên tử tăng gấp nhiều lần so với C₃H₈ làm khối lượng phân tử và tương tác London tăng mạnh → chất rắn sáp (t°s = 343 °C).',
+      eic.atoms,
+      eic.bonds
+    );
+  })(),
+  makeMolecule(
+    'propene',
+    'CH3-CH=CH2',
+    'C3H6',
+    'Propene (Propen)',
+    'Propene',
+    'Prop-1-ene',
+    'Hiđrocacbon · Anken',
+    'PubChem 3D (CID 8252 · t°s = -47,8 °C · Chế tạo nhựa polypropylene)',
+    8252,
+    'Đồng phân mạch hở chứa liên kết đôi C=C của C₃H₆; dễ tham gia phản ứng cộng và trùng hợp tạo nhựa polypropylene (PP).',
+    [
+      ['C', -1.265, -0.228, 0],
+      ['C', 0.044, 0.502, 0],
+      ['C', 1.244, -0.088, 0],
+      ['H', -2.104, 0.471, 0],
+      ['H', -1.349, -0.858, 0.889],
+      ['H', -1.349, -0.858, -0.889],
+      ['H', -0.025, 1.588, 0],
+      ['H', 2.172, 0.477, 0],
+      ['H', 1.337, -1.171, 0],
+    ],
+    [
+      [0, 1, 1],
+      [1, 2, 2],
+      [0, 3, 1],
+      [0, 4, 1],
+      [0, 5, 1],
+      [1, 6, 1],
+      [2, 7, 1],
+      [2, 8, 1],
+    ]
+  ),
+  makeMolecule(
+    'cyclopropane',
+    'C3H6',
+    'C3H6',
+    'Cyclopropane (Xiclopropan)',
+    'Cyclopropane',
+    'Cyclopropane',
+    'Hiđrocacbon · Xicloankan',
+    'PubChem 3D (CID 6351 · t°s = -32,8 °C · Chất gây mê đường hô hấp)',
+    6351,
+    'Cùng công thức phân tử C₃H₆ với propene nhưng khác cấu tạo hóa học (vòng 3 cạnh căng góc 60°, gồm 3 nguyên tử C bậc II).',
+    [
+      ['C', 0, 0.872, 0],
+      ['C', -0.755, -0.436, 0],
+      ['C', 0.755, -0.436, 0],
+      ['H', 0, 1.448, 0.922],
+      ['H', 0, 1.448, -0.922],
+      ['H', -1.254, -0.724, 0.922],
+      ['H', -1.254, -0.724, -0.922],
+      ['H', 1.254, -0.724, 0.922],
+      ['H', 1.254, -0.724, -0.922],
+    ],
+    [
+      [0, 1, 1],
+      [1, 2, 1],
+      [2, 0, 1],
+      [0, 3, 1],
+      [0, 4, 1],
+      [1, 5, 1],
+      [1, 6, 1],
+      [2, 7, 1],
+      [2, 8, 1],
+    ]
+  ),
+  makeMolecule(
+    'benzyl_alcohol',
+    'C6H5CH2OH',
+    'C7H8O',
+    'Benzyl alcohol (Ancol benzylic)',
+    'Benzyl alcohol',
+    'Phenylmethanol',
+    'Hợp chất hữu cơ · Alcohol Bậc I',
+    'PubChem 3D (CID 244 · Alcohol Bậc I · Nhóm –CH₂OH gắn vòng thơm)',
+    244,
+    'Alcohol Bậc I vì nguyên tử C mang nhóm –OH chỉ liên kết trực tiếp với 1 nguyên tử C của vòng benzen (khác với Phenol khi –OH gắn trực tiếp lên vòng).',
+    [
+      ['C', -1.89, 0.0, 0],
+      ['C', -1.195, 1.204, 0],
+      ['C', 0.195, 1.204, 0],
+      ['C', 0.89, 0.0, 0],
+      ['C', 0.195, -1.204, 0],
+      ['C', -1.195, -1.204, 0],
+      ['C', 2.385, 0.0, 0.02],
+      ['O', 2.89, 0.73, 1.135],
+      ['H', -2.975, 0.0, 0],
+      ['H', -1.737, 2.143, 0],
+      ['H', 0.737, 2.143, 0],
+      ['H', 0.737, -2.143, 0],
+      ['H', -1.737, -2.143, 0],
+      ['H', 2.755, -1.028, 0.07],
+      ['H', 2.76, 0.48, -0.895],
+      ['H', 3.85, 0.71, 1.135],
+    ],
+    [
+      [0, 1, 2, true],
+      [1, 2, 1, true],
+      [2, 3, 2, true],
+      [3, 4, 1, true],
+      [4, 5, 2, true],
+      [5, 0, 1, true],
+      [3, 6, 1],
+      [6, 7, 1],
+      [0, 8, 1],
+      [1, 9, 1],
+      [2, 10, 1],
+      [4, 11, 1],
+      [5, 12, 1],
+      [6, 13, 1],
+      [6, 14, 1],
+      [7, 15, 1],
+    ]
+  ),
+  makeMolecule(
+    'propan_2_ol',
+    'CH3CH(OH)CH3',
+    'C3H8O',
+    'Propan-2-ol (Isopropanol)',
+    'Propan-2-ol',
+    'Propan-2-ol',
+    'Hợp chất hữu cơ · Alcohol Bậc II',
+    'PubChem 3D (CID 3776 · Alcohol Bậc II · Dung môi & sát khuẩn)',
+    3776,
+    'Alcohol Bậc II tiêu biểu: nguyên tử C trung tâm gắn –OH liên kết trực tiếp với 2 nhóm –CH₃; bị oxi hóa nhẹ (CuO) tạo ketone (acetone).',
+    [
+      ['C', 0, 0, 0],
+      ['C', -1.253, -0.885, 0],
+      ['C', 1.253, -0.885, 0],
+      ['O', 0, 0.825, 1.168],
+      ['H', 0, 0.665, -0.875],
+      ['H', -2.145, -0.255, 0],
+      ['H', -1.272, -1.525, 0.889],
+      ['H', -1.272, -1.525, -0.889],
+      ['H', 2.145, -0.255, 0],
+      ['H', 1.272, -1.525, 0.889],
+      ['H', 1.272, -1.525, -0.889],
+      ['H', 0, 1.72, 0.815],
+    ],
+    [
+      [0, 1, 1],
+      [0, 2, 1],
+      [0, 3, 1],
+      [0, 4, 1],
+      [1, 5, 1],
+      [1, 6, 1],
+      [1, 7, 1],
+      [2, 8, 1],
+      [2, 9, 1],
+      [2, 10, 1],
+      [3, 11, 1],
+    ]
+  ),
+  (() => {
+    const ch = buildCyclohexanolChair();
+    return makeMolecule(
+      'cyclohexanol',
+      'C6H11OH',
+      'C6H12O',
+      'Cyclohexanol (Xiclohexanol)',
+      'Cyclohexanol',
+      'Cyclohexanol',
+      'Hợp chất hữu cơ · Alcohol Bậc II',
+      'PubChem 3D (CID 7966 · t°s = 161,8 °C · Không phản ứng với NaOH & nước Br₂)',
+      7966,
+      'Alcohol Bậc II mạch vòng no (ghế 6 cạnh). Khác với Phenol (181,7 °C), Cyclohexanol không có vòng thơm liên hợp nên không tác dụng với dung dịch NaOH hay nước bromine.',
+      ch.atoms,
+      ch.bonds
+    );
+  })(),
+  makeMolecule(
+    'tert_butanol',
+    '(CH3)3COH',
+    'C4H10O',
+    '2-Methylpropan-2-ol (tert-Butyl alcohol)',
+    'tert-Butyl alcohol',
+    '2-methylpropan-2-ol',
+    'Hợp chất hữu cơ · Alcohol Bậc III',
+    'PubChem 3D (CID 6386 · Alcohol Bậc III · C bậc IV nối trực tiếp 3 nhóm –CH₃)',
+    6386,
+    'Alcohol Bậc III điển hình: nguyên tử C gắn –OH liên kết trực tiếp với 3 nguyên tử C khác (không còn nguyên tử H nào trên C–OH nên bền với oxi hóa nhẹ CuO).',
+    [
+      ['C', 0, 0, 0],
+      ['O', 0, 0, 1.43],
+      ['H', 0.905, 0, 1.76],
+      ['C', 1.442, 0, -0.51],
+      ['C', -0.721, 1.249, -0.51],
+      ['C', -0.721, -1.249, -0.51],
+      // CH3 #1 around (1.442, 0, -0.51)
+      ['H', 2.13, 0, 0.34],
+      ['H', 1.635, 0.892, -1.115],
+      ['H', 1.635, -0.892, -1.115],
+      // CH3 #2 around (-0.721, 1.249, -0.51)
+      ['H', -1.065, 1.845, 0.34],
+      ['H', -0.045, 1.862, -1.115],
+      ['H', -1.59, 0.97, -1.115],
+      // CH3 #3 around (-0.721, -1.249, -0.51)
+      ['H', -1.065, -1.845, 0.34],
+      ['H', -1.59, -0.97, -1.115],
+      ['H', -0.045, -1.862, -1.115],
+    ],
+    [
+      [0, 1, 1],
+      [1, 2, 1],
+      [0, 3, 1],
+      [0, 4, 1],
+      [0, 5, 1],
+      [3, 6, 1],
+      [3, 7, 1],
+      [3, 8, 1],
+      [4, 9, 1],
+      [4, 10, 1],
+      [4, 11, 1],
+      [5, 12, 1],
+      [5, 13, 1],
+      [5, 14, 1],
+    ]
+  ),
+  makeMolecule(
+    'phenol',
+    'C6H5OH',
+    'C6H6O',
+    'Phenol',
+    'Phenol',
+    'Phenol',
+    'Hợp chất hữu cơ · Phenol',
+    'PubChem 3D (CID 996 · t°s = 181,7 °C · Tác dụng với NaOH & nước Br₂)',
+    996,
+    'Nhóm –OH gắn trực tiếp vào vòng benzen làm ảnh hưởng qua lại rõ rệt: H của –OH linh động tác dụng với NaOH, đồng thời vòng thơm hoạt hóa dễ thế với nước bromine.',
+    [
+      ['C', 1.39, 0, 0],
+      ['C', 0.695, 1.204, 0],
+      ['C', -0.695, 1.204, 0],
+      ['C', -1.39, 0, 0],
+      ['C', -0.695, -1.204, 0],
+      ['C', 0.695, -1.204, 0],
+      ['O', 2.75, 0, 0],
+      ['H', 3.12, 0.89, 0],
+      ['H', 1.24, 2.14, 0],
+      ['H', -1.24, 2.14, 0],
+      ['H', -2.47, 0, 0],
+      ['H', -1.24, -2.14, 0],
+      ['H', 1.24, -2.14, 0],
+    ],
+    [
+      [0, 1, 2, true],
+      [1, 2, 1, true],
+      [2, 3, 2, true],
+      [3, 4, 1, true],
+      [4, 5, 2, true],
+      [5, 0, 1, true],
+      [0, 6, 1],
+      [6, 7, 1],
+      [1, 8, 1],
+      [2, 9, 1],
+      [3, 10, 1],
+      [4, 11, 1],
+      [5, 12, 1],
+    ]
+  ),
 ];
 
 const SUBSCRIPT_MAP: Record<string, string> = {
@@ -422,6 +875,39 @@ const LOCAL_ALIAS: Record<string, string> = {
   glycine: 'glycine',
   glyxin: 'glycine',
   h2so4: 'h2so4',
+  ch3oh: 'ch3oh',
+  ch4o: 'ch3oh',
+  methanol: 'ch3oh',
+  metanol: 'ch3oh',
+  c3h8: 'c3h8',
+  propane: 'c3h8',
+  propan: 'c3h8',
+  c20h42: 'c20h42',
+  eicosane: 'c20h42',
+  icosane: 'c20h42',
+  icosan: 'c20h42',
+  'ch3-ch=ch2': 'propene',
+  'ch3ch=ch2': 'propene',
+  propene: 'propene',
+  propen: 'propene',
+  cyclopropane: 'cyclopropane',
+  xiclopropan: 'cyclopropane',
+  c6h5ch2oh: 'benzyl_alcohol',
+  benzylalcohol: 'benzyl_alcohol',
+  phenylmethanol: 'benzyl_alcohol',
+  'propan-2-ol': 'propan_2_ol',
+  propan2ol: 'propan_2_ol',
+  isopropanol: 'propan_2_ol',
+  'ch3ch(oh)ch3': 'propan_2_ol',
+  cyclohexanol: 'cyclohexanol',
+  c6h11oh: 'cyclohexanol',
+  xiclohexanol: 'cyclohexanol',
+  '(ch3)3coh': 'tert_butanol',
+  'tert-butanol': 'tert_butanol',
+  'tert-butylalcohol': 'tert_butanol',
+  '2-methylpropan-2-ol': 'tert_butanol',
+  phenol: 'phenol',
+  c6h5oh: 'phenol',
 };
 
 export function findVerifiedPreset(query: string): MoleculeData | null {

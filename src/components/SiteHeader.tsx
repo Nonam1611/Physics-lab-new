@@ -42,6 +42,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
       : [
           { path: '/dashboard', label: t('nav.dashboard') },
           { path: '/#models', label: t('nav.models') },
+          { path: '/mechanics', label: t('nav.mechanics') },
           { path: '/graphs', label: t('nav.graphs') },
           { path: '/validation', label: t('nav.validation') },
           { path: '/chemistry', label: t('nav.chemistry') },

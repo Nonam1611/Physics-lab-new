@@ -22,6 +22,7 @@ import {
 } from './server/chemStore.ts';
 import {
   fetchAlphaFoldProtein,
+  fetchInterProEntries,
   fetchRcsbProtein,
   fetchUniProtEntry,
   searchProteinsExternal,
@@ -639,6 +640,15 @@ async function startServer() {
       res.json(payload);
     } catch (err) {
       res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to load UniProt entry.' });
+    }
+  });
+
+  app.get('/api/bio/protein/interpro/:acc', async (req, res) => {
+    try {
+      const payload = await fetchInterProEntries(req.params.acc);
+      res.json(payload);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to load InterPro entries.' });
     }
   });
 

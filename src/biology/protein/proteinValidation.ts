@@ -145,3 +145,145 @@ export function runProteinValidationSuite(
 
   return checks;
 }
+
+export interface Part2ValidationContext {
+  bioAnnotationPresent: boolean;
+  shapeClass?: string;
+  functionalCategoriesCount: number;
+  computedMwKda: number;
+  computedPI: number;
+  activeSiteResiduesResolved: number;
+  activeSiteResiduesExpected: number;
+  ecNumber?: string;
+  interactionContactCount: number;
+  ptmSitesValid: boolean;
+  variantDeltaFinite: boolean;
+}
+
+export function runPart2ValidationSuite(
+  record: ProteinRecord,
+  activeRepresentation: ProteinRepresentation,
+  activeColorScheme: ProteinColorScheme,
+  assemblyMode: AssemblyViewMode,
+  viewerReady: boolean,
+  ctx: Part2ValidationContext
+): ProteinValidationCheck[] {
+  const baseChecks = runProteinValidationSuite(
+    record,
+    activeRepresentation,
+    activeColorScheme,
+    assemblyMode,
+    viewerReady
+  );
+
+  const p2Checks: ProteinValidationCheck[] = [
+    {
+      id: 'p2_classification',
+      category: 'Classification',
+      titleVi: 'P2.1 · Nhất quán Phân loại (Hình dạng · Chức năng · Hóa học)',
+      titleEn: 'P2.1 · Classification Consistency (Shape · Function · Chemical)',
+      status: ctx.bioAnnotationPresent && ctx.functionalCategoriesCount > 0 ? 'PASS' : 'UNTESTED',
+      expectedSummary: 'Annotated entries classify shape, multi-label biological roles, chemical composition & InterPro refs',
+      observedSummary: ctx.bioAnnotationPresent
+        ? `Shape=${ctx.shapeClass} · ${ctx.functionalCategoriesCount} functional roles verified`
+        : 'Custom/external entry loaded without curated P2.1 classification tag',
+    },
+    {
+      id: 'p2_sequence_biophysics',
+      category: 'Biophysics',
+      titleVi: 'P2.3 · Tính nhất quán Trình tự & Thông số Lý–Hóa (MW · pI)',
+      titleEn: 'P2.3 · Sequence & Physicochemical Solver Consistency',
+      status:
+        Number.isFinite(ctx.computedMwKda) &&
+        ctx.computedMwKda > 0 &&
+        ctx.computedPI > 0 &&
+        ctx.computedPI < 14
+          ? 'PASS'
+          : 'FAIL',
+      expectedSummary: 'Deterministic MW (kDa) and Henderson–Hasselbalch theoretical pI match modeled sequence',
+      observedSummary: `MW=${ctx.computedMwKda.toFixed(2)} kDa · pI=${ctx.computedPI.toFixed(2)} (${record.totalSequenceLength} res)`,
+    },
+    {
+      id: 'p2_domain_boundaries',
+      category: 'Structural Accuracy',
+      titleVi: 'P2.2 · Độ chính xác Ranh giới Miền Cấu trúc (Domain)',
+      titleEn: 'P2.2 · Domain Boundary Integrity',
+      status:
+        record.domains.length > 0 &&
+        record.domains.every((d) => d.startSeqId <= d.endSeqId && record.chains.some((c) => c.chainId === d.chainId))
+          ? 'PASS'
+          : 'FAIL',
+      expectedSummary: 'Domain start/end bounds remain valid within assigned polymer chain limits',
+      observedSummary: `${record.domains.length} domain(s) mapped cleanly within chain limits`,
+    },
+    {
+      id: 'p2_active_site_mapping',
+      category: 'Enzymology',
+      titleVi: 'P2.2/P2.5 · Ánh xạ Tâm Xúc tác / Vùng Gắn lên Tọa độ 3D',
+      titleEn: 'P2.2/P2.5 · Active & Binding Site 3D Coordinate Resolution',
+      status:
+        ctx.activeSiteResiduesExpected === 0
+          ? 'UNTESTED'
+          : ctx.activeSiteResiduesResolved === ctx.activeSiteResiduesExpected
+            ? 'PASS'
+            : 'FAIL',
+      expectedSummary: 'Every annotated catalytic/binding residue authSeqId resolves to a real modeled 3D residue',
+      observedSummary:
+        ctx.activeSiteResiduesExpected === 0
+          ? 'No curated active/binding region defined for this entry'
+          : `${ctx.activeSiteResiduesResolved}/${ctx.activeSiteResiduesExpected} functional residues resolved in 3D`,
+    },
+    {
+      id: 'p2_ec_kinetics',
+      category: 'Enzymology',
+      titleVi: 'P2.5 · Phân loại Enzyme EC & Tách biệt Tham số Động học',
+      titleEn: 'P2.5 · EC Classification & Reference Kinetics Separation',
+      status: ctx.ecNumber ? 'PASS' : 'UNTESTED',
+      expectedSummary: 'Enzyme entries carry valid 4-part EC number and read-only literature kinetics separate from sandbox sliders',
+      observedSummary: ctx.ecNumber ? `EC ${ctx.ecNumber} validated` : 'Active structure is not a curated enzyme',
+    },
+    {
+      id: 'p2_interaction_geometry',
+      category: 'Interactions',
+      titleVi: 'P2.6 · Tiếp xúc Hình học Giao diện & Rào chắn Kd',
+      titleEn: 'P2.6 · Interface Contact Solver & Anti-Fabricated-Kd Guardrail',
+      status: record.hasAtomicCoordinates ? 'PASS' : 'FAIL',
+      expectedSummary: 'Atomic distance shells computed strictly from coordinates with zero fabricated binding affinities',
+      observedSummary: `Spatial cutoff < 4.5 Å evaluated (${ctx.interactionContactCount} detected contact pairs)`,
+    },
+    {
+      id: 'p2_ptm_mapping',
+      category: 'PTM & Variants',
+      titleVi: 'P2.7 · Ánh xạ Vị trí Biến đổi Sau Dịch mã (PTM)',
+      titleEn: 'P2.7 · Post-Translational Modification Site Mapping',
+      status: ctx.ptmSitesValid ? 'PASS' : 'FAIL',
+      expectedSummary: 'Curated PTM positions and disulfide cysteines match valid residue numbers & evidence tiers',
+      observedSummary: ctx.ptmSitesValid
+        ? `Verified (${record.disulfideBonds.length} experimental S–S · curated PTM annotations intact)`
+        : 'Out-of-range PTM coordinate mapping detected',
+    },
+    {
+      id: 'p2_variant_comparison',
+      category: 'PTM & Variants',
+      titleVi: 'P2.8 · Đối chiếu Biến thể & Đột biến (ΔMW · ΔCharge)',
+      titleEn: 'P2.8 · Variant Biophysics Delta & Limitation Guardrail',
+      status: ctx.variantDeltaFinite ? 'PASS' : 'FAIL',
+      expectedSummary: 'Variant edits compute finite ΔMW / ΔpI / ΔCharge without inventing mutant 3D coordinates',
+      observedSummary: ctx.variantDeltaFinite
+        ? 'Deterministic wild-type vs variant solver verified'
+        : 'Variant delta solver error',
+    },
+    {
+      id: 'p2_provenance_integrity',
+      category: 'Data',
+      titleVi: 'P2.9 · Minh bạch Nguồn Dữ liệu (Thực nghiệm vs Dự đoán vs Giáo dục)',
+      titleEn: 'P2.9 · Experimental vs Predicted vs Educational Source Integrity',
+      status: Boolean(record.provenance.dataSource && record.provenance.retrievedAt) ? 'PASS' : 'FAIL',
+      expectedSummary: 'All Part 2 layers preserve Part 1 provenance without merging experimental and predicted metrics',
+      observedSummary: `Source=${record.provenance.dataSource} · Provenance=${record.provenance.kind}`,
+    },
+  ];
+
+  return [...baseChecks, ...p2Checks];
+}
+

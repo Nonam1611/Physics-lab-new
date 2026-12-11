@@ -247,10 +247,212 @@ export interface MeasuredAtomRef {
 
 export interface ProteinValidationCheck {
   id: string;
-  category: 'Structural Accuracy' | 'Rendering' | 'Data' | 'Integration';
+  category:
+    | 'Structural Accuracy'
+    | 'Rendering'
+    | 'Data'
+    | 'Integration'
+    | 'Classification'
+    | 'Biophysics'
+    | 'Enzymology'
+    | 'Interactions'
+    | 'PTM & Variants';
   titleVi: string;
   titleEn: string;
   status: 'PASS' | 'FAIL' | 'UNTESTED';
   expectedSummary: string;
   observedSummary: string;
 }
+
+// ---------------------------------------------------------------------------
+// Part 2: Protein Biology & Function Shared Types (P2.1 – P2.9)
+// ---------------------------------------------------------------------------
+
+export type ProteinLabModuleMode =
+  | 'explorer'
+  | 'classification'
+  | 'structure_function'
+  | 'physicochemical'
+  | 'folding'
+  | 'enzymes'
+  | 'interactions'
+  | 'ptms'
+  | 'variants'
+  | 'validation';
+
+export type EvidenceTier =
+  | 'experimental_evidence'
+  | 'curated_annotation'
+  | 'computational_prediction'
+  | 'educational_scenario';
+
+export type ProteinShapeClass = 'globular' | 'fibrous' | 'membrane';
+
+export type ProteinFunctionalCategory =
+  | 'enzymatic'
+  | 'structural'
+  | 'transport'
+  | 'motor'
+  | 'receptor'
+  | 'signaling'
+  | 'regulatory'
+  | 'immune_defense'
+  | 'storage'
+  | 'adhesion'
+  | 'chaperone';
+
+export type ChemicalCompositionKind = 'simple' | 'conjugated';
+
+export type ConjugatedSubtype =
+  | 'glycoprotein'
+  | 'lipoprotein'
+  | 'metalloprotein'
+  | 'phosphoprotein'
+  | 'chromoprotein'
+  | 'nucleoprotein';
+
+export interface InterProAnnotation {
+  accession: string;
+  name: string;
+  type: 'family' | 'homologous_superfamily' | 'domain' | 'repeat' | 'conserved_motif' | 'functional_site';
+  range?: string;
+}
+
+export interface FunctionalRegionSpec {
+  id: string;
+  kind: 'active_site' | 'binding_site' | 'conserved_motif' | 'selectivity_filter' | 'allosteric_site';
+  labelVi: string;
+  labelEn: string;
+  chainId: string;
+  authSeqIds: number[];
+  summaryVi: string;
+  summaryEn: string;
+  evidenceTier: EvidenceTier;
+  sourceRef: string;
+}
+
+export type PtmCategory =
+  | 'phosphorylation'
+  | 'glycosylation'
+  | 'acetylation'
+  | 'methylation'
+  | 'ubiquitination'
+  | 'sumoylation'
+  | 'lipidation'
+  | 'disulfide_bond'
+  | 'proteolytic_processing';
+
+export interface CuratedPtmAnnotation {
+  id: string;
+  category: PtmCategory;
+  chainId: string;
+  position: number;
+  targetResidue: string;
+  chemicalGroup: string;
+  catalyzingEnzyme: string;
+  functionalImpactVi: string;
+  functionalImpactEn: string;
+  localizationContextVi: string;
+  localizationContextEn: string;
+  evidenceTier: EvidenceTier;
+  sourceRef: string;
+}
+
+export type MutationKind =
+  | 'substitution'
+  | 'deletion'
+  | 'insertion'
+  | 'truncation'
+  | 'isoform';
+
+export interface CuratedVariantAnnotation {
+  id: string;
+  kind: MutationKind;
+  label: string;
+  chainId: string;
+  position: number;
+  wildType: string;
+  mutant: string;
+  clinicalOrFunctionalNoteVi: string;
+  clinicalOrFunctionalNoteEn: string;
+  evidenceTier: EvidenceTier;
+  sourceRef: string;
+}
+
+export interface EnzymeKineticsReference {
+  substrateName: string;
+  kmMm: number | null;
+  kcatPerSec: number | null;
+  kcatKmPerMs: number | null;
+  optimumPh: string;
+  optimumTempC: string;
+  assayContext: string;
+  sourceRef: string;
+}
+
+export interface EnzymeReactionStep {
+  id: 'free_enzyme' | 'recognition' | 'binding' | 'es_complex' | 'catalysis' | 'product_release';
+  titleVi: string;
+  titleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  highlightChainId?: string;
+  highlightAuthSeqIds?: number[];
+}
+
+export interface EnzymeSystemSpec {
+  ecNumber: string;
+  ecClass: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  ecHierarchy: [string, string, string, string];
+  catalyticMechanismVi: string;
+  catalyticMechanismEn: string;
+  catalyticResidues: Array<{ chainId: string; authSeqId: number; resName: string; roleVi: string; roleEn: string }>;
+  cofactorsRequired: string[];
+  catalyticWaterNoteVi?: string;
+  catalyticWaterNoteEn?: string;
+  substrateNoteVi: string;
+  substrateNoteEn: string;
+  lockAndKeyVsInducedFitVi: string;
+  lockAndKeyVsInducedFitEn: string;
+  kineticsRef: EnzymeKineticsReference;
+  reactionSteps: EnzymeReactionStep[];
+  relatedHumanEntry?: {
+    uniprotAccession: string;
+    name: string;
+    noteVi: string;
+    noteEn: string;
+  };
+}
+
+export interface ProteinHighlightOverlay {
+  id: string;
+  residueKeys: string[];
+  color: string;
+  radius?: number;
+}
+
+export interface ProteinBiologyAnnotation {
+  pdbId: string;
+  shapeClass: ProteinShapeClass;
+  shapeRationaleVi: string;
+  shapeRationaleEn: string;
+  functionalCategories: ProteinFunctionalCategory[];
+  compositionKind: ChemicalCompositionKind;
+  conjugatedSubtypes: ConjugatedSubtype[];
+  prostheticGroupsVi: string;
+  prostheticGroupsEn: string;
+  interproAnnotations: InterProAnnotation[];
+  cellularLocalizationVi: string;
+  cellularLocalizationEn: string;
+  biologicalActivitySummaryVi: string;
+  biologicalActivitySummaryEn: string;
+  functionalRegions: FunctionalRegionSpec[];
+  tmRegions?: Array<{ chainId: string; startSeqId: number; endSeqId: number; label: string }>;
+  idrRegions?: Array<{ chainId: string; startSeqId: number; endSeqId: number; noteVi: string; noteEn: string }>;
+  ptms: CuratedPtmAnnotation[];
+  variants: CuratedVariantAnnotation[];
+  enzymeSpec?: EnzymeSystemSpec;
+  isChaperone?: boolean;
+  chaperoneClass?: 'HSP70' | 'HSP90' | 'GroEL/GroES';
+}
+

@@ -1,19 +1,38 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   Atom,
   CheckCircle2,
+  ExternalLink,
+  FlaskConical,
+  GitCompare,
+  GitMerge,
+  Layers,
+  Layers3,
   Loader2,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Tag,
+  Waves,
   Wrench,
   XCircle,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/translations';
 import type { ComputedGeneState } from '../types';
+import { analyzeProteinBiophysics } from './biophysicsCalculator';
+import { EnzymeSystemPanel } from './EnzymeSystemPanel';
+import { FoldingDynamicsPanel } from './FoldingDynamicsPanel';
+import { PhysicochemicalPanel } from './PhysicochemicalPanel';
 import { PrimarySequenceViewer } from './PrimarySequenceViewer';
 import { Protein3DViewport, type ProteinCameraPreset } from './Protein3DViewport';
+import {
+  resolveProteinBioAnnotation,
+  resolveResidueKeysByAuthSeqIds,
+} from './proteinBiologyCatalog';
+import { ProteinClassificationPanel } from './ProteinClassificationPanel';
 import { ProteinExplorerTree } from './ProteinExplorerTree';
+import { ProteinInteractionPanel } from './ProteinInteractionPanel';
 import { ProteinModelBuilderPanel } from './ProteinModelBuilderPanel';
 import {
   ProteinColorLegend,
@@ -25,12 +44,17 @@ import {
   loadBundledOrRemoteRcsb,
 } from './proteinDataClient';
 import { CURATED_PROTEIN_LIBRARY, findCuratedEntryByPdbOrId } from './proteinLibrary';
-import { runProteinValidationSuite } from './proteinValidation';
+import { runPart2ValidationSuite } from './proteinValidation';
+import { PtmExplorerPanel } from './PtmExplorerPanel';
+import { StructureFunctionPanel } from './StructureFunctionPanel';
+import { VariantComparisonPanel } from './VariantComparisonPanel';
 import type {
   AssemblyViewMode,
   BiologyLabLinkTarget,
   MeasuredAtomRef,
   ProteinColorScheme,
+  ProteinHighlightOverlay,
+  ProteinLabModuleMode,
   ProteinRecord,
   ProteinRepresentation,
   ProteinSelectionTarget,
@@ -41,6 +65,53 @@ interface ProteinLabWorkspaceProps {
   requestedProteinId?: string | null;
   onNavigateBiologyLab?: (link: BiologyLabLinkTarget) => void;
 }
+
+const BIOLOGY_CROSSLINKS: BiologyLabLinkTarget[] = [
+  {
+    system: 'ribosome',
+    labelVi: 'Ribosome & Dịch mã',
+    labelEn: 'Ribosome & Translation',
+    tab: 'translation',
+    noteVi: 'Từ mRNA đến chuỗi polypeptide sơ cấp',
+    noteEn: 'mRNA decoding to nascent polypeptide chains',
+  },
+  {
+    system: 'nuclear',
+    labelVi: 'Nhân & Chromatin 3D',
+    labelEn: 'Nuclear Chromatin 3D',
+    tab: 'cells_viruses',
+    structureId: 'chromatin_nucleosome',
+    noteVi: 'Phức hợp Histone–DNA Nucleosome (1KX5)',
+    noteEn: 'Nucleosome core complex in Nucleus',
+  },
+  {
+    system: 'endomembrane',
+    labelVi: 'ER · Golgi (Tiết & PTM)',
+    labelEn: 'ER · Golgi Secretory PTM',
+    tab: 'cellular_activities',
+    structureId: 'golgi',
+    noteVi: 'Gấp cuộn ER, cầu S–S, cắt proinsulin',
+    noteEn: 'ER folding, disulfide & proteolytic maturation',
+  },
+  {
+    system: 'mitochondria',
+    labelVi: 'Ty thể & ATP Synthase',
+    labelEn: 'Mitochondria & ATP Synthase',
+    tab: 'cellular_activities',
+    structureId: 'mitochondria',
+    noteVi: 'F₁-ATPase (1BMF) & Myoglobin (1MBN)',
+    noteEn: 'F₁-ATPase rotary synthesis & O₂ buffering',
+  },
+  {
+    system: 'endomembrane',
+    labelVi: 'Màng & Kênh Aquaporin',
+    labelEn: 'Membrane & Channels',
+    tab: 'cellular_activities',
+    structureId: 'plasma_membrane',
+    noteVi: 'Kênh nước xuyên màng AQP1 (1J4N)',
+    noteEn: 'Integral membrane transport across bilayer',
+  },
+];
 
 export function ProteinLabWorkspace({
   geneState,
@@ -54,6 +125,9 @@ export function ProteinLabWorkspace({
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [activeModule, setActiveModule] = useState<ProteinLabModuleMode>('explorer');
+  const [libraryFilter, setLibraryFilter] = useState<'all' | 'core' | 'enzyme' | 'chaperone'>('all');
+
   const [assemblyMode, setAssemblyMode] = useState<AssemblyViewMode>('biological_assembly');
   const [representation, setRepresentation] = useState<ProteinRepresentation>('cartoon');
   const [colorScheme, setColorScheme] = useState<ProteinColorScheme>('chain');
@@ -62,6 +136,7 @@ export function ProteinLabWorkspace({
   const [showLigands, setShowLigands] = useState<boolean>(true);
   const [highlightHydrophobic, setHighlightHydrophobic] = useState<boolean>(false);
   const [highlightInterfaces, setHighlightInterfaces] = useState<boolean>(false);
+  const [highlightOverlays, setHighlightOverlays] = useState<ProteinHighlightOverlay[]>([]);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
 
   const [hiddenNodeIds, setHiddenNodeIds] = useState<Set<string>>(new Set());
@@ -76,7 +151,6 @@ export function ProteinLabWorkspace({
   } | null>(null);
 
   const [showModelBuilder, setShowModelBuilder] = useState<boolean>(false);
-  const [showValidationPanel, setShowValidationPanel] = useState<boolean>(false);
   const [viewerReady, setViewerReady] = useState<boolean>(false);
 
   const resetInteractionState = useCallback(() => {
@@ -87,6 +161,7 @@ export function ProteinLabWorkspace({
     setExplodeAmount(0);
     setHighlightHydrophobic(false);
     setHighlightInterfaces(false);
+    setHighlightOverlays([]);
     setCameraReq((prev) => ({ preset: 'reset', nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
 
@@ -149,7 +224,6 @@ export function ProteinLabWorkspace({
     [resetInteractionState]
   );
 
-  // Initial load or external cross-link jump (e.g. from Nuclear Architecture 1KX5 / 1AOI)
   useEffect(() => {
     const target = requestedProteinId?.trim() || '1MBN';
     loadPdbById(target);
@@ -162,16 +236,54 @@ export function ProteinLabWorkspace({
 
   const validationChecks = useMemo(() => {
     if (!activeRecord) return [];
-    return runProteinValidationSuite(
+    const bio = resolveProteinBioAnnotation(activeRecord);
+    const biophys = analyzeProteinBiophysics(activeRecord);
+
+    let expectedSiteCount = 0;
+    let resolvedSiteCount = 0;
+    if (bio) {
+      for (const reg of bio.functionalRegions) {
+        expectedSiteCount += reg.authSeqIds.length;
+        resolvedSiteCount += resolveResidueKeysByAuthSeqIds(
+          activeRecord,
+          reg.chainId,
+          reg.authSeqIds
+        ).length;
+      }
+    }
+
+    const ptmValid =
+      !bio ||
+      bio.ptms.every((p) => p.position >= 1 && Number.isFinite(p.position));
+
+    return runPart2ValidationSuite(
       activeRecord,
       representation,
       colorScheme,
       assemblyMode,
-      viewerReady
+      viewerReady,
+      {
+        bioAnnotationPresent: Boolean(bio),
+        shapeClass: bio?.shapeClass,
+        functionalCategoriesCount: bio?.functionalCategories.length ?? 0,
+        computedMwKda: biophys.molecularWeightKda,
+        computedPI: biophys.theoreticalPI,
+        activeSiteResiduesExpected: expectedSiteCount,
+        activeSiteResiduesResolved: resolvedSiteCount,
+        ecNumber: bio?.enzymeSpec?.ecNumber,
+        interactionContactCount: activeRecord.ligands.length + activeRecord.disulfideBonds.length,
+        ptmSitesValid: ptmValid,
+        variantDeltaFinite: Number.isFinite(biophys.netChargeAtPh7),
+      }
     );
   }, [activeRecord, representation, colorScheme, assemblyMode, viewerReady]);
 
   const passCount = validationChecks.filter((c) => c.status === 'PASS').length;
+
+  const visibleLibrary = useMemo(() => {
+    if (libraryFilter === 'all') return CURATED_PROTEIN_LIBRARY;
+    return CURATED_PROTEIN_LIBRARY.filter((e) => (e.collectionGroup ?? 'core') === libraryFilter);
+  }, [libraryFilter]);
 
   const handleToggleHidden = (nodeId: string) => {
     setHiddenNodeIds((prev) => {
@@ -226,17 +338,59 @@ export function ProteinLabWorkspace({
     );
   }
 
+  const MODULE_TABS: Array<{
+    id: ProteinLabModuleMode;
+    vi: string;
+    en: string;
+    icon: typeof Atom;
+  }> = [
+    { id: 'explorer', vi: 'Khám phá 3D', en: '3D Explorer', icon: Atom },
+    { id: 'classification', vi: 'P2.1 Phân loại', en: 'P2.1 Classify', icon: Layers },
+    { id: 'structure_function', vi: 'P2.2 Cấu trúc–Chức năng', en: 'P2.2 Struct–Func', icon: Layers3 },
+    { id: 'physicochemical', vi: 'P2.3 Lý–Hóa', en: 'P2.3 Biophysics', icon: Activity },
+    { id: 'folding', vi: 'P2.4 Gấp cuộn & Chaperone', en: 'P2.4 Folding', icon: Waves },
+    { id: 'enzymes', vi: 'P2.5 Enzyme & Động học', en: 'P2.5 Enzymes', icon: FlaskConical },
+    { id: 'interactions', vi: 'P2.6 Tương tác', en: 'P2.6 Interactions', icon: GitMerge },
+    { id: 'ptms', vi: 'P2.7 PTM', en: 'P2.7 PTMs', icon: Tag },
+    { id: 'variants', vi: 'P2.8 Biến thể', en: 'P2.8 Variants', icon: GitCompare },
+    { id: 'validation', vi: `P2.9 Kiểm định (${passCount}/${validationChecks.length})`, en: `P2.9 Validation (${passCount}/${validationChecks.length})`, icon: ShieldCheck },
+  ];
+
   return (
-    <div className="mt-4 space-y-4">
-      {/* Curated Protein Collection Bar (Part G Flagship 6 + Nucleosome Link) */}
+    <div className="mt-4 space-y-3.5">
+      {/* Verified Protein Collection Bar (Core 7 + 6 New Enzymes + 3 Chaperones = 16 Real PDB Structures) */}
       <div className="rounded-xl border border-emerald-500/25 bg-[#0A1224] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Atom className="h-4 w-4 text-emerald-400" />
             <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-300">
-              {isEn ? 'Initial Verified Protein Library' : 'Thư viện Protein Tiêu biểu (Chuẩn PDB)'}
+              {isEn ? 'Verified Protein Library (PDB / UniProt)' : 'Thư viện Protein Chuẩn (PDB / UniProt)'}
             </span>
             {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />}
+
+            <div className="flex items-center gap-1 ml-1 font-mono text-[10px]">
+              {(
+                [
+                  ['all', isEn ? `All (${CURATED_PROTEIN_LIBRARY.length})` : `Tất cả (${CURATED_PROTEIN_LIBRARY.length})`],
+                  ['core', isEn ? 'Core (7)' : 'Cơ bản (7)'],
+                  ['enzyme', isEn ? 'Enzymes (6+1)' : 'Enzyme (6+1)'],
+                  ['chaperone', isEn ? 'Chaperones (3)' : 'Chaperone (3)'],
+                ] as const
+              ).map(([fid, lbl]) => (
+                <button
+                  key={fid}
+                  type="button"
+                  onClick={() => setLibraryFilter(fid)}
+                  className={`rounded border px-2 py-0.5 transition-colors ${
+                    libraryFilter === fid
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                      : 'border-slate-800 bg-[#040814] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -252,25 +406,11 @@ export function ProteinLabWorkspace({
               <Wrench className="h-3.5 w-3.5" />
               <span>{isEn ? 'Model Builder & Search' : 'Trình Dựng & Tra cứu PDB/AlphaFold'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setShowValidationPanel((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] transition-colors ${
-                showValidationPanel
-                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                  : 'border-slate-700 bg-[#040814] text-emerald-300 hover:border-emerald-400/60'
-              }`}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>
-                Part K {passCount}/{validationChecks.length}
-              </span>
-            </button>
           </div>
         </div>
 
         <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
-          {CURATED_PROTEIN_LIBRARY.map((entry) => {
+          {visibleLibrary.map((entry) => {
             const active = activeRecord.pdbId === entry.pdbId && activeRecord.provenance.kind === 'experimental';
             return (
               <button
@@ -307,6 +447,32 @@ export function ProteinLabWorkspace({
         )}
       </div>
 
+      {/* Compact Part 2 Biology & Function Module Mode Switcher */}
+      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-emerald-500/25 bg-[#0A1224] p-2">
+        {MODULE_TABS.map((m) => {
+          const Icon = m.icon;
+          const active = activeModule === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => {
+                setActiveModule(m.id);
+                if (m.id === 'explorer') setHighlightOverlays([]);
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                active
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-50'
+                  : 'border-slate-800 bg-[#040814] text-slate-300 hover:border-emerald-500/45'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{isEn ? m.en : m.vi}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Expandable Part I: Protein Model Builder & External Search */}
       {showModelBuilder && (
         <ProteinModelBuilderPanel
@@ -320,20 +486,95 @@ export function ProteinLabWorkspace({
         />
       )}
 
-      {/* Expandable Part K: Live Scientific & Performance Validation */}
-      {showValidationPanel && (
-        <div className="rounded-xl border border-emerald-500/25 bg-[#0A1224] p-4 space-y-2.5 text-xs">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+      {/* Active Part 2 Module Analysis Stage (Paired live with the shared 3D Viewport below!) */}
+      {activeModule === 'classification' && (
+        <ProteinClassificationPanel activeRecord={activeRecord} onLoadPdb={loadPdbById} />
+      )}
+
+      {activeModule === 'structure_function' && (
+        <StructureFunctionPanel
+          record={activeRecord}
+          selection={selection}
+          isolatedNodeId={isolatedNodeId}
+          onSelectTarget={setSelection}
+          onFocusSelection={handleFocusSelection}
+          onToggleIsolate={handleToggleIsolate}
+          onSetHighlightOverlays={setHighlightOverlays}
+          onNavigateBiologyLab={onNavigateBiologyLab}
+        />
+      )}
+
+      {activeModule === 'physicochemical' && (
+        <PhysicochemicalPanel
+          record={activeRecord}
+          highlightHydrophobic={highlightHydrophobic}
+          onToggleHydrophobic={setHighlightHydrophobic}
+          onChangeColorScheme={setColorScheme}
+        />
+      )}
+
+      {activeModule === 'folding' && (
+        <FoldingDynamicsPanel
+          record={activeRecord}
+          onLoadPdb={loadPdbById}
+          onLoadAlphaFold={loadAlphaFoldByAcc}
+          onChangeColorScheme={setColorScheme}
+          onSetHighlightOverlays={setHighlightOverlays}
+        />
+      )}
+
+      {activeModule === 'enzymes' && (
+        <EnzymeSystemPanel
+          record={activeRecord}
+          onLoadPdb={loadPdbById}
+          onLoadAlphaFold={loadAlphaFoldByAcc}
+          onFocusSelection={handleFocusSelection}
+          onSetHighlightOverlays={setHighlightOverlays}
+        />
+      )}
+
+      {activeModule === 'interactions' && (
+        <ProteinInteractionPanel
+          record={activeRecord}
+          measureMode={measureMode}
+          onLoadPdb={loadPdbById}
+          onToggleMeasureMode={setMeasureMode}
+          onToggleIsolate={handleToggleIsolate}
+          onSelectTarget={setSelection}
+          onSetHighlightOverlays={setHighlightOverlays}
+        />
+      )}
+
+      {activeModule === 'ptms' && (
+        <PtmExplorerPanel
+          record={activeRecord}
+          onLoadPdb={loadPdbById}
+          onFocusSelection={handleFocusSelection}
+          onSetHighlightOverlays={setHighlightOverlays}
+        />
+      )}
+
+      {activeModule === 'variants' && (
+        <VariantComparisonPanel
+          record={activeRecord}
+          onFocusSelection={handleFocusSelection}
+          onSetHighlightOverlays={setHighlightOverlays}
+        />
+      )}
+
+      {activeModule === 'validation' && (
+        <div className="rounded-xl border border-emerald-500/25 bg-[#0A1224] p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
             <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-300">
               {isEn
-                ? `Part K — Live Protein Lab Scientific Validation (${passCount}/${validationChecks.length})`
-                : `Part K — Kiểm định Khoa học Trực tiếp (${passCount}/${validationChecks.length})`}
+                ? `P2.9 · Live Scientific Validation Suite (${passCount}/${validationChecks.length} Passed)`
+                : `P2.9 · Kiểm định Khoa học Phần 1 & Phần 2 (${passCount}/${validationChecks.length} Đạt)`}
             </span>
             <span className="font-mono text-[10.5px] text-slate-400">
               {activeRecord.structureModelId}
             </span>
           </div>
-          <div className="grid gap-2 md:grid-cols-2">
+          <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
             {validationChecks.map((chk) => (
               <div
                 key={chk.id}
@@ -341,11 +582,28 @@ export function ProteinLabWorkspace({
               >
                 {chk.status === 'PASS' ? (
                   <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                ) : chk.status === 'FAIL' ? (
+                  <XCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
                 ) : (
-                  <XCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                  <ShieldCheck className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
                 )}
                 <div className="min-w-0">
-                  <div className="font-medium text-slate-100">
+                  <div className="flex items-center gap-1.5 font-mono text-[9.5px] text-slate-400">
+                    <span>{chk.category}</span>
+                    <span>·</span>
+                    <span
+                      className={
+                        chk.status === 'PASS'
+                          ? 'text-emerald-400'
+                          : chk.status === 'FAIL'
+                            ? 'text-rose-400'
+                            : 'text-amber-300'
+                      }
+                    >
+                      {chk.status}
+                    </span>
+                  </div>
+                  <div className="font-medium text-slate-100 mt-0.5">
                     {isEn ? chk.titleEn : chk.titleVi}
                   </div>
                   <div className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -355,12 +613,35 @@ export function ProteinLabWorkspace({
               </div>
             ))}
           </div>
+
+          {/* P2.9 Biology Lab Cross-Links Strip */}
+          {onNavigateBiologyLab && (
+            <div className="border-t border-slate-800 pt-2.5 space-y-2">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-300">
+                {isEn
+                  ? 'Biology Lab System Cross-Links (Direct Navigation)'
+                  : 'Liên kết Trực tiếp với các Hệ thống Sinh học trong Biology Lab'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {BIOLOGY_CROSSLINKS.map((lnk) => (
+                  <button
+                    key={`${lnk.system}_${lnk.structureId || lnk.tab}`}
+                    type="button"
+                    onClick={() => onNavigateBiologyLab(lnk)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-[#040814] px-2.5 py-1.5 text-[11px] text-emerald-200 hover:border-emerald-400"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>{isEn ? lnk.labelEn : lnk.labelVi}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* Unified Rendering Style, Color Scheme & Camera Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/25 bg-[#0A1224] px-3 py-2 text-xs">
-        {/* C1 Molecular Representations */}
         <div className="flex flex-wrap items-center gap-1">
           <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">
             {isEn ? 'Style:' : 'Dạng 3D:'}
@@ -389,7 +670,6 @@ export function ProteinLabWorkspace({
           ))}
         </div>
 
-        {/* C3 Color Scheme + Toggles + Camera */}
         <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label={isEn ? 'Color scheme selector' : 'Chọn chế độ tô màu'}
@@ -426,6 +706,16 @@ export function ProteinLabWorkspace({
               }`}
             >
               Ligands ({activeRecord.ligands.length})
+            </button>
+          )}
+
+          {highlightOverlays.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setHighlightOverlays([])}
+              className="rounded-lg border border-rose-500/45 bg-rose-500/10 px-2 py-1 font-mono text-[10.5px] text-rose-200 hover:bg-rose-500/20"
+            >
+              {isEn ? 'Clear Highlights' : 'Xóa Đánh dấu'}
             </button>
           )}
 
@@ -472,7 +762,7 @@ export function ProteinLabWorkspace({
         </div>
       </div>
 
-      {/* Main 3-Column Workbench: Explorer Tree + 3D Stage & Sequence + Scientific Inspector */}
+      {/* Main 3-Column Workbench: Explorer Tree + Unified 3D Stage & Sequence + Scientific Inspector */}
       <div className="grid gap-4 xl:grid-cols-[275px_minmax(0,1fr)_315px]">
         <ProteinExplorerTree
           record={activeRecord}
@@ -510,12 +800,12 @@ export function ProteinLabWorkspace({
               measureMode={measureMode}
               measuredPair={measuredPair}
               cameraReq={cameraReq}
+              highlightOverlays={highlightOverlays}
               onSelectTarget={setSelection}
               onPickMeasureAtom={handlePickMeasureAtom}
               onViewerReady={setViewerReady}
             />
 
-            {/* Minimal Viewport Telemetry Corner */}
             <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-emerald-500/30 bg-[#040814]/92 px-3 py-1.5 text-[11px]">
               <div className="font-mono text-[10px] text-emerald-400">
                 {activeRecord.provenance.kind === 'experimental'

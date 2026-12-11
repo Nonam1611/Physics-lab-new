@@ -11,6 +11,9 @@ const DashboardPage = lazy(() =>
 const SimulationLabPage = lazy(() =>
   import('./pages/SimulationLabPage').then((m) => ({ default: m.SimulationLabPage }))
 );
+const MechanicsLabPage = lazy(() =>
+  import('./pages/MechanicsLabPage').then((m) => ({ default: m.MechanicsLabPage }))
+);
 const GraphsPage = lazy(() =>
   import('./pages/GraphsPage').then((m) => ({ default: m.GraphsPage }))
 );
@@ -309,6 +312,13 @@ function AppShell() {
         />
       );
     }
+    if (route.startsWith('/mechanics/')) {
+      const labId = route.replace('/mechanics/', '').split('/')[0] || 'projectile';
+      return <MechanicsLabPage initialLabId={labId} onNavigate={navigate} />;
+    }
+    if (route === '/mechanics') {
+      return <MechanicsLabPage onNavigate={navigate} />;
+    }
     if (route.startsWith('/sims/')) {
       const modelId = route.replace('/sims/', '').split('/')[0] || 'projectile';
       return <SimulationLabPage modelId={modelId} onNavigate={navigate} />;
@@ -323,8 +333,11 @@ function AppShell() {
     if (route === '/graphs') {
       return <GraphsPage onNavigate={navigate} />;
     }
+    if (route.startsWith('/validation/mechanics')) {
+      return <ValidationPage onNavigate={navigate} initialView="mechanics" />;
+    }
     if (route.startsWith('/validation')) {
-      return <ValidationPage onNavigate={navigate} />;
+      return <ValidationPage onNavigate={navigate} initialView="models" />;
     }
     return <HomePage onNavigate={navigate} />;
   };
