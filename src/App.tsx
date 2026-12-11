@@ -278,11 +278,13 @@ function AppShell() {
                   ? 'transcription'
                   : sub === 'translation'
                     ? 'translation'
-                    : sub === 'integrated'
-                      ? 'integrated'
-                      : sub === 'validation'
-                        ? 'validation'
-                        : 'cells_viruses';
+                    : sub === 'protein'
+                      ? 'protein_lab'
+                      : sub === 'integrated'
+                        ? 'integrated'
+                        : sub === 'validation'
+                          ? 'validation'
+                          : 'cells_viruses';
       return (
         <BiologyLabPage
           initialTab={initialTab}
@@ -296,7 +298,9 @@ function AppShell() {
                     ? '/biology/genome'
                     : tab === 'gene_builder'
                       ? '/biology/gene'
-                      : `/biology/${tab}`;
+                      : tab === 'protein_lab'
+                        ? '/biology/protein'
+                        : `/biology/${tab}`;
             if (route !== tabPath) {
               window.location.hash = `#${tabPath}`;
               setRoute(tabPath);

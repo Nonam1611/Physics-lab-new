@@ -287,6 +287,7 @@ interface TranslationPanelProps {
   progress: number;
   selectedCodonIndex: number | null;
   onSelectCodon: (codonIdx: number, progressTarget: number) => void;
+  onOpenProteinLab?: () => void;
 }
 
 export function TranslationControlPanel({
@@ -294,6 +295,7 @@ export function TranslationControlPanel({
   progress,
   selectedCodonIndex,
   onSelectCodon,
+  onOpenProteinLab,
 }: TranslationPanelProps) {
   const { lang } = useI18n();
   const isEn = lang === 'en';
@@ -384,16 +386,31 @@ export function TranslationControlPanel({
       </div>
 
       {/* Live Polypeptide Product Preview */}
-      <div className="rounded-lg border border-slate-800 bg-[#040814] p-2.5 text-xs">
-        <span className="text-[11px] text-slate-400">
-          {isEn ? 'Polypeptide Chain (N → C): ' : 'Chuỗi Polypeptide (N → C): '}
-        </span>
-        <span className="font-mono text-emerald-300">
-          {geneState.polypeptide
-            .slice(0, activeCodon.isStop ? activeIdx : activeIdx + 1)
-            .map((aa) => aa.aminoAcidCode3)
-            .join(' – ') || 'Initiating...'}
-        </span>
+      <div className="rounded-lg border border-slate-800 bg-[#040814] p-2.5 text-xs space-y-2">
+        <div>
+          <span className="text-[11px] text-slate-400">
+            {isEn ? 'Polypeptide Chain (N → C): ' : 'Chuỗi Polypeptide (N → C): '}
+          </span>
+          <span className="font-mono text-emerald-300">
+            {geneState.polypeptide
+              .slice(0, activeCodon.isStop ? activeIdx : activeIdx + 1)
+              .map((aa) => aa.aminoAcidCode3)
+              .join(' – ') || 'Initiating...'}
+          </span>
+        </div>
+        {onOpenProteinLab && (
+          <button
+            type="button"
+            onClick={onOpenProteinLab}
+            className="inline-flex items-center gap-1.5 rounded border border-cyan-500/45 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-medium text-cyan-100 hover:bg-cyan-500/25"
+          >
+            <span>
+              {isEn
+                ? 'Explore Polypeptide Folding & 3D Protein Lab →'
+                : 'Khám phá Cấu trúc 3D Protein từ Polypeptide →'}
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

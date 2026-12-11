@@ -27,6 +27,7 @@ export type BiologyWorkspaceTab =
   | 'replication'
   | 'transcription'
   | 'translation'
+  | 'protein_lab'
   | 'integrated'
   | 'validation';
 

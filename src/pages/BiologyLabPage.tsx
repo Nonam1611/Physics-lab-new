@@ -66,6 +66,11 @@ const IntegratedValidationPanel = lazy(() =>
     default: m.IntegratedValidationPanel,
   }))
 );
+const ProteinLabWorkspace = lazy(() =>
+  import('../biology/protein/ProteinLabWorkspace').then((m) => ({
+    default: m.ProteinLabWorkspace,
+  }))
+);
 
 function ViewportChunkFallback({ label = '3D' }: { label?: string }) {
   return (
@@ -208,6 +213,7 @@ export function BiologyLabPage({
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [selectedCodonIndex, setSelectedCodonIndex] = useState<number | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [requestedProteinId, setRequestedProteinId] = useState<string | null>(null);
 
   // Sync external route prop changes cleanly
   useEffect(() => {
@@ -516,8 +522,9 @@ export function BiologyLabPage({
     { id: 'replication', labelVi: '5. Nhân đôi DNA', labelEn: '5. Replication' },
     { id: 'transcription', labelVi: '6. Phiên mã', labelEn: '6. Transcription' },
     { id: 'translation', labelVi: '7. Dịch mã', labelEn: '7. Translation' },
-    { id: 'integrated', labelVi: '8. Tích hợp & Đột biến', labelEn: '8. Integrated & Export' },
-    { id: 'validation', labelVi: '9. Kiểm định P9', labelEn: '9. Validation' },
+    { id: 'protein_lab', labelVi: '8. Protein Lab 3D', labelEn: '8. Protein Lab 3D' },
+    { id: 'integrated', labelVi: '9. Tích hợp & Đột biến', labelEn: '9. Integrated & Export' },
+    { id: 'validation', labelVi: '10. Kiểm định P9', labelEn: '10. Validation' },
   ];
 
   const processMode: ProcessSceneMode =
@@ -1105,6 +1112,10 @@ export function BiologyLabPage({
                   onEnterOrganelleDetail={handleEnterEukOrganelleDetail}
                   onLaunchActivity={handleLaunchCellularActivity}
                   onOpenGenomeExplorer={handleSemanticZoomToGenome}
+                  onOpenProteinInLab={(pdbId) => {
+                    setRequestedProteinId(pdbId);
+                    switchTab('protein_lab');
+                  }}
                 />
               </div>
             </div>
@@ -1890,6 +1901,7 @@ export function BiologyLabPage({
                     setSelectedCodonIndex(idx);
                     setProcessProgress(targetP);
                   }}
+                  onOpenProteinLab={() => switchTab('protein_lab')}
                 />
               )}
 
@@ -1910,6 +1922,53 @@ export function BiologyLabPage({
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === 'protein_lab' && (
+          <Suspense fallback={<ViewportChunkFallback label="Protein Lab 3D" />}>
+            <ProteinLabWorkspace
+              geneState={geneState}
+              requestedProteinId={requestedProteinId}
+              onNavigateBiologyLab={(lnk) => {
+                if (lnk.tab === 'cellular_activities') {
+                  if (lnk.structureId === 'mitochondria') {
+                    setActiveActivityId('mitochondrial_respiration');
+                  } else if (lnk.structureId === 'plasma_membrane') {
+                    setActiveActivityId('membrane_transport');
+                  } else if (lnk.structureId === 'golgi') {
+                    setActiveActivityId('gene_expression');
+                  }
+                  switchTab('cellular_activities');
+                  return;
+                }
+                if (lnk.structureId === 'peptidoglycan') {
+                  handleSelectSpecimen('ecoli');
+                  setSelectedPartId('peptidoglycan');
+                  setFocusPartReq((prev) => ({
+                    partId: 'peptidoglycan',
+                    nonce: (prev?.nonce ?? 0) + 1,
+                  }));
+                  switchTab('cells_viruses');
+                  return;
+                }
+                if (lnk.system === 'nuclear' || lnk.structureId === 'ecm') {
+                  handleSelectSpecimen('animal_cell');
+                  if (lnk.structureId === 'chromatin_nucleosome') {
+                    setExplorationLevel(2);
+                    setActiveOrganelleId('nucleus');
+                    setSelectedEukStructureId('nuc_chromatin');
+                    setNuclearFocusScene('chromatin_nucleosome');
+                  } else if (lnk.structureId === 'ecm') {
+                    setEcmEnabled(true);
+                    setSelectedEukStructureId('plasma_membrane');
+                  }
+                  switchTab('cells_viruses');
+                  return;
+                }
+                switchTab(lnk.tab);
+              }}
+            />
+          </Suspense>
         )}
 
         {(activeTab === 'integrated' || activeTab === 'validation') && (

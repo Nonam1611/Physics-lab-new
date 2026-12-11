@@ -436,6 +436,7 @@ interface EukaryoticScientificInspectorProps {
   onEnterOrganelleDetail: (organelleId: string) => void;
   onLaunchActivity: (processId: CellularActivityId) => void;
   onOpenGenomeExplorer?: () => void;
+  onOpenProteinInLab?: (pdbId: string) => void;
 }
 
 function getPrecisionLabel(tag: ScalePrecisionTag, isEn: boolean): string {
@@ -487,6 +488,7 @@ export function EukaryoticScientificInspector({
   onEnterOrganelleDetail,
   onLaunchActivity,
   onOpenGenomeExplorer,
+  onOpenProteinInLab,
 }: EukaryoticScientificInspectorProps) {
   const { lang } = useI18n();
   const isEn = lang === 'en';
@@ -758,6 +760,22 @@ export function EukaryoticScientificInspector({
 
       {/* Level 2 Detail Drill-Down OR Genome Explorer Deep Link */}
       <div className="mt-auto space-y-2">
+        {node.pdbIds && node.pdbIds.length > 0 && onOpenProteinInLab && (
+          <button
+            type="button"
+            onClick={() => onOpenProteinInLab(node.pdbIds![0])}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/25"
+          >
+            <Microscope className="h-3.5 w-3.5" />
+            <span>
+              {isEn
+                ? `Explore ${node.pdbIds[0]} in Protein Lab 3D`
+                : `Mở cấu trúc PDB ${node.pdbIds[0]} tại Protein Lab 3D`}
+            </span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        )}
+
         {isGenomeLinkedNode && onOpenGenomeExplorer && (
           <button
             type="button"

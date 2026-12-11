@@ -20,6 +20,12 @@ import {
   searchRcsbLigands,
   verifyMoleculeExternal,
 } from './server/chemStore.ts';
+import {
+  fetchAlphaFoldProtein,
+  fetchRcsbProtein,
+  fetchUniProtEntry,
+  searchProteinsExternal,
+} from './server/proteinStore.ts';
 
 async function startServer() {
   const app = express();
@@ -595,6 +601,44 @@ async function startServer() {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Lỗi khi kiểm chứng cấu trúc phân tử.',
       });
+    }
+  });
+
+  // Biology Lab – Protein Lab Adapters (RCSB PDB, AlphaFold DB, UniProt)
+  app.get('/api/bio/protein/search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    try {
+      const items = await searchProteinsExternal(q);
+      res.json({ items });
+    } catch (err) {
+      res.status(400).json({ items: [], error: err instanceof Error ? err.message : 'Protein search failed.' });
+    }
+  });
+
+  app.get('/api/bio/protein/rcsb/:pdbId', async (req, res) => {
+    try {
+      const payload = await fetchRcsbProtein(req.params.pdbId);
+      res.json(payload);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to load RCSB PDB structure.' });
+    }
+  });
+
+  app.get('/api/bio/protein/alphafold/:acc', async (req, res) => {
+    try {
+      const payload = await fetchAlphaFoldProtein(req.params.acc);
+      res.json(payload);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to load AlphaFold prediction.' });
+    }
+  });
+
+  app.get('/api/bio/protein/uniprot/:acc', async (req, res) => {
+    try {
+      const payload = await fetchUniProtEntry(req.params.acc);
+      res.json(payload);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to load UniProt entry.' });
     }
   });
 
