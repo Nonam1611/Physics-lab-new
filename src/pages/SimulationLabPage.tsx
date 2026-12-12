@@ -177,6 +177,8 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     const stepTime = (output.duration / Math.max(1, totalSamples - 1)) / speedMul;
 
     const tick = (now: number) => {
+      raf = 0;
+      if (document.hidden) return;
       const dt = Math.min(0.08, (now - last) / 1000);
       last = now;
       acc += dt;
@@ -190,8 +192,27 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
       }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (!raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) {
+      raf = requestAnimationFrame(tick);
+    }
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [playing, totalSamples, output.duration, speedMul]);
 
   // Keyboard shortcuts for lab controls (Space play/pause, R reset, Left/Right step)
@@ -277,6 +298,16 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
     URL.revokeObjectURL(url);
   };
 
+  const catalogOptions = useMemo(
+    () =>
+      MODELS_CATALOG.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.index}. {lang === 'en' ? m.nameEn : m.name}
+        </option>
+      )),
+    [lang]
+  );
+
   const title = lang === 'en' ? catalogItem.nameEn : catalogItem.name;
   const cat = lang === 'en' ? catalogItem.categoryEn : catalogItem.category;
   const blurb = lang === 'en' ? catalogItem.blurbEn : catalogItem.blurb;
@@ -317,11 +348,7 @@ export function SimulationLabPage({ modelId, onNavigate }: SimulationLabPageProp
             onChange={(e) => onNavigate(`/sims/${e.target.value}`)}
             className="max-w-[260px] rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium text-foreground focus:border-foreground focus:outline-none"
           >
-            {MODELS_CATALOG.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.index}. {lang === 'en' ? m.nameEn : m.name}
-              </option>
-            ))}
+            {catalogOptions}
           </select>
 
           <button

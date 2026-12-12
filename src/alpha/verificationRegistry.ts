@@ -32,6 +32,7 @@ const CONSERVATIVE_MODEL_IDS = new Set([
   'r03_physical_pendulum',
   'a01_kepler_solar_system',
   'a02_nbody_three_body',
+  'nbody_verlet',
 ]);
 
 export function computeModelVersion(modelId: string, simDef: SimDefinition): string {

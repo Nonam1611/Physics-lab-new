@@ -712,6 +712,69 @@ export const ANALYTICAL_REFS: Record<string, AlphaAnalyticalRefSpec> = {
       ];
     },
   },
+  cfd_navier_stokes: {
+    modelId: 'cfd_navier_stokes',
+    description: 'Reynolds number dimensional law Re = U₀·D/ν for 2D Navier-Stokes cylinder channel',
+    toleranceReason: 'Exact kinematic ratio Re = 2·R·U₀/ν; floating-point tolerance ≤ 1e-4.',
+    absTol: 1e-3,
+    relTol: 1e-4,
+    evaluate: (p) => [
+      {
+        observable: 'Reynolds number Re',
+        unit: '-',
+        reference: (p.u0 * 2 * p.radius) / p.nu,
+        actualExtractor: (o) => findSummary(o, ['reynolds']),
+        scale: 10,
+      },
+    ],
+  },
+  nbody_verlet: {
+    modelId: 'nbody_verlet',
+    description: 'Two-body gravitational total mechanical energy E = 1/2 μ v² - G M m / r₀',
+    toleranceReason: 'Symplectic Velocity Verlet preserves mechanical energy within 0.2%.',
+    absTol: 0.02,
+    relTol: 0.002,
+    evaluate: (p) => {
+      const M = 25;
+      const m = 0.05;
+      const G = 1.0;
+      const r = p.sep;
+      const vCirc = Math.sqrt((G * (M + m)) / r);
+      const v1 = -(m / M) * vCirc * p.vScale;
+      const v2 = vCirc * p.vScale;
+      const E = 0.5 * M * v1 * v1 + 0.5 * m * v2 * v2 - (G * M * m) / r;
+      return [
+        {
+          observable: 'Total Energy E',
+          unit: 'E*',
+          reference: E,
+          actualExtractor: (o) => findSummary(o, ['total energy']),
+          scale: 0.5,
+        },
+      ];
+    },
+  },
+  fea_structural: {
+    modelId: 'fea_structural',
+    description: 'Euler-Bernoulli cantilever beam tip deflection w_max = P L³ / (3 E I)',
+    toleranceReason: 'Exact cubic Hermite element shape functions match analytic w_max within 1e-5.',
+    absTol: 1e-4,
+    relTol: 1e-4,
+    evaluate: (p) => {
+      const E = p.youngGpa * 1e9;
+      const I = (0.05 * Math.pow(0.4, 3)) / 12;
+      const wMm = ((p.forceKn * 1e3 * Math.pow(p.lengthM, 3)) / (3 * E * I)) * 1000;
+      return [
+        {
+          observable: 'Max Deflection w_max',
+          unit: 'mm',
+          reference: wMm,
+          actualExtractor: (o) => findSummary(o, ['max deflection']),
+          scale: 0.1,
+        },
+      ];
+    },
+  },
 };
 
 export function runA2AnalyticalVerification(

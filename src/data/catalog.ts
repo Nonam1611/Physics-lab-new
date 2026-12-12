@@ -197,6 +197,11 @@ const RAW_SPECS: RawModelSpec[] = [
   ['a02_nbody_three_body', 2, 'Bài toán ba vật thể hấp dẫn (Số 8 & Hệ thứ bậc)', 'Gravitational Three-Body Problem', 'Hệ 12 bậc tự do tương tác hấp dẫn: quỹ đạo số 8 tuần hoàn và hệ Mặt Trời–Đất–Trăng', 'Coupled 3-body RK4 dynamics conserving energy & zero net momentum', 'Bài toán 3 vật', '3-Body Gravity', '#DC2626'],
   ['q05_special_relativity', 8, 'Thuyết tương đối hẹp Einstein (Lorentz)', 'Einstein Special Relativity', 'Hệ số γ, dãn thời gian Δt = γΔτ₀, co độ dài và bất biến E² − (pc)² = (mc²)²', 'Time dilation, length contraction, and relativistic energy-momentum invariance', 'Tương đối hẹp', 'Relativity γ', '#1D4ED8'],
   ['q06_quantum_orbital', 8, 'Hàm sóng giếng thế & Orbital nguyên tử', 'Quantum Well & Hydrogen Atomic Orbitals', 'Hàm sóng dừng ψₙ(x) trong giếng thế 1D và mật độ xác suất xuyên tâm 1s, 2s, 2p, 3s, 3p', 'Normalized 1D quantum box eigenfunctions & Hydrogen radial orbital densities', 'Orbital lượng tử', 'Quantum Orbital', '#0E7E66'],
+
+  // P3 CFD + P4 N-Body + P5 FEA Official Catalog Entries (+3 -> 142)
+  ['cfd_navier_stokes', 4, 'CFD · Giải Navier–Stokes không nén 2D', 'CFD · 2D Navier–Stokes Solver', 'Lưới chất lưu Eulerian 2D, trường áp suất, đường dòng Poiseuille & lực cản nhớt', '2D Eulerian Navier–Stokes solver with pressure projection, streamlines & viscous drag', 'CFD Navier–Stokes', '2D CFD Solver', '#1D4ED8'],
+  ['nbody_verlet', 2, 'N-Body · Tương tác hấp dẫn nhiều vật thể', 'N-Body · Symplectic Gravitational Solver', 'Tích phân Velocity Verlet bảo toàn cơ năng E, mômen L_z & quỹ đạo đa vật thể', 'Symplectic Velocity Verlet multi-body gravitational orbits conserving E & L_z', 'N-Body Verlet', 'N-Body Gravity', '#B45309'],
+  ['fea_structural', 4, 'FEA · Phân tích phần tử hữu hạn (Ku = F)', 'FEA · Finite Element Stiffness Solver', 'Lắp ráp ma trận độ cứng thanh 1D, dầm Euler–Bernoulli & tấm phẳng CST/Q4', 'Direct global stiffness Ku = F for 1D bars, Euler–Bernoulli beams & 2D CST/Q4 plates', 'FEA Phần tử hữu hạn', 'FEM Stiffness', '#DC2626'],
 ];
 
 export const MODELS_CATALOG: ModelCatalogItem[] = RAW_SPECS.map(

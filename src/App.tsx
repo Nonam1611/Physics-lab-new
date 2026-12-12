@@ -2,7 +2,10 @@ import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useEffect, u
 import { I18nProvider } from './i18n/translations';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
-import { QuickSearchModal } from './components/QuickSearchModal';
+
+const QuickSearchModal = lazy(() =>
+  import('./components/QuickSearchModal').then((m) => ({ default: m.QuickSearchModal }))
+);
 
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const DashboardPage = lazy(() =>
@@ -13,6 +16,20 @@ const SimulationLabPage = lazy(() =>
 );
 const MechanicsLabPage = lazy(() =>
   import('./pages/MechanicsLabPage').then((m) => ({ default: m.MechanicsLabPage }))
+);
+const ElectricityMagnetismPage = lazy(() =>
+  import('./pages/ElectricityMagnetismPage').then((m) => ({
+    default: m.ElectricityMagnetismPage,
+  }))
+);
+const CfdLabPage = lazy(() =>
+  import('./pages/CfdLabPage').then((m) => ({ default: m.CfdLabPage }))
+);
+const NBodyLabPage = lazy(() =>
+  import('./pages/NBodyLabPage').then((m) => ({ default: m.NBodyLabPage }))
+);
+const FeaLabPage = lazy(() =>
+  import('./pages/FeaLabPage').then((m) => ({ default: m.FeaLabPage }))
 );
 const GraphsPage = lazy(() =>
   import('./pages/GraphsPage').then((m) => ({ default: m.GraphsPage }))
@@ -312,6 +329,34 @@ function AppShell() {
         />
       );
     }
+    if (route.startsWith('/cfd/')) {
+      const labId = route.replace('/cfd/', '').split('/')[0] || 'flow';
+      return <CfdLabPage initialLabId={labId} onNavigate={navigate} />;
+    }
+    if (route === '/cfd') {
+      return <CfdLabPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/nbody/')) {
+      const labId = route.replace('/nbody/', '').split('/')[0] || 'twobody';
+      return <NBodyLabPage initialLabId={labId} onNavigate={navigate} />;
+    }
+    if (route === '/nbody') {
+      return <NBodyLabPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/fea/')) {
+      const labId = route.replace('/fea/', '').split('/')[0] || 'beam';
+      return <FeaLabPage initialLabId={labId} onNavigate={navigate} />;
+    }
+    if (route === '/fea') {
+      return <FeaLabPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/em/')) {
+      const labId = route.replace('/em/', '').split('/')[0] || 'circuit';
+      return <ElectricityMagnetismPage initialLabId={labId} onNavigate={navigate} />;
+    }
+    if (route === '/em') {
+      return <ElectricityMagnetismPage onNavigate={navigate} />;
+    }
     if (route.startsWith('/mechanics/')) {
       const labId = route.replace('/mechanics/', '').split('/')[0] || 'projectile';
       return <MechanicsLabPage initialLabId={labId} onNavigate={navigate} />;
@@ -332,6 +377,18 @@ function AppShell() {
     }
     if (route === '/graphs') {
       return <GraphsPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/validation/cfd')) {
+      return <ValidationPage onNavigate={navigate} initialView="cfd" />;
+    }
+    if (route.startsWith('/validation/nbody')) {
+      return <ValidationPage onNavigate={navigate} initialView="nbody" />;
+    }
+    if (route.startsWith('/validation/fea')) {
+      return <ValidationPage onNavigate={navigate} initialView="fea" />;
+    }
+    if (route.startsWith('/validation/em')) {
+      return <ValidationPage onNavigate={navigate} initialView="em" />;
     }
     if (route.startsWith('/validation/mechanics')) {
       return <ValidationPage onNavigate={navigate} initialView="mechanics" />;
@@ -361,11 +418,15 @@ function AppShell() {
         </PageErrorBoundary>
       </div>
       <SiteFooter currentPath={route} onNavigate={navigate} />
-      <QuickSearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onNavigate={navigate}
-      />
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <QuickSearchModal
+            open={searchOpen}
+            onClose={() => setSearchOpen(false)}
+            onNavigate={navigate}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

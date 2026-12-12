@@ -6,6 +6,7 @@ import { FLUIDS_THERMO_WAVES_MODELS } from './families/fluidsThermoWaves.ts';
 import { KINEMATICS_1D_MODELS } from './families/kinematics1d.ts';
 import { MECHANICS_2D_MODELS } from './families/mechanics2d.ts';
 import { ADVANCED_POLYGLOT_MODELS } from './families/advancedPolyglotModels.ts';
+import { COMPUTATIONAL_LABS_MODELS } from './families/computationalLabs.ts';
 import { MODERN_FLUIDS_RIGID_MODELS } from './families/modernFluidsRigid.ts';
 import type { ParamSpec, SimDefinition } from './types.ts';
 
@@ -36,6 +37,7 @@ export const SIM_REGISTRY: Record<string, SimDefinition> = {
   ...EM_OPTICS_MODELS,
   ...MODERN_FLUIDS_RIGID_MODELS,
   ...ADVANCED_POLYGLOT_MODELS,
+  ...COMPUTATIONAL_LABS_MODELS,
 };
 
 export function resolveModelId(id: string): string {

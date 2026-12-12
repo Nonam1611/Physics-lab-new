@@ -70,6 +70,8 @@ export function MechanicsLabPage({ initialLabId, onNavigate }: MechanicsLabPageP
     let lastTs = performance.now();
 
     const tick = (now: number) => {
+      rafId = 0;
+      if (document.hidden) return;
       const dtReal = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
       simTimeRef.current += dtReal * speed;
@@ -79,7 +81,6 @@ export function MechanicsLabPage({ initialLabId, onNavigate }: MechanicsLabPageP
 
       // Find nearest frame index for simTimeRef.current
       const frames = output.frames;
-      let nextIdx = 0;
       const frac = output.duration > 0 ? simTimeRef.current / output.duration : 0;
       let approx = Math.max(0, Math.min(frames.length - 1, Math.floor(frac * (frames.length - 1))));
       while (approx < frames.length - 1 && frames[approx + 1].t <= simTimeRef.current) {
@@ -88,13 +89,31 @@ export function MechanicsLabPage({ initialLabId, onNavigate }: MechanicsLabPageP
       while (approx > 0 && frames[approx].t > simTimeRef.current) {
         approx--;
       }
-      nextIdx = approx;
-      setFrameIdx(nextIdx);
+      const nextIdx = approx;
+      setFrameIdx((prev) => (prev === nextIdx ? prev : nextIdx));
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(tick);
+    }
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [playing, speed, output]);
 
   // Keyboard shortcuts: Space play/pause, R reset, ArrowLeft/Right step

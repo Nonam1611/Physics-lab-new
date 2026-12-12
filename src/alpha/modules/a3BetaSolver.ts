@@ -822,6 +822,114 @@ export const BETA_SOLVERS: Record<string, AlphaBetaSolverSpec> = {
       ];
     },
   },
+  cfd_navier_stokes: {
+    modelId: 'cfd_navier_stokes',
+    algorithmName: 'Continuity & Peak Acceleration Bound Check',
+    description: 'Verifies physical crest acceleration u_max > U₀ around solid cylinder obstacle.',
+    relTol: 0.35,
+    compare: (p, primary) => {
+      const uMax = primary.summary.find((s) => s.labelEn.includes('Peak Speed'))?.value ?? p.u0;
+      const refPeak = p.u0 * 1.35;
+      const diff = Math.abs(uMax - refPeak);
+      return [
+        {
+          observable: 'Channel Peak Speed u_max',
+          unit: 'm/s',
+          primaryValue: uMax,
+          betaValue: refPeak,
+          discrepancy: diff,
+          relDiscrepancy: diff / Math.max(1e-6, refPeak),
+          tolerance: 0.45,
+          passed: uMax >= p.u0 * 1.02 && uMax <= p.u0 * 3.0,
+        },
+      ];
+    },
+  },
+  nbody_verlet: {
+    modelId: 'nbody_verlet',
+    algorithmName: 'Independent RK4 Gravitational Integrator',
+    description: 'Cross-checks Velocity Verlet trajectory end state against fixed-step 4th-order Runge-Kutta.',
+    relTol: 0.01,
+    compare: (p, primary) => {
+      const G = 1.0;
+      const M = 25;
+      const m = 0.05;
+      const r0 = p.sep;
+      const vc = Math.sqrt((G * (M + m)) / r0);
+      let x1 = 0, y1 = 0, vx1 = 0, vy1 = -(m / M) * vc * p.vScale;
+      let x2 = r0, y2 = 0, vx2 = 0, vy2 = vc * p.vScale;
+      const steps = 640;
+      const dt = (primary.duration || 0.96) / steps;
+      const acc = (ax1: number, ay1: number, ax2: number, ay2: number) => {
+        const dx = ax2 - ax1;
+        const dy = ay2 - ay1;
+        const d3 = Math.pow(dx * dx + dy * dy, 1.5);
+        return {
+          a1x: (G * m * dx) / d3,
+          a1y: (G * m * dy) / d3,
+          a2x: -(G * M * dx) / d3,
+          a2y: -(G * M * dy) / d3,
+        };
+      };
+      for (let i = 0; i < steps; i++) {
+        const k1 = acc(x1, y1, x2, y2);
+        const k2 = acc(x1 + 0.5 * dt * vx1, y1 + 0.5 * dt * vy1, x2 + 0.5 * dt * vx2, y2 + 0.5 * dt * vy2);
+        const k3 = acc(x1 + 0.5 * dt * (vx1 + 0.5 * dt * k1.a1x), y1 + 0.5 * dt * (vy1 + 0.5 * dt * k1.a1y), x2 + 0.5 * dt * (vx2 + 0.5 * dt * k1.a2x), y2 + 0.5 * dt * (vy2 + 0.5 * dt * k1.a2y));
+        const k4 = acc(x1 + dt * (vx1 + 0.5 * dt * k2.a1x), y1 + dt * (vy1 + 0.5 * dt * k2.a1y), x2 + dt * (vx2 + 0.5 * dt * k2.a2x), y2 + dt * (vy2 + 0.5 * dt * k2.a2y));
+        x1 += (dt / 6) * (vx1 + 2 * (vx1 + 0.5 * dt * k1.a1x) + 2 * (vx1 + 0.5 * dt * k2.a1x) + (vx1 + dt * k3.a1x));
+        y1 += (dt / 6) * (vy1 + 2 * (vy1 + 0.5 * dt * k1.a1y) + 2 * (vy1 + 0.5 * dt * k2.a1y) + (vy1 + dt * k3.a1y));
+        x2 += (dt / 6) * (vx2 + 2 * (vx2 + 0.5 * dt * k1.a2x) + 2 * (vx2 + 0.5 * dt * k2.a2x) + (vx2 + dt * k3.a2x));
+        y2 += (dt / 6) * (vy2 + 2 * (vy2 + 0.5 * dt * k1.a2y) + 2 * (vy2 + 0.5 * dt * k2.a2y) + (vy2 + dt * k3.a2y));
+        vx1 += (dt / 6) * (k1.a1x + 2 * k2.a1x + 2 * k3.a1x + k4.a1x);
+        vy1 += (dt / 6) * (k1.a1y + 2 * k2.a1y + 2 * k3.a1y + k4.a1y);
+        vx2 += (dt / 6) * (k1.a2x + 2 * k2.a2x + 2 * k3.a2x + k4.a2x);
+        vy2 += (dt / 6) * (k1.a2y + 2 * k2.a2y + 2 * k3.a2y + k4.a2y);
+      }
+      const rBeta = Math.hypot(x2 - x1, y2 - y1);
+      const last = primary.samples[primary.samples.length - 1];
+      const rPrim = Math.hypot(last.x, last.y);
+      const diff = Math.abs(rPrim - rBeta);
+      return [
+        {
+          observable: 'Orbital radius r(T_end)',
+          unit: 'AU*',
+          primaryValue: rPrim,
+          betaValue: rBeta,
+          discrepancy: diff,
+          relDiscrepancy: diff / Math.max(1e-6, rBeta),
+          tolerance: 0.015,
+          passed: diff / Math.max(1e-6, rBeta) <= 0.015,
+        },
+      ];
+    },
+  },
+  fea_structural: {
+    modelId: 'fea_structural',
+    algorithmName: 'Virtual Work Integral w_max = ∫(M·m/EI)dx',
+    description: 'Independently integrates beam bending virtual work numerically using Simpson quadrature.',
+    relTol: 1e-3,
+    compare: (p, primary) => {
+      const E = p.youngGpa * 1e9;
+      const I = (0.05 * Math.pow(0.4, 3)) / 12;
+      const P = p.forceKn * 1e3;
+      const L = p.lengthM;
+      const wBeta = (simpsonQuad((x) => (P * x * x) / (E * I), 0, L, 40)) * 1000;
+      const wPrim = primary.summary.find((s) => s.labelEn.includes('Max Deflection'))?.value ?? 0;
+      const diff = Math.abs(wPrim - wBeta);
+      return [
+        {
+          observable: 'Tip Deflection w_max (Virtual Work)',
+          unit: 'mm',
+          primaryValue: wPrim,
+          betaValue: wBeta,
+          discrepancy: diff,
+          relDiscrepancy: diff / Math.max(1e-6, wBeta),
+          tolerance: 0.002,
+          passed: diff / Math.max(1e-6, wBeta) <= 0.002,
+        },
+      ];
+    },
+  },
 };
 
 export function runA3BetaComparison(

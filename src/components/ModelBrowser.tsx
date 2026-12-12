@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { CATEGORIES, MODELS_CATALOG, ModelCatalogItem } from '../data/catalog';
 import { useI18n } from '../i18n/translations';
@@ -8,7 +8,24 @@ interface ModelBrowserProps {
   showValidationCard?: boolean;
 }
 
-export function ModelCard({
+const CATALOG_SEARCH_INDEX = MODELS_CATALOG.map((m) => ({
+  model: m,
+  haystack: [
+    m.index,
+    m.name,
+    m.nameEn,
+    m.category,
+    m.categoryEn,
+    m.tagline,
+    m.taglineEn,
+    ...m.tags,
+    ...m.tagsEn,
+  ]
+    .join(' ')
+    .toLowerCase(),
+}));
+
+export const ModelCard = memo(function ModelCard({
   model,
   onNavigate,
 }: {
@@ -57,7 +74,7 @@ export function ModelCard({
       </div>
     </a>
   );
-}
+});
 
 export function ModelBrowser({ onNavigate, showValidationCard = true }: ModelBrowserProps) {
   const { lang, t } = useI18n();
@@ -66,24 +83,13 @@ export function ModelBrowser({ onNavigate, showValidationCard = true }: ModelBro
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return MODELS_CATALOG.filter((m) => {
-      if (activeCat !== 'ALL' && m.category !== activeCat) return false;
-      if (!q) return true;
-      const hay = [
-        m.index,
-        m.name,
-        m.nameEn,
-        m.category,
-        m.categoryEn,
-        m.tagline,
-        m.taglineEn,
-        ...m.tags,
-        ...m.tagsEn,
-      ]
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
-    });
+    const out: ModelCatalogItem[] = [];
+    for (const entry of CATALOG_SEARCH_INDEX) {
+      if (activeCat !== 'ALL' && entry.model.category !== activeCat) continue;
+      if (q && !entry.haystack.includes(q)) continue;
+      out.push(entry.model);
+    }
+    return out;
   }, [query, activeCat]);
 
   return (

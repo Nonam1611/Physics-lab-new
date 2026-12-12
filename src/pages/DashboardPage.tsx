@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { CATEGORIES, MODELS_CATALOG } from '../data/catalog';
 import { useI18n } from '../i18n/translations';
 import { ModelBrowser, ModelCard } from '../components/ModelBrowser';
@@ -9,10 +10,12 @@ interface DashboardPageProps {
 
 export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const { lang, t } = useI18n();
-  const recentIds = loadRecentModels();
-  const recentModels = recentIds
-    .map((id) => MODELS_CATALOG.find((m) => m.id === id))
-    .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  const recentModels = useMemo(() => {
+    const recentIds = loadRecentModels();
+    return recentIds
+      .map((id) => MODELS_CATALOG.find((m) => m.id === id))
+      .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  }, []);
 
   return (
     <main className="mx-auto max-w-6xl px-6 pt-12">

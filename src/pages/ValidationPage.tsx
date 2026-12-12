@@ -1,25 +1,42 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CfdValidationConsole } from '../cfd/components/CfdValidationConsole';
 import { CATEGORIES, MODELS_CATALOG } from '../data/catalog';
+import { EMValidationConsole } from '../em/components/EMValidationConsole';
+import { FeaValidationConsole } from '../fea/components/FeaValidationConsole';
 import { useI18n } from '../i18n/translations';
 import { MechanicsValidationConsole } from '../mechanics/components/MechanicsValidationConsole';
+import { NBodyValidationConsole } from '../nbody/components/NBodyValidationConsole';
 import { getDefaultParams, getSimDefinition } from '../physics/models';
+
+type ValidationView = 'models' | 'mechanics' | 'em' | 'cfd' | 'nbody' | 'fea';
 
 interface ValidationPageProps {
   onNavigate: (path: string) => void;
-  initialView?: 'models' | 'mechanics';
+  initialView?: ValidationView;
 }
 
 export function ValidationPage({ onNavigate, initialView = 'models' }: ValidationPageProps) {
   const { lang, t } = useI18n();
-  const [view, setView] = useState<'models' | 'mechanics'>(initialView);
+  const [view, setView] = useState<ValidationView>(initialView);
   const [catFilter, setCatFilter] = useState<string>('ALL');
 
   useEffect(() => {
     setView(initialView);
   }, [initialView]);
 
+  const cachedRowsRef = useRef<
+    Array<{
+      item: (typeof MODELS_CATALOG)[number];
+      checks: ReturnType<ReturnType<typeof getSimDefinition>['compute']>['checks'];
+      allPassed: boolean;
+      maxErr: number;
+    }> | null
+  >(null);
+
   const rows = useMemo(() => {
-    return MODELS_CATALOG.map((item) => {
+    if (view !== 'models') return cachedRowsRef.current ?? [];
+    if (cachedRowsRef.current) return cachedRowsRef.current;
+    const computed = MODELS_CATALOG.map((item) => {
       const def = getSimDefinition(item.id);
       const out = def.compute(getDefaultParams(def));
       const allPassed = out.checks.every((c) => c.passed);
@@ -31,7 +48,9 @@ export function ValidationPage({ onNavigate, initialView = 'models' }: Validatio
         maxErr,
       };
     });
-  }, []);
+    cachedRowsRef.current = computed;
+    return computed;
+  }, [view]);
 
   const filtered = rows.filter(
     (r) => catFilter === 'ALL' || r.item.category === catFilter
@@ -43,25 +62,59 @@ export function ValidationPage({ onNavigate, initialView = 'models' }: Validatio
       <div className="flex flex-col gap-6 border-b border-border pb-8 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-medium tracking-[0.14em] text-muted-foreground">
-            {view === 'mechanics' ? t('mechanics.validation.eyebrow') : t('validation.eyebrow')}
+            {view === 'fea'
+              ? t('fea.validation.eyebrow')
+              : view === 'nbody'
+                ? t('nbody.validation.eyebrow')
+                : view === 'cfd'
+                  ? t('cfd.validation.eyebrow')
+                  : view === 'em'
+                    ? t('em.validation.eyebrow')
+                    : view === 'mechanics'
+                      ? t('mechanics.validation.eyebrow')
+                      : t('validation.eyebrow')}
           </p>
           <h1 className="mt-2 font-display text-[clamp(1.9rem,4vw,2.8rem)] font-medium leading-tight text-foreground">
-            {view === 'mechanics'
-              ? t('mechanics.validation.title')
-              : t('validation.title', { count: MODELS_CATALOG.length })}
+            {view === 'fea'
+              ? t('fea.validation.title')
+              : view === 'nbody'
+                ? t('nbody.validation.title')
+                : view === 'cfd'
+                  ? t('cfd.validation.title')
+                  : view === 'em'
+                    ? t('em.validation.title')
+                    : view === 'mechanics'
+                      ? t('mechanics.validation.title')
+                      : t('validation.title', { count: MODELS_CATALOG.length })}
           </h1>
           <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-muted-foreground">
-            {view === 'mechanics' ? t('mechanics.validation.lead') : t('validation.lead')}
+            {view === 'fea'
+              ? t('fea.validation.lead')
+              : view === 'nbody'
+                ? t('nbody.validation.lead')
+                : view === 'cfd'
+                  ? t('cfd.validation.lead')
+                  : view === 'em'
+                    ? t('em.validation.lead')
+                    : view === 'mechanics'
+                      ? t('mechanics.validation.lead')
+                      : t('validation.lead')}
           </p>
         </div>
 
         <dl className="grid grid-cols-2 gap-6 shrink-0">
           <div>
             <dt className="font-mono text-2xl font-medium tabular text-lab-normal">
-              {passedCount} / {rows.length}
+              {view === 'models' ? `${passedCount} / ${rows.length}` : `${MODELS_CATALOG.length}`}
             </dt>
             <dd className="text-xs text-muted-foreground">
-              {lang === 'en' ? 'Models verified' : 'Mô hình đạt kiểm chứng'}
+              {view === 'models'
+                ? lang === 'en'
+                  ? 'Models verified'
+                  : 'Mô hình đạt kiểm chứng'
+                : lang === 'en'
+                  ? 'Catalog models'
+                  : 'Mô hình hệ thống'}
             </dd>
           </div>
           <div>
@@ -75,43 +128,45 @@ export function ValidationPage({ onNavigate, initialView = 'models' }: Validatio
 
       {/* Console Switcher */}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-border bg-secondary/50 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setView('models');
-              onNavigate('/validation');
-            }}
-            className={`rounded-lg px-4 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-              view === 'models'
-                ? 'bg-card text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {lang === 'en'
-              ? `${MODELS_CATALOG.length} Physics Models`
-              : `${MODELS_CATALOG.length} Mô hình Vật lý`}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setView('mechanics');
-              onNavigate('/validation/mechanics');
-            }}
-            className={`rounded-lg px-4 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-              view === 'mechanics'
-                ? 'bg-card text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {lang === 'en'
-              ? 'P1 Mechanics Validation Console'
-              : 'Validation Console · Mechanics Lab'}
-          </button>
+        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-border bg-secondary/50 p-1">
+          {(
+            [
+              ['models', '/validation', lang === 'en' ? `${MODELS_CATALOG.length} Physics Models` : `${MODELS_CATALOG.length} Mô hình`],
+              ['mechanics', '/validation/mechanics', 'P1 Mechanics'],
+              ['em', '/validation/em', 'P2 E&M'],
+              ['cfd', '/validation/cfd', 'P3 CFD'],
+              ['nbody', '/validation/nbody', 'P4 N-Body'],
+              ['fea', '/validation/fea', 'P5 FEA'],
+            ] as Array<[ValidationView, string, string]>
+          ).map(([vKey, vPath, label]) => (
+            <button
+              key={vKey}
+              type="button"
+              onClick={() => {
+                setView(vKey);
+                onNavigate(vPath);
+              }}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                view === vKey
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {view === 'mechanics' ? (
+      {view === 'fea' ? (
+        <FeaValidationConsole onNavigate={onNavigate} />
+      ) : view === 'nbody' ? (
+        <NBodyValidationConsole onNavigate={onNavigate} />
+      ) : view === 'cfd' ? (
+        <CfdValidationConsole onNavigate={onNavigate} />
+      ) : view === 'em' ? (
+        <EMValidationConsole onNavigate={onNavigate} />
+      ) : view === 'mechanics' ? (
         <MechanicsValidationConsole onNavigate={onNavigate} />
       ) : (
         <>

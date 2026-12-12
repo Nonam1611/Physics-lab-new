@@ -35,6 +35,7 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
   }, [open]);
 
   const results = useMemo<SearchHit[]>(() => {
+    if (!open) return [];
     const q = query.trim().toLowerCase();
 
     const quickTools: SearchHit[] = [
@@ -58,6 +59,33 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         title: t('validation.title', { count: MODELS_CATALOG.length }),
         subtitle: t('validation.eyebrow'),
         path: '/validation',
+      },
+      {
+        id: 'tool-cfd',
+        kind: 'tool',
+        title: 'P3 CFD Lab · Navier–Stokes 2D (CFD-01..06)',
+        subtitle: lang === 'en'
+          ? 'Velocity field, pressure map, laminar Poiseuille, turbulence demo, obstacles & viscous drag'
+          : 'Trường vận tốc, bản đồ áp suất, chảy tầng Poiseuille, xoáy rối, vật cản & lực cản nhớt',
+        path: '/cfd',
+      },
+      {
+        id: 'tool-nbody',
+        kind: 'tool',
+        title: 'P4 N-Body Lab · Gravitational Simulation (NB-01..06)',
+        subtitle: lang === 'en'
+          ? 'Two-body CoM, orbital mechanics, multi-body, force vectors, E/L conservation & custom setup'
+          : 'Bài toán 2 vật, cơ học quỹ đạo, hệ đa vật thể, vectơ F/a/v, bảo toàn E/L & điều kiện đầu',
+        path: '/nbody',
+      },
+      {
+        id: 'tool-fea',
+        kind: 'tool',
+        title: 'P5 FEA Lab · Finite Element Analysis (FEA-01..07)',
+        subtitle: lang === 'en'
+          ? '1D Bar, Euler-Bernoulli Beam, 2D CST/Q4 Plate, mesh convergence, materials & Von Mises map'
+          : 'Thanh 1D, dầm Euler–Bernoulli, tấm phẳng 2D CST/Q4, hội tụ lưới, vật liệu & bản đồ Von Mises',
+        path: '/fea',
       },
       {
         id: 'tool-chemistry-dashboard',
