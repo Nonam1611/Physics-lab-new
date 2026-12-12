@@ -1,73 +1,136 @@
-import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import {
+  Component,
+  type ComponentType,
+  type ErrorInfo,
+  type ReactNode,
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { I18nProvider } from './i18n/translations';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
 
-const QuickSearchModal = lazy(() =>
+function isDynamicImportError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /dynamically imported module|failed to fetch|importing a module script failed|loading chunk|loading css chunk/i.test(
+    msg
+  );
+}
+
+const RELOAD_GUARD_KEY = 'physics_lab_chunk_reload_at';
+
+function lazyWithRetry<T extends ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+  retries = 2
+) {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const mod = await loader();
+        try {
+          sessionStorage.removeItem(RELOAD_GUARD_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        return mod;
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+        }
+      }
+    }
+
+    if (typeof window !== 'undefined' && isDynamicImportError(lastError)) {
+      try {
+        const lastReload = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
+        const now = Date.now();
+        if (!Number.isFinite(lastReload) || now - lastReload > 15_000) {
+          sessionStorage.setItem(RELOAD_GUARD_KEY, String(now));
+          window.location.reload();
+          // Keep Suspense pending while browser reloads
+          return await new Promise<{ default: T }>(() => {});
+        }
+      } catch {
+        // fall through to ErrorBoundary if sessionStorage or reload is blocked
+      }
+    }
+
+    throw lastError;
+  });
+}
+
+const QuickSearchModal = lazyWithRetry(() =>
   import('./components/QuickSearchModal').then((m) => ({ default: m.QuickSearchModal }))
 );
 
-const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
-const DashboardPage = lazy(() =>
+const HomePage = lazyWithRetry(() =>
+  import('./pages/HomePage').then((m) => ({ default: m.HomePage }))
+);
+const DashboardPage = lazyWithRetry(() =>
   import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 );
-const SimulationLabPage = lazy(() =>
+const SimulationLabPage = lazyWithRetry(() =>
   import('./pages/SimulationLabPage').then((m) => ({ default: m.SimulationLabPage }))
 );
-const MechanicsLabPage = lazy(() =>
+const MechanicsLabPage = lazyWithRetry(() =>
   import('./pages/MechanicsLabPage').then((m) => ({ default: m.MechanicsLabPage }))
 );
-const ElectricityMagnetismPage = lazy(() =>
+const ElectricityMagnetismPage = lazyWithRetry(() =>
   import('./pages/ElectricityMagnetismPage').then((m) => ({
     default: m.ElectricityMagnetismPage,
   }))
 );
-const CfdLabPage = lazy(() =>
+const CfdLabPage = lazyWithRetry(() =>
   import('./pages/CfdLabPage').then((m) => ({ default: m.CfdLabPage }))
 );
-const NBodyLabPage = lazy(() =>
+const NBodyLabPage = lazyWithRetry(() =>
   import('./pages/NBodyLabPage').then((m) => ({ default: m.NBodyLabPage }))
 );
-const FeaLabPage = lazy(() =>
+const FeaLabPage = lazyWithRetry(() =>
   import('./pages/FeaLabPage').then((m) => ({ default: m.FeaLabPage }))
 );
-const GraphsPage = lazy(() =>
+const GraphsPage = lazyWithRetry(() =>
   import('./pages/GraphsPage').then((m) => ({ default: m.GraphsPage }))
 );
-const ValidationPage = lazy(() =>
+const ValidationPage = lazyWithRetry(() =>
   import('./pages/ValidationPage').then((m) => ({ default: m.ValidationPage }))
 );
-const AlphaConsolePage = lazy(() =>
+const AlphaConsolePage = lazyWithRetry(() =>
   import('./pages/AlphaConsolePage').then((m) => ({ default: m.AlphaConsolePage }))
 );
-const ChemDashboardPage = lazy(() =>
+const ChemDashboardPage = lazyWithRetry(() =>
   import('./pages/ChemDashboardPage').then((m) => ({ default: m.ChemDashboardPage }))
 );
-const ChemistryStudioPage = lazy(() =>
+const ChemistryStudioPage = lazyWithRetry(() =>
   import('./pages/ChemistryStudioPage').then((m) => ({ default: m.ChemistryStudioPage }))
 );
-const AtomsLabPage = lazy(() =>
+const AtomsLabPage = lazyWithRetry(() =>
   import('./pages/AtomsLabPage').then((m) => ({ default: m.AtomsLabPage }))
 );
-const OrbitalsLabPage = lazy(() =>
+const OrbitalsLabPage = lazyWithRetry(() =>
   import('./pages/OrbitalsLabPage').then((m) => ({ default: m.OrbitalsLabPage }))
 );
-const CompoundsLabPage = lazy(() =>
+const CompoundsLabPage = lazyWithRetry(() =>
   import('./pages/CompoundsLabPage').then((m) => ({ default: m.CompoundsLabPage }))
 );
-const MicroWorldLabPage = lazy(() =>
+const MicroWorldLabPage = lazyWithRetry(() =>
   import('./pages/MicroWorldLabPage').then((m) => ({ default: m.MicroWorldLabPage }))
 );
-const NuclearSimulatorPage = lazy(() =>
+const NuclearSimulatorPage = lazyWithRetry(() =>
   import('./pages/NuclearSimulatorPage').then((m) => ({ default: m.NuclearSimulatorPage }))
 );
-const BiologyLabPage = lazy(() =>
+const BiologyLabPage = lazyWithRetry(() =>
   import('./pages/BiologyLabPage').then((m) => ({ default: m.BiologyLabPage }))
 );
-const TermsPage = lazy(() =>
+const TermsPage = lazyWithRetry(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.TermsPage }))
 );
-const PrivacyPage = lazy(() =>
+const PrivacyPage = lazyWithRetry(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage }))
 );
 
@@ -105,16 +168,32 @@ class PageErrorBoundary extends Component<
               Không thể tải giao diện hiện tại
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">{this.state.message}</p>
-            <button
-              type="button"
-              onClick={() => {
-                this.setState({ hasError: false, message: '' });
-                this.props.onResetHome();
-              }}
-              className="mt-5 inline-flex items-center rounded-full bg-foreground px-5 py-2.5 text-xs font-medium text-background"
-            >
-              Quay về Physics Lab
-            </button>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    sessionStorage.removeItem(RELOAD_GUARD_KEY);
+                  } catch {
+                    // ignore
+                  }
+                  window.location.reload();
+                }}
+                className="inline-flex items-center rounded-full bg-foreground px-5 py-2.5 text-xs font-medium text-background"
+              >
+                Tải lại trang
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, message: '' });
+                  this.props.onResetHome();
+                }}
+                className="inline-flex items-center rounded-full border border-border bg-background px-5 py-2.5 text-xs font-medium text-foreground"
+              >
+                Quay về Physics Lab
+              </button>
+            </div>
           </div>
         </div>
       );
