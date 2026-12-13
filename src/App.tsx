@@ -124,6 +124,11 @@ const MicroWorldLabPage = lazyWithRetry(() =>
 const NuclearSimulatorPage = lazyWithRetry(() =>
   import('./pages/NuclearSimulatorPage').then((m) => ({ default: m.NuclearSimulatorPage }))
 );
+const RadiationInteractionPage = lazyWithRetry(() =>
+  import('./pages/RadiationInteractionPage').then((m) => ({
+    default: m.RadiationInteractionPage,
+  }))
+);
 const ReactionChamberWorkspacePage = lazyWithRetry(() =>
   import('./pages/ReactionChamberWorkspacePage').then((m) => ({
     default: m.ReactionChamberWorkspacePage,
@@ -360,6 +365,9 @@ function AppShell() {
     }
     if (route.startsWith('/chemistry/nuclear')) {
       return <NuclearSimulatorPage />;
+    }
+    if (route.startsWith('/chemistry/radiation')) {
+      return <RadiationInteractionPage />;
     }
     if (route.startsWith('/chemistry/reaction-chamber')) {
       return <ReactionChamberWorkspacePage />;

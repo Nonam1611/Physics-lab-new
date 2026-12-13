@@ -297,6 +297,40 @@ export function ChemDashboardPage({ onNavigate }: ChemDashboardPageProps) {
           </div>
         </section>
 
+        {/* R04 Radiation Interaction System Launcher */}
+        <section className="mt-4 rounded-2xl border border-cyan-400/35 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-cyan-300">
+                {isEn
+                  ? 'R04 · Radiation Interaction · Alpha · Beta · Gamma · Neutron'
+                  : 'R04 · Tương tác Bức xạ & Vật chất · Alpha · Beta · Gamma · Neutron'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? 'R04 Radiation Interaction & Attenuation Studio (3D / 2D)'
+                  : 'Hệ thống Tương tác Bức xạ R04 (3D / Chiếu 2D · Monte Carlo)'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Explore ionization, Bragg peak stopping power, Bremsstrahlung, Compton scattering, pair production, neutron moderation/capture, NIST XCOM/ASTAR/ESTAR reference tables, and a live 8-case validation benchmark.'
+                  : 'Nghiên cứu ion hóa, đỉnh Bragg, bức xạ hãm Bremsstrahlung, quang điện, tán xạ Compton, tạo cặp, làm chậm/bắt neutron trên nền dữ liệu NIST XCOM/ASTAR/ESTAR/NCNR kèm bộ kiểm chứng 8 test cases.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/radiation"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/radiation');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 text-xs font-semibold text-[#040814] transition-colors hover:bg-cyan-300 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Launch R04 Radiation' : 'Mở Tương tác Bức xạ R04'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
         {/* Molecular Reaction Chamber · Part 01 + Part 02: 2.5D Simulation & Reaction DB */}
         <section className="mt-4 rounded-2xl border border-cyan-500/30 bg-[#0A1224] p-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">

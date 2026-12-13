@@ -86,6 +86,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               { path: '/chemistry/compounds', label: t('nav.chem.compounds') },
               { path: '/chemistry/microworld', label: t('nav.chem.microworld') },
               { path: '/chemistry/nuclear', label: t('nav.chem.nuclear') },
+              { path: '/chemistry/radiation', label: t('nav.chem.radiation') },
               { path: '/chemistry/reaction-chamber', label: t('nav.chem.reactionChamber') },
             ],
           },
@@ -139,6 +140,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
   const isCompoundsRoute = currentPath.startsWith('/chemistry/compounds');
   const isMicroWorldRoute = currentPath.startsWith('/chemistry/microworld');
   const isNuclearRoute = currentPath.startsWith('/chemistry/nuclear');
+  const isRadiationRoute = currentPath.startsWith('/chemistry/radiation');
   const isReactionChamberRoute = currentPath.startsWith('/chemistry/reaction-chamber');
 
   const ctaPath = isBioLab
@@ -148,9 +150,11 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
     : isChemLab
       ? isReactionChamberRoute
         ? '/chemistry/molecules'
-        : isNuclearRoute
+        : isRadiationRoute
           ? '/chemistry/reaction-chamber'
-          : isMicroWorldRoute
+          : isNuclearRoute
+            ? '/chemistry/radiation'
+            : isMicroWorldRoute
             ? '/chemistry/nuclear'
             : isCompoundsRoute
               ? '/chemistry/microworld'
@@ -176,9 +180,11 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
     : isChemLab
       ? isReactionChamberRoute
         ? t('cta.chemMolecules')
-        : isNuclearRoute
+        : isRadiationRoute
           ? t('cta.chemReactionChamber')
-          : isMicroWorldRoute
+          : isNuclearRoute
+            ? t('cta.chemRadiation')
+            : isMicroWorldRoute
             ? t('cta.chemNuclear')
             : isCompoundsRoute
               ? t('cta.chemMicroWorld')

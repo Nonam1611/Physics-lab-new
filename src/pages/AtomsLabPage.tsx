@@ -749,6 +749,16 @@ export function AtomsLabPage() {
                     )}
                   </div>
                 )}
+                {isotope.radiationKind !== 'none' && isotope.radiationKind !== 'sf' && (
+                  <a
+                    href={`#/chemistry/radiation?particle=${encodeURIComponent(isotope.radiationKind)}`}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    <Radio className="h-3.5 w-3.5 text-cyan-300" />
+                    <span>Mô phỏng tương tác bức xạ ({isotope.radiationLabel}) trong R04</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </a>
+                )}
               </div>
             </div>
           </aside>

@@ -163,6 +163,17 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         path: '/chemistry/nuclear',
       },
       {
+        id: 'tool-chemistry-radiation',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · R04 Radiation Interaction (α, β, γ, n⁰)'
+          : 'Chemistry Lab · Tương tác Bức xạ R04 (α, β, γ, n⁰)',
+        subtitle: lang === 'en'
+          ? '3D/2D Visualization Studio, Monte Carlo attenuation, NIST ASTAR/ESTAR/XCOM & 8-case Validation'
+          : 'Mô phỏng 3D/2D tương tác bức xạ – vật chất, Monte Carlo, dữ liệu NIST & Kiểm chứng 8 test cases',
+        path: '/chemistry/radiation',
+      },
+      {
         id: 'tool-chemistry-reaction-chamber',
         kind: 'tool',
         title: lang === 'en'
