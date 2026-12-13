@@ -297,6 +297,40 @@ export function ChemDashboardPage({ onNavigate }: ChemDashboardPageProps) {
           </div>
         </section>
 
+        {/* Molecular Reaction Chamber · Part 01 + Part 02: 2.5D Simulation & Reaction DB */}
+        <section className="mt-4 rounded-2xl border border-cyan-500/30 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-cyan-300">
+                {isEn
+                  ? 'Molecular Reaction Chamber · Parts 01–03 · Data, 2.5D Engine & Authoring'
+                  : 'Buồng Phản ứng Phân tử · Phần 01–03 · CSDL, Động cơ 2.5D & Biên soạn'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? '2.5D Molecular Reaction Chamber & Authoring Studio'
+                  : 'Buồng Phản ứng Phân tử 2.5D & Xưởng Biên soạn Phản ứng'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Interactive 2.5D molecular collision, proton & electron transfer, bond breaking/forming, gas & precipitation chamber with an integrated Reaction Authoring & Scientific Validation workspace.'
+                  : 'Không gian tương tác 2.5D mô phỏng tiếp cận phân tử, chuyển proton/electron, đứt/hình thành liên kết, kết tủa và sủi bọt khí tích hợp xưởng biên soạn & kiểm định phản ứng khoa học.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/reaction-chamber"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/reaction-chamber');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-cyan-400/60 bg-cyan-400/15 px-5 py-3 text-xs font-semibold text-cyan-100 transition-colors hover:bg-cyan-400/25 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Launch 2.5D Chamber' : 'Mở Buồng Phản ứng 2.5D'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
         {/* Saved 3D Models (when user has saved scenes) */}
         {savedModels.length > 0 && (
           <section className="mt-10">

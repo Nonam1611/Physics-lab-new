@@ -32,6 +32,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
           { path: '/chemistry/atoms', label: t('nav.chem.atoms') },
           { path: '/chemistry/orbitals', label: t('nav.chem.orbitals') },
           { path: '/chemistry/compounds', label: t('nav.chem.compounds') },
+          { path: '/chemistry/reaction-chamber', label: t('nav.chem.reactionChamber') },
           { path: '/biology', label: t('nav.biology') },
           { path: '/terms', label: t('footer.terms') },
           { path: '/privacy', label: t('footer.privacy') },

@@ -162,6 +162,17 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
           : 'Tái hiện Chernobyl RBMK-1000 & Kiến trúc Phòng vệ 5 tầng IAEA INSAG-10 trên 2D/3D đồng bộ',
         path: '/chemistry/nuclear',
       },
+      {
+        id: 'tool-chemistry-reaction-chamber',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · Molecular Reaction Chamber (2.5D, DB & Authoring)'
+          : 'Chemistry Lab · Buồng Phản ứng Phân tử (2.5D, CSDL & Biên soạn)',
+        subtitle: lang === 'en'
+          ? 'Interactive 2.5D proton/electron transfer, Part 01 Reaction DB, and Part 03 Reaction Authoring & Validation'
+          : 'Mô phỏng tương tác 2.5D, CSDL Phần 01 và Xưởng Biên soạn & Kiểm định Phản ứng Phần 03',
+        path: '/chemistry/reaction-chamber',
+      },
       ...ALL_CURRICULUM_TOPICS.map((topic) => ({
         id: `tool-chem-${topic.id}`,
         kind: 'tool' as const,

@@ -27,6 +27,9 @@ import {
   fetchUniProtEntry,
   searchProteinsExternal,
 } from './server/proteinStore.ts';
+import { AuthoringAuthManager } from './server/reactionChamber/authoringAuth.ts';
+import { ReactionAuthoringStore } from './server/reactionChamber/authoringStore.ts';
+import { ReactionChamberStore } from './server/reactionChamber/reactionChamberStore.ts';
 
 async function startServer() {
   const app = express();
@@ -37,9 +40,12 @@ async function startServer() {
   const pipeline = new AlphaVerificationPipeline(store);
   const polyglot = new PolyglotManager();
   const chemStore = new ChemModelStore();
+  const reactionChamberStore = new ReactionChamberStore();
+  const authoringAuth = new AuthoringAuthManager();
+  const authoringStore = new ReactionAuthoringStore(reactionChamberStore);
 
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '256kb' }));
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -604,6 +610,518 @@ async function startServer() {
       });
     }
   });
+
+  // ChemLab — Molecular Reaction Chamber (Part 01: Reaction Database & Scientific Knowledge)
+  app.get('/api/chem/reaction-chamber/overview', (_req, res) => {
+    res.json(reactionChamberStore.getOverview());
+  });
+
+  app.get('/api/chem/reaction-chamber/dataset', (_req, res) => {
+    res.json({ database: reactionChamberStore.getDatabase() });
+  });
+
+  app.get('/api/chem/reaction-chamber/reactions/:id', (req, res) => {
+    const hydrated = reactionChamberStore.getHydratedReaction(req.params.id);
+    if (!hydrated) {
+      res.status(404).json({ error: `Reaction ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ record: hydrated });
+  });
+
+  app.post('/api/chem/reaction-chamber/validate/all', (_req, res) => {
+    const reports = reactionChamberStore.revalidateAll();
+    res.json({ reports, overview: reactionChamberStore.getOverview() });
+  });
+
+  app.post('/api/chem/reaction-chamber/validate/equation', chemJsonParser, (req, res) => {
+    const equation = typeof req.body?.equation === 'string' ? req.body.equation.trim() : '';
+    if (!equation || equation.length > 300) {
+      res.status(400).json({ error: 'Equation string must be 1–300 characters.' });
+      return;
+    }
+    res.json({ report: reactionChamberStore.validateEquationPreview(equation) });
+  });
+
+  app.post('/api/chem/reaction-chamber/tests/run', (_req, res) => {
+    res.json({ report: reactionChamberStore.runAcceptanceSuite() });
+  });
+
+  app.post('/api/chem/reaction-chamber/reset-seed', (_req, res) => {
+    const database = reactionChamberStore.resetToSeed();
+    res.json({ database, overview: reactionChamberStore.getOverview() });
+  });
+
+  app.post('/api/chem/reaction-chamber/adapters/search', chemJsonParser, async (req, res) => {
+    const source = typeof req.body?.source === 'string' ? req.body.source : '';
+    const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    if (!['pubchem', 'chebi', 'rhea', 'ord', 'nist'].includes(source)) {
+      res.status(400).json({ error: 'Unsupported external source adapter.' });
+      return;
+    }
+    if (!query || query.length > 100) {
+      res.status(400).json({ error: 'Query must be between 1 and 100 characters.' });
+      return;
+    }
+    try {
+      const result = await reactionChamberStore.searchExternalSource(
+        source as 'pubchem' | 'chebi' | 'rhea' | 'ord' | 'nist',
+        query
+      );
+      res.json({ result, overview: reactionChamberStore.getOverview() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Adapter search failed.' });
+    }
+  });
+
+  app.post('/api/chem/reaction-chamber/adapters/import', chemJsonParser, async (req, res) => {
+    const source = typeof req.body?.source === 'string' ? req.body.source : '';
+    const payload = req.body?.payload as Record<string, unknown> | undefined;
+    if (!payload || typeof payload !== 'object') {
+      res.status(400).json({ error: 'Missing import payload.' });
+      return;
+    }
+    try {
+      if (source === 'pubchem') {
+        const cid = Number(payload.cid);
+        if (!Number.isInteger(cid) || cid <= 0) {
+          res.status(400).json({ error: 'Valid positive PubChem CID required.' });
+          return;
+        }
+        const out = await reactionChamberStore.importFromPubChemCid(cid);
+        res.json({ ...out, database: reactionChamberStore.getDatabase() });
+        return;
+      }
+      if (source === 'chebi') {
+        const out = reactionChamberStore.importChebiEntity({
+          chebi_id: String(payload.chebi_id || ''),
+          name: String(payload.name || ''),
+          formula: String(payload.formula || ''),
+          charge: Number(payload.charge) || 0,
+          smiles: typeof payload.smiles === 'string' ? payload.smiles : null,
+          inchi: typeof payload.inchi === 'string' ? payload.inchi : null,
+          inchikey: typeof payload.inchikey === 'string' ? payload.inchikey : null,
+          url: String(payload.url || 'https://www.ebi.ac.uk/chebi/'),
+        });
+        res.json({ ...out, database: reactionChamberStore.getDatabase() });
+        return;
+      }
+      if (source === 'nist') {
+        const out = reactionChamberStore.importNistProperty({
+          nist_id: String(payload.nist_id || ''),
+          name: String(payload.name || ''),
+          formula: String(payload.formula || ''),
+          property_name: String(payload.property_name || ''),
+          numerical_value:
+            typeof payload.numerical_value === 'number' ? payload.numerical_value : null,
+          unit: String(payload.unit || ''),
+          phase: (['s', 'l', 'g', 'aq', 'unknown'].includes(String(payload.phase))
+            ? String(payload.phase)
+            : 'unknown') as 's' | 'l' | 'g' | 'aq' | 'unknown',
+          temperature_k: typeof payload.temperature_k === 'number' ? payload.temperature_k : null,
+          pressure_kpa: typeof payload.pressure_kpa === 'number' ? payload.pressure_kpa : null,
+          limitations: String(payload.limitations || ''),
+          url: String(payload.url || 'https://webbook.nist.gov/chemistry/'),
+        });
+        res.json({ ...out, database: reactionChamberStore.getDatabase() });
+        return;
+      }
+      if (source === 'rhea') {
+        const out = reactionChamberStore.importRheaReaction({
+          rhea_id: String(payload.rhea_id || ''),
+          equation: String(payload.equation || ''),
+          chebi_ids: Array.isArray(payload.chebi_ids) ? payload.chebi_ids.map(String) : [],
+          ec_numbers: Array.isArray(payload.ec_numbers) ? payload.ec_numbers.map(String) : [],
+          url: String(payload.url || 'https://www.rhea-db.org/'),
+        });
+        res.json({ ...out, database: reactionChamberStore.getDatabase() });
+        return;
+      }
+      if (source === 'ord') {
+        const rawJson = (payload.ord_json ?? payload) as Record<string, unknown>;
+        const datasetId =
+          typeof payload.dataset_id === 'string' ? payload.dataset_id : 'ORD-INGEST';
+        const out = reactionChamberStore.importOrdReactionPayload(rawJson, datasetId);
+        res.json({ ...out, database: reactionChamberStore.getDatabase() });
+        return;
+      }
+      res.status(400).json({ error: `Unsupported import source "${source}".` });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Import failed.' });
+    }
+  });
+
+  // ChemLab — Molecular Reaction Chamber (Part 03: Reaction Authoring, Validation, RBAC & Versioning)
+  app.get('/api/chem/reaction-chamber/authoring/auth/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const resolved = authoringAuth.resolveActor(req);
+    res.json({
+      role: resolved.role,
+      actor: resolved.actor,
+      authenticated: resolved.role !== 'VIEWER',
+      roles: authoringAuth.getConfigurationStatus(),
+    });
+  });
+
+  app.post('/api/chem/reaction-chamber/authoring/auth/setup', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const role = typeof req.body?.role === 'string' ? req.body.role : '';
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+    const actorName = typeof req.body?.actor === 'string' && req.body.actor.trim()
+      ? req.body.actor.trim().slice(0, 48)
+      : `chem-${role.toLowerCase()}`;
+    if (!['EDITOR', 'REVIEWER', 'ADMIN'].includes(role)) {
+      res.status(400).json({ error: 'Role must be EDITOR, REVIEWER, or ADMIN.' });
+      return;
+    }
+    const result = authoringAuth.setupInitialRolePasscode(
+      role as 'EDITOR' | 'REVIEWER' | 'ADMIN',
+      passcode
+    );
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    const issued = authoringAuth.issueToken(role as 'EDITOR' | 'REVIEWER' | 'ADMIN', actorName);
+    authoringStore.appendAudit({
+      actor: actorName,
+      role: role as 'EDITOR' | 'REVIEWER' | 'ADMIN',
+      action: 'auth_setup',
+      reaction_id: null,
+      version: null,
+      outcome: 'success',
+      detail: `Configured initial ${role} credentials and started session.`,
+    });
+    res.json({ token: issued.token, expiresAt: issued.expiresAt, role, actor: actorName });
+  });
+
+  app.post('/api/chem/reaction-chamber/authoring/auth/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const clientIp = `${req.ip || 'unknown'}:${String(req.body?.role || '')}`;
+    if (!authoringAuth.checkRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Too many login attempts. Please wait 15 minutes.' });
+      return;
+    }
+    const role = typeof req.body?.role === 'string' ? req.body.role : '';
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+    const actorName = typeof req.body?.actor === 'string' && req.body.actor.trim()
+      ? req.body.actor.trim().slice(0, 48)
+      : `chem-${role.toLowerCase()}`;
+
+    if (!['EDITOR', 'REVIEWER', 'ADMIN'].includes(role)) {
+      res.status(400).json({ error: 'Role must be EDITOR, REVIEWER, or ADMIN.' });
+      return;
+    }
+    const typedRole = role as 'EDITOR' | 'REVIEWER' | 'ADMIN';
+    if (!authoringAuth.isRoleConfigured(typedRole)) {
+      res.status(409).json({ error: `${typedRole} credentials not configured yet. Complete initial setup first.` });
+      return;
+    }
+    if (!authoringAuth.verifyRolePasscode(typedRole, passcode)) {
+      authoringStore.appendAudit({
+        actor: actorName,
+        role: typedRole,
+        action: 'auth_login',
+        reaction_id: null,
+        version: null,
+        outcome: 'denied',
+        detail: `Rejected invalid passcode for ${typedRole}.`,
+      });
+      res.status(401).json({ error: `Invalid ${typedRole} passcode.` });
+      return;
+    }
+    authoringAuth.resetRateLimit(clientIp);
+    const issued = authoringAuth.issueToken(typedRole, actorName);
+    authoringStore.appendAudit({
+      actor: actorName,
+      role: typedRole,
+      action: 'auth_login',
+      reaction_id: null,
+      version: null,
+      outcome: 'success',
+      detail: `Issued ${typedRole} authoring session.`,
+    });
+    res.json({ token: issued.token, expiresAt: issued.expiresAt, role: typedRole, actor: actorName });
+  });
+
+  app.post('/api/chem/reaction-chamber/authoring/auth/logout', (req, res) => {
+    const resolved = authoringAuth.resolveActor(req);
+    authoringAuth.revokeToken(authoringAuth.extractBearer(req));
+    if (resolved.role !== 'VIEWER') {
+      authoringStore.appendAudit({
+        actor: resolved.actor,
+        role: resolved.role,
+        action: 'auth_logout',
+        reaction_id: null,
+        version: null,
+        outcome: 'success',
+        detail: `Ended ${resolved.role} session.`,
+      });
+    }
+    res.json({ ok: true });
+  });
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/auth/manage-role',
+    authoringAuth.requireRole(['ADMIN']),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const role = typeof req.body?.role === 'string' ? req.body.role : '';
+      const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+      if (!['EDITOR', 'REVIEWER', 'ADMIN'].includes(role)) {
+        res.status(400).json({ error: 'Role must be EDITOR, REVIEWER, or ADMIN.' });
+        return;
+      }
+      const out = authoringAuth.setRolePasscodeAsAdmin(
+        role as 'EDITOR' | 'REVIEWER' | 'ADMIN',
+        passcode
+      );
+      if (!out.ok) {
+        res.status(400).json({ error: out.error });
+        return;
+      }
+      res.json({ ok: true, roles: authoringAuth.getConfigurationStatus() });
+    }
+  );
+
+  // Published packages endpoint for Part 02 learner viewport (never exposes unpublished drafts)
+  app.get('/api/chem/reaction-chamber/authoring/published', (_req, res) => {
+    res.json({
+      publishedMap: authoringStore.getPublishedPackagesMap(),
+      publishedIds: authoringStore.getPublishedReactionIds(),
+    });
+  });
+
+  // Authoring state scoped strictly to caller's verified server role
+  app.get('/api/chem/reaction-chamber/authoring/state', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const resolved = authoringAuth.resolveActor(req);
+    res.json({
+      role: resolved.role,
+      actor: resolved.actor,
+      ...authoringStore.getFullStateForRole(resolved.role),
+    });
+  });
+
+  const logUnauthorizedAuthoring = (pathStr: string, role: 'VIEWER' | 'EDITOR' | 'REVIEWER' | 'ADMIN') => {
+    authoringStore.appendAudit({
+      actor: role.toLowerCase(),
+      role,
+      action: 'unauthorized_access',
+      reaction_id: null,
+      version: null,
+      outcome: 'denied',
+      detail: `Blocked unauthorized access to ${pathStr} for role ${role}.`,
+    });
+  };
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages',
+    authoringAuth.requireRole(['EDITOR', 'ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const reactionName = typeof req.body?.reaction_name === 'string' ? req.body.reaction_name.trim() : '';
+      const reactionCode = typeof req.body?.reaction_code === 'string' ? req.body.reaction_code.trim() : '';
+      if (!reactionName || reactionName.length > 140) {
+        res.status(400).json({ error: 'reaction_name (1–140 chars) is required.' });
+        return;
+      }
+      const pkg = authoringStore.createDraft({
+        reaction_name: reactionName,
+        reaction_code: reactionCode,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      res.status(201).json({ package: pkg });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages/import-p1',
+    authoringAuth.requireRole(['EDITOR', 'ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const p1ReactionId = typeof req.body?.p1_reaction_id === 'string' ? req.body.p1_reaction_id : '';
+      const asNewCopy = Boolean(req.body?.as_new_copy);
+      const out = authoringStore.importFromP1Reaction({
+        p1ReactionId,
+        asNewCopy,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok || !out.pkg) {
+        res.status(404).json({ error: out.error });
+        return;
+      }
+      res.status(201).json({ package: out.pkg });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages/:authoringId/clone',
+    authoringAuth.requireRole(['EDITOR', 'ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const out = authoringStore.clonePackageToDraft({
+        authoringId: req.params.authoringId,
+        asNewReaction: Boolean(req.body?.as_new_reaction),
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok || !out.pkg) {
+        res.status(404).json({ error: out.error });
+        return;
+      }
+      res.status(201).json({ package: out.pkg });
+    }
+  );
+
+  app.put(
+    '/api/chem/reaction-chamber/authoring/packages/:authoringId',
+    authoringAuth.requireRole(['EDITOR', 'ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const patch = req.body?.package;
+      if (!patch || typeof patch !== 'object') {
+        res.status(400).json({ error: 'Missing package object payload.' });
+        return;
+      }
+      const out = authoringStore.updateDraft({
+        authoringId: req.params.authoringId,
+        patch,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok || !out.pkg) {
+        res.status(400).json({ error: out.error });
+        return;
+      }
+      res.json({ package: out.pkg });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages/:authoringId/validate',
+    authoringAuth.requireRole(['EDITOR', 'REVIEWER', 'ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const out = authoringStore.runValidation({
+        authoringId: req.params.authoringId,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok || !out.pkg) {
+        res.status(404).json({ error: out.error });
+        return;
+      }
+      res.json({ package: out.pkg, report: out.report });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages/:authoringId/submit',
+    authoringAuth.requireRole(['EDITOR', 'ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const out = authoringStore.submitForReview({
+        authoringId: req.params.authoringId,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok) {
+        res.status(400).json({ error: out.error, package: out.pkg });
+        return;
+      }
+      res.json({ package: out.pkg });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages/:authoringId/review',
+    authoringAuth.requireRole(['REVIEWER', 'ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const decision = req.body?.decision === 'approve' ? 'approve' : req.body?.decision === 'reject' ? 'reject' : null;
+      if (!decision) {
+        res.status(400).json({ error: 'decision must be "approve" or "reject".' });
+        return;
+      }
+      const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
+      const out = authoringStore.reviewRecord({
+        authoringId: req.params.authoringId,
+        decision,
+        notes,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok) {
+        res.status(400).json({ error: out.error, package: out.pkg });
+        return;
+      }
+      res.json({ package: out.pkg });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages/:authoringId/publish',
+    authoringAuth.requireRole(['ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const out = authoringStore.publishRecord({
+        authoringId: req.params.authoringId,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok) {
+        res.status(400).json({ error: out.error, package: out.pkg });
+        return;
+      }
+      res.json({
+        package: out.pkg,
+        database: reactionChamberStore.getDatabase(),
+        publishedMap: authoringStore.getPublishedPackagesMap(),
+      });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/packages/:authoringId/archive',
+    authoringAuth.requireRole(['ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const out = authoringStore.archiveRecord({
+        authoringId: req.params.authoringId,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok) {
+        res.status(404).json({ error: out.error });
+        return;
+      }
+      res.json({
+        package: out.pkg,
+        publishedMap: authoringStore.getPublishedPackagesMap(),
+      });
+    }
+  );
+
+  app.post(
+    '/api/chem/reaction-chamber/authoring/snapshots/:snapshotId/restore',
+    authoringAuth.requireRole(['ADMIN'], logUnauthorizedAuthoring),
+    (req, res) => {
+      const resolved = authoringAuth.resolveActor(req);
+      const out = authoringStore.restoreSnapshotAsDraft({
+        snapshotId: req.params.snapshotId,
+        actor: resolved.actor,
+        role: resolved.role,
+      });
+      if (!out.ok) {
+        res.status(404).json({ error: out.error });
+        return;
+      }
+      res.status(201).json({ package: out.pkg });
+    }
+  );
 
   // Biology Lab – Protein Lab Adapters (RCSB PDB, AlphaFold DB, UniProt)
   app.get('/api/bio/protein/search', async (req, res) => {
