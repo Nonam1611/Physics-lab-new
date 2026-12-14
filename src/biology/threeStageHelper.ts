@@ -1,65 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  createStudioEnvironment,
+  detectSoftwareGl,
+  disposeObject3DTree,
+} from '../shared/threeUtils';
 import { createStagePlinthTexture } from './bioProceduralTextures';
 
-let cachedSoftwareGl: boolean | null = null;
-
-export function detectSoftwareGl(): boolean {
-  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) {
-      cachedSoftwareGl = true;
-      return true;
-    }
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    return cachedSoftwareGl;
-  } catch {
-    cachedSoftwareGl = true;
-    return true;
-  }
-}
-
-function disposeTexIfNotCached(tex: THREE.Texture | null | undefined) {
-  if (tex && !tex.userData?.__cached) {
-    tex.dispose();
-  }
-}
-
-function disposeMaterial(mat: THREE.Material) {
-  if (mat.userData?.__cached) return;
-  const std = mat as THREE.MeshStandardMaterial;
-  disposeTexIfNotCached(std.map);
-  disposeTexIfNotCached(std.bumpMap);
-  disposeTexIfNotCached(std.normalMap);
-  disposeTexIfNotCached(std.roughnessMap);
-  disposeTexIfNotCached(std.metalnessMap);
-  disposeTexIfNotCached(std.emissiveMap);
-  disposeTexIfNotCached(std.alphaMap);
-  mat.dispose();
-}
-
-export function disposeObjectTree(root: THREE.Object3D) {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.geometry && !mesh.geometry.userData?.__cached) {
-      mesh.geometry.dispose();
-    }
-    if (mesh.material) {
-      if (Array.isArray(mesh.material)) {
-        mesh.material.forEach((m) => disposeMaterial(m));
-      } else {
-        disposeMaterial(mesh.material);
-      }
-    }
-  });
-}
+export { detectSoftwareGl };
+export const disposeObjectTree = disposeObject3DTree;
 
 export function tagPartHierarchy(
   root: THREE.Object3D,
@@ -217,19 +166,12 @@ export function createBioStudioStage(
   scene.background = new THREE.Color('#040814');
   scene.fog = new THREE.FogExp2('#040814', 0.015);
 
-  let envTarget: THREE.WebGLRenderTarget | null = null;
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    envTarget = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
+  const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
+  if (envTexture) {
+    scene.environment = envTexture;
     if ('environmentIntensity' in scene) {
       (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.72;
     }
-    roomEnv.dispose();
-    pmrem.dispose();
-  } catch {
-    // non-fatal fallback
   }
 
   const camera = new THREE.PerspectiveCamera(opts.fov ?? 42, initW / initH, 0.1, 140);

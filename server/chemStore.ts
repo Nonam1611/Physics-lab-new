@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
 import { getElementByAtomicNumber } from '../src/chemistry/elements.ts';
@@ -13,14 +13,36 @@ import type {
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'chem-models.json');
+const MAX_STORED_MODELS = 200;
+
+type StoredMolecularModelEntity = SavedMolecularModelEntity & {
+  owner_key_hash?: string;
+};
 
 interface ChemDbPayload {
   version: 1;
-  models: SavedMolecularModelEntity[];
+  models: StoredMolecularModelEntity[];
+}
+
+function hashClientKey(clientKey: string): string {
+  return createHash('sha256').update(clientKey).digest('hex');
+}
+
+function matchesClientKey(storedHash: string | undefined, clientKey: string | undefined): boolean {
+  if (!storedHash || !clientKey || clientKey.length < 16) return false;
+  const candidate = Buffer.from(hashClientKey(clientKey), 'hex');
+  const expected = Buffer.from(storedHash, 'hex');
+  if (candidate.length !== expected.length) return false;
+  return timingSafeEqual(candidate, expected);
+}
+
+function toPublicModel(entity: StoredMolecularModelEntity): SavedMolecularModelEntity {
+  const { owner_key_hash: _omit, ...rest } = entity;
+  return rest;
 }
 
 export class ChemModelStore {
-  private models: SavedMolecularModelEntity[] = [];
+  private models: StoredMolecularModelEntity[] = [];
 
   constructor() {
     this.ensureLoaded();
@@ -48,19 +70,20 @@ export class ChemModelStore {
       mkdirSync(DATA_DIR, { recursive: true });
     }
     const payload: ChemDbPayload = { version: 1, models: this.models };
-    const tmpPath = `${STORE_PATH}.tmp`;
-    writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
+    const tmpPath = `${STORE_PATH}.${process.pid}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
     renameSync(tmpPath, STORE_PATH);
   }
 
   list(): SavedMolecularModelEntity[] {
-    return [...this.models].sort(
-      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-    );
+    return [...this.models]
+      .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+      .map(toPublicModel);
   }
 
   getById(id: string): SavedMolecularModelEntity | null {
-    return this.models.find((m) => m.id === id) ?? null;
+    const found = this.models.find((m) => m.id === id);
+    return found ? toPublicModel(found) : null;
   }
 
   save(input: {
@@ -72,48 +95,68 @@ export class ChemModelStore {
     generator_version: string;
     formula?: string;
     atomCount?: number;
-  }): SavedMolecularModelEntity {
+    clientKey?: string;
+    isAdmin?: boolean;
+  }): { ok: true; model: SavedMolecularModelEntity } | { ok: false; status: number; error: string } {
     const now = new Date().toISOString();
     const safeName = input.name.trim().slice(0, 120) || 'Mô hình phân tử';
+    const safeModelType = input.model_type.trim().slice(0, 64) || 'molecule_3d';
+    const safeGenerator = input.generator_version.trim().slice(0, 48) || '1.0.0';
     const existingIdx = input.id ? this.models.findIndex((m) => m.id === input.id) : -1;
 
     if (existingIdx >= 0) {
       const prev = this.models[existingIdx];
-      const updated: SavedMolecularModelEntity = {
+      const authorized =
+        Boolean(input.isAdmin) ||
+        matchesClientKey(prev.owner_key_hash, input.clientKey);
+      if (!authorized) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Không có quyền ghi đè mô hình thuộc không gian làm việc khác.',
+        };
+      }
+      const updated: StoredMolecularModelEntity = {
         ...prev,
         name: safeName,
-        model_type: input.model_type,
+        model_type: safeModelType,
         configuration_json: input.configuration_json,
         scene_data_json: input.scene_data_json,
-        generator_version: input.generator_version,
+        generator_version: safeGenerator,
         formula: input.formula ?? prev.formula,
         atomCount: input.atomCount ?? prev.atomCount,
         updated_at: now,
       };
       this.models[existingIdx] = updated;
       this.persist();
-      return updated;
+      return { ok: true, model: toPublicModel(updated) };
     }
 
-    const created: SavedMolecularModelEntity = {
+    const ownerKeyHash =
+      input.clientKey && input.clientKey.length >= 16 ? hashClientKey(input.clientKey) : undefined;
+    const created: StoredMolecularModelEntity = {
       id: `mol_${randomUUID().slice(0, 10)}`,
       name: safeName,
-      model_type: input.model_type,
+      model_type: safeModelType,
       configuration_json: input.configuration_json,
       scene_data_json: input.scene_data_json,
-      generator_version: input.generator_version,
+      generator_version: safeGenerator,
       formula: input.formula,
       atomCount: input.atomCount,
+      owner_key_hash: ownerKeyHash,
       created_at: now,
       updated_at: now,
     };
     this.models.unshift(created);
+    if (this.models.length > MAX_STORED_MODELS) {
+      this.models.length = MAX_STORED_MODELS;
+    }
     this.persist();
-    return created;
+    return { ok: true, model: toPublicModel(created) };
   }
 
-  duplicate(id: string): SavedMolecularModelEntity | null {
-    const source = this.getById(id);
+  duplicate(id: string, clientKey?: string): SavedMolecularModelEntity | null {
+    const source = this.models.find((m) => m.id === id);
     if (!source) return null;
     const now = new Date().toISOString();
     let nextSceneJson = source.scene_data_json;
@@ -127,27 +170,44 @@ export class ChemModelStore {
     } catch {
       // keep raw
     }
-    const copy: SavedMolecularModelEntity = {
+    const copy: StoredMolecularModelEntity = {
       ...source,
       id: `mol_${randomUUID().slice(0, 10)}`,
       name: `${source.name} (Bản sao)`,
       scene_data_json: nextSceneJson,
+      owner_key_hash:
+        clientKey && clientKey.length >= 16 ? hashClientKey(clientKey) : undefined,
       created_at: now,
       updated_at: now,
     };
     this.models.unshift(copy);
+    if (this.models.length > MAX_STORED_MODELS) {
+      this.models.length = MAX_STORED_MODELS;
+    }
     this.persist();
-    return copy;
+    return toPublicModel(copy);
   }
 
-  delete(id: string): boolean {
-    const before = this.models.length;
-    this.models = this.models.filter((m) => m.id !== id);
-    if (this.models.length !== before) {
-      this.persist();
-      return true;
+  delete(
+    id: string,
+    clientKey?: string,
+    isAdmin = false
+  ): { ok: true } | { ok: false; status: number; error: string } {
+    const target = this.models.find((m) => m.id === id);
+    if (!target) {
+      return { ok: false, status: 404, error: 'Không tìm thấy mô hình cần xoá.' };
     }
-    return false;
+    const authorized = isAdmin || matchesClientKey(target.owner_key_hash, clientKey);
+    if (!authorized) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Không có quyền xoá mô hình thuộc không gian làm việc khác.',
+      };
+    }
+    this.models = this.models.filter((m) => m.id !== id);
+    this.persist();
+    return { ok: true };
   }
 }
 

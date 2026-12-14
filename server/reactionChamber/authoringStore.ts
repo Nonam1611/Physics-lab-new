@@ -80,7 +80,7 @@ export class ReactionAuthoringStore {
       mkdirSync(dir, { recursive: true });
     }
     const tmp = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(target, null, 2), 'utf8');
+    writeFileSync(tmp, JSON.stringify(target, null, 2), { encoding: 'utf8', mode: 0o600 });
     renameSync(tmp, this.filePath);
   }
 
@@ -108,6 +108,9 @@ export class ReactionAuthoringStore {
       note,
       package_snapshot: JSON.parse(JSON.stringify(pkg)) as ReactionAuthoringPackage,
     });
+    if (this.state.snapshots.length > 120) {
+      this.state.snapshots = this.state.snapshots.slice(0, 120);
+    }
   }
 
   getFullStateForRole(role: AuthoringRole): {

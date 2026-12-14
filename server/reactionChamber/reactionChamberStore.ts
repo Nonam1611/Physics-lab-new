@@ -46,6 +46,27 @@ import { searchRheaAdapter } from './adapters/rheaAdapter.ts';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'reaction-chamber-db.json');
 
+const ALLOWED_SOURCE_HOSTS = new Set([
+  'pubchem.ncbi.nlm.nih.gov',
+  'www.ebi.ac.uk',
+  'webbook.nist.gov',
+  'www.rhea-db.org',
+  'open-reaction-database.org',
+  'client.open-reaction-database.org',
+]);
+
+function sanitizeExternalSourceUrl(rawUrl: string, fallbackUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'https:' && ALLOWED_SOURCE_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return parsed.toString();
+    }
+  } catch {
+    // fall back to safe canonical source URL
+  }
+  return fallbackUrl;
+}
+
 export class ReactionChamberStore {
   private db: ReactionChamberDatabase;
   private filePath: string;
@@ -88,8 +109,11 @@ export class ReactionChamberStore {
       mkdirSync(dir, { recursive: true });
     }
     target.updated_at = new Date().toISOString();
+    if (target.ambiguous_matches.length > 50) {
+      target.ambiguous_matches = target.ambiguous_matches.slice(0, 50);
+    }
     const tmp = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(target, null, 2), 'utf8');
+    writeFileSync(tmp, JSON.stringify(target, null, 2), { encoding: 'utf8', mode: 0o600 });
     renameSync(tmp, this.filePath);
   }
 
@@ -418,6 +442,9 @@ export class ReactionChamberStore {
       };
     }
 
+    if (this.db.compounds.length >= 250) {
+      throw new Error('Reaction Chamber compound capacity limit (250) reached.');
+    }
     this.db.compounds.push(compound);
     this.db.structures.push(structure);
     this.db.scientific_properties.push(...properties);
@@ -496,19 +523,20 @@ export class ReactionChamberStore {
     const start = Date.now();
     const now = new Date().toISOString();
     const parsed = parseChemicalFormulaScientific(input.formula);
-    const numId = input.chebi_id.replace(/^CHEBI:/i, '');
+    const numId = input.chebi_id.replace(/^CHEBI:/i, '').replace(/[^A-Za-z0-9_-]/g, '_');
     const sourceId = `src_chebi_${numId}`;
+    const safeUrl = sanitizeExternalSourceUrl(input.url, 'https://www.ebi.ac.uk/chebi/');
     const ds: DataSource = {
       source_id: sourceId,
       source_name: `ChEBI · ${input.chebi_id}`,
       source_type: 'chebi',
-      source_url: input.url,
+      source_url: safeUrl,
       external_record_id: input.chebi_id,
       license: 'CC BY 4.0 (EMBL-EBI ChEBI)',
       attribution: `EMBL-EBI ChEBI curated entity ${input.chebi_id} (${input.name}).`,
       retrieved_at: now,
       dataset_version: 'ChEBI OLS4 REST',
-      original_record_reference: input.url,
+      original_record_reference: safeUrl,
     };
     mergeDataSource(this.db, ds);
 
@@ -562,6 +590,9 @@ export class ReactionChamberStore {
       created_at: now,
       updated_at: now,
     };
+    if (this.db.compounds.length >= 250) {
+      throw new Error('Reaction Chamber compound capacity limit (250) reached.');
+    }
     this.db.compounds.push(cmp);
 
     const sp: ChemicalSpecies = {
@@ -611,17 +642,18 @@ export class ReactionChamberStore {
     const start = Date.now();
     const now = new Date().toISOString();
     const sourceId = `src_nist_${input.nist_id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+    const safeUrl = sanitizeExternalSourceUrl(input.url, 'https://webbook.nist.gov/chemistry/');
     mergeDataSource(this.db, {
       source_id: sourceId,
       source_name: `NIST Chemistry WebBook · ${input.nist_id}`,
       source_type: 'nist',
-      source_url: input.url,
+      source_url: safeUrl,
       external_record_id: input.nist_id,
       license: 'U.S. Government / NIST SRD 69',
       attribution: `NIST Chemistry WebBook (SRD 69) entry for ${input.name} (${input.nist_id}).`,
       retrieved_at: now,
       dataset_version: 'NIST SRD 69',
-      original_record_reference: input.url,
+      original_record_reference: safeUrl,
     });
 
     const matchedCompound = findExistingCompoundMatch(this.db, {
@@ -648,6 +680,9 @@ export class ReactionChamberStore {
       confidence_status: 'REFERENCE',
     };
 
+    if (this.db.scientific_properties.length >= 400) {
+      throw new Error('Reaction Chamber scientific property capacity limit (400) reached.');
+    }
     this.db.scientific_properties.push(prop);
     this.appendLog({
       source: 'nist',
@@ -675,19 +710,20 @@ export class ReactionChamberStore {
   }): { imported: boolean; deduplicated: boolean; reaction: ChemicalReaction; message: string } {
     const start = Date.now();
     const now = new Date().toISOString();
-    const numId = input.rhea_id.replace(/^RHEA:/i, '');
+    const numId = input.rhea_id.replace(/^RHEA:/i, '').replace(/[^A-Za-z0-9_-]/g, '_');
     const sourceId = `src_rhea_${numId}`;
+    const safeUrl = sanitizeExternalSourceUrl(input.url, 'https://www.rhea-db.org/');
     mergeDataSource(this.db, {
       source_id: sourceId,
       source_name: `Rhea Biochemical Reaction · ${input.rhea_id}`,
       source_type: 'rhea',
-      source_url: input.url,
+      source_url: safeUrl,
       external_record_id: input.rhea_id,
       license: 'CC BY 4.0 (SIB Swiss Institute of Bioinformatics)',
       attribution: `Rhea database of biochemical reactions (${input.rhea_id}).`,
       retrieved_at: now,
       dataset_version: 'Rhea REST',
-      original_record_reference: input.url,
+      original_record_reference: safeUrl,
     });
 
     const existing = this.db.reactions.find(
@@ -749,6 +785,9 @@ export class ReactionChamberStore {
       equation_validation_status: 'WARNING',
     };
 
+    if (this.db.reactions.length >= 200) {
+      throw new Error('Reaction Chamber reaction capacity limit (200) reached.');
+    }
     this.db.reactions.push(rxn);
     this.db.equations.push(eq);
 
@@ -962,6 +1001,9 @@ export class ReactionChamberStore {
       equation_validation_status: 'WARNING',
     };
 
+    if (this.db.reactions.length >= 200) {
+      throw new Error('Reaction Chamber reaction capacity limit (200) reached.');
+    }
     this.db.reactions.push(rxn);
     this.db.participants.push(...createdParts);
     this.db.conditions.push(cond);

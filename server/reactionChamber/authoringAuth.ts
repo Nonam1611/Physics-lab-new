@@ -46,7 +46,7 @@ const ROLE_ORDER: Record<AuthoringRole, number> = {
 export class AuthoringAuthManager {
   private authFilePath: string;
   private signingKey: Buffer;
-  private revokedJtis = new Set<string>();
+  private revokedJtis = new Map<string, number>();
   private rateLimits = new Map<string, RateBucket>();
 
   constructor(dataDir = path.resolve(process.cwd(), 'data')) {
@@ -157,10 +157,24 @@ export class AuthoringAuthManager {
     return { ok: true };
   }
 
+  private pruneRateLimits(now: number): void {
+    for (const [key, b] of this.rateLimits.entries()) {
+      if (now > b.resetAt) this.rateLimits.delete(key);
+    }
+    while (this.rateLimits.size >= 2000) {
+      const oldest = this.rateLimits.keys().next().value;
+      if (!oldest) break;
+      this.rateLimits.delete(oldest);
+    }
+  }
+
   checkRateLimit(clientKey: string): boolean {
     const now = Date.now();
     const bucket = this.rateLimits.get(clientKey);
     if (!bucket || now > bucket.resetAt) {
+      if (this.rateLimits.size >= 1500) {
+        this.pruneRateLimits(now);
+      }
       this.rateLimits.set(clientKey, { count: 1, resetAt: now + 15 * 60_000 });
       return true;
     }
@@ -243,7 +257,13 @@ export class AuthoringAuthManager {
   revokeToken(token: string | undefined): void {
     const claims = this.verifyToken(token);
     if (claims) {
-      this.revokedJtis.add(claims.jti);
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (this.revokedJtis.size >= 1000) {
+        for (const [jti, exp] of this.revokedJtis.entries()) {
+          if (nowSec >= exp) this.revokedJtis.delete(jti);
+        }
+      }
+      this.revokedJtis.set(claims.jti, claims.exp);
     }
   }
 

@@ -12,6 +12,7 @@ type VercelRes = ServerResponse & {
 
 function sendJson(res: VercelRes, statusCode: number, body: unknown): void {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
   if (typeof res.status === 'function') {
     const next = res.status(statusCode);

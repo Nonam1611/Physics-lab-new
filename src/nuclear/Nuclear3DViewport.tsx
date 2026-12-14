@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  createStudioEnvironment,
+  detectSoftwareGl,
+  disposeObject3DTree,
+} from '../shared/threeUtils';
 import type {
   CameraPreset,
   LayerId,
@@ -33,19 +37,6 @@ const _tmpVec = new THREE.Vector3();
 const _tmpTarget = new THREE.Vector3();
 const _tmpColor = new THREE.Color();
 
-function detectSoftwareGl(canvas: HTMLCanvasElement): boolean {
-  try {
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
 function tagComponentTree(root: THREE.Object3D, componentId: string, layer: LayerId) {
   root.traverse((obj) => {
     obj.userData.componentId = componentId;
@@ -53,19 +44,7 @@ function tagComponentTree(root: THREE.Object3D, componentId: string, layer: Laye
   });
 }
 
-function disposeGroup(group: THREE.Object3D) {
-  group.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) mesh.geometry.dispose();
-    if (mesh.material) {
-      if (Array.isArray(mesh.material)) {
-        mesh.material.forEach((m) => m.dispose());
-      } else {
-        mesh.material.dispose();
-      }
-    }
-  });
-}
+const disposeGroup = disposeObject3DTree;
 
 export function Nuclear3DViewport({
   snapshot,
@@ -110,8 +89,7 @@ export function Nuclear3DViewport({
     const container = mountRef.current;
     if (!container) return;
 
-    const probeCanvas = document.createElement('canvas');
-    const isSoftwareGl = detectSoftwareGl(probeCanvas);
+    const isSoftwareGl = detectSoftwareGl();
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -144,20 +122,13 @@ export function Nuclear3DViewport({
     scene.background = new THREE.Color('#040814');
     scene.fog = new THREE.FogExp2('#040814', 0.022);
 
-    // Procedural Studio Environment (RoomEnvironment)
-    let envTarget: THREE.WebGLRenderTarget | null = null;
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      envTarget = pmrem.fromScene(roomEnv, 0.04);
-      scene.environment = envTarget.texture;
+    // Procedural Studio Environment (skipped on software WebGL to reduce frame latency)
+    const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
+    if (envTexture) {
+      scene.environment = envTexture;
       if ('environmentIntensity' in scene) {
         (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.6;
       }
-      roomEnv.dispose();
-      pmrem.dispose();
-    } catch {
-      // non-fatal fallback
     }
 
     const camera = new THREE.PerspectiveCamera(44, initW / initH, 0.1, 120);

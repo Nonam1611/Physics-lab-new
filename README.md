@@ -1,33 +1,33 @@
-# Physics Lab 2D — Phòng Thí Nghiệm Cơ Học & Vật Lý Tương Tác
+# Physics Lab, Chemistry Lab & Biology Lab — Nền Tảng Mô Phỏng Khoa Học 2D & 3D
 
-Ứng dụng mô phỏng vật lý 2D song ngữ (**Tiếng Việt / English**) chạy hoàn toàn phía trình duyệt (client-side), cung cấp **121 mô hình thí nghiệm tương tác**, **14 công cụ vector**, **10 công cụ phân tích đồ thị**, bộ kiểm định tự động **121/121 mô hình**, và **Sổ tay thí nghiệm** lưu cục bộ trên `localStorage`.
+Ứng dụng mô phỏng khoa học song ngữ (**Tiếng Việt / English**) chạy trên kiến trúc **React 19 + Vite SPA + Express API Server**, cung cấp **142 mô hình vật lý tương tác**, các phân hệ chuyên sâu **Mechanics / EM / CFD / N-Body / FEA**, **Chemistry Lab 3D** (Phân tử VSEPR, Nguyên tử, Orbital, Thế giới Vi mô, Buồng Phản ứng 2.5D), **Hạt nhân / Bức xạ / Quark**, **Biology & Protein Lab 3D**, **10 công cụ phân tích đồ thị**, bộ kiểm định tự động toàn thư viện và **Sổ tay thí nghiệm** cục bộ.
 
 ---
 
 ## Tính năng chính
 
-- **121 mô hình mô phỏng (12 chủ đề)**: Động học 1D/2D, Chuyển động ném & quỹ đạo, Định luật Newton & Động lực học, Công & Bảo toàn năng lượng, Va chạm & Động lượng, Dao động & Sóng cơ, Chất lưu, Nhiệt động lực học, Điện từ học, Mạch điện xoay chiều RLC, Quang hình & Giao thoa sóng, và Thiên văn / Quỹ đạo hấp dẫn.
+- **142 mô hình Vật lý (12 chủ đề)**: Động học 1D/2D, Chuyển động ném & quỹ đạo, Định luật Newton & Động lực học, Công & Bảo toàn năng lượng, Va chạm & Động lượng, Dao động & Sóng cơ, Chất lưu, Nhiệt động lực học, Điện từ học, Mạch điện xoay chiều RLC, Quang hình & Giao thoa sóng, và Thiên văn / Quỹ đạo hấp dẫn.
 - **Bộ giải số RK4 & Kiểm định giải tích**: Tích phân số Runge-Kutta bậc 4 theo bước thời gian, vẽ quỹ đạo, hiển thị đồng thời vector vận tốc / gia tốc / lực / phản lực **kèm vector thành phần nét đứt** (`vₓ, vᵧ, Pₓ, Pᵧ, F_dh, ...`), nhập trực tiếp tham số đầu vào tuỳ chọn, chú thích đại lượng SI & bảng đối chiếu sai số giải tích.
-- **14 Công cụ Vector (`#/vectors`)**: Tổng hợp, phân tích thành phần, tích vô hướng, tích có hướng 2D, động lượng, hợp lực trên mặt phẳng nghiêng, v.v.
+- **Phân hệ Mô phỏng Chuyên sâu**: Mechanics Lab (`#/mechanics`), Điện Từ học (`#/em`), CFD Navier–Stokes 2D (`#/cfd`), N-Body (`#/nbody`), FEA (`#/fea`), Chemistry Lab (`#/chemistry`), Buồng Phản ứng 2.5D (`#/chemistry/reaction-chamber`), Nuclear/Radiation/Quark, và Biology & Protein Explorer 3D (`#/biology`).
 - **10 Công cụ Đồ thị (`#/graphs`)**: Độ dốc cát tuyến, diện tích dưới đường cong (tích phân số), đồ thị pha, phân tích hồi quy và dao động.
-- **Kiểm định toàn bộ 121 mô hình (`#/validation`)**: Chạy kiểm tra tính hữu hạn, biên tọa độ, độ nhạy tham số và sai số giải tích cho toàn bộ thư viện mô hình.
-- **Sổ tay thí nghiệm (`#/notebook`) & Xuất CSV**: Lưu bộ tham số, kết quả tóm tắt và xuất dữ liệu mẫu `.csv` trực tiếp trên trình duyệt.
+- **Kiểm định toàn bộ 142 mô hình (`#/validation`)**: Chạy kiểm tra tính hữu hạn, biên tọa độ, độ nhạy tham số và sai số giải tích cho toàn bộ thư viện mô hình.
+- **Sổ tay thí nghiệm & Xuất dữ liệu**: Lưu bộ tham số, kết quả tóm tắt (`localStorage`) và xuất dữ liệu `.csv` / mô hình 3D trực tiếp trên trình duyệt.
 - **Song ngữ VI / EN**: Chuyển đổi ngôn ngữ tức thì trên toàn bộ giao diện và tài liệu công thức.
 
 ---
 
 ## Công nghệ sử dụng
 
-- **React 19** + **TypeScript**
-- **Vite** + **Tailwind CSS v4**
-- **Lucide React** (biểu tượng giao diện)
-- Định tuyến SPA dạng hash (`#/sims/...`, `#/vectors`, `#/graphs`, `#/validation`, `#/notebook`, `#/dashboard`) giúp triển khai dễ dàng trên mọi dịch vụ static hosting (GitHub Pages, Vercel, Netlify, Cloudflare Pages).
+- **React 19** + **TypeScript** + **Three.js**
+- **Express** (`server.ts`) + **Vite** + **Tailwind CSS v4**
+- **Lucide React** + **Radix UI**
+- Định tuyến SPA dạng hash (`#/sims/...`, `#/graphs`, `#/validation`, `#/chemistry/...`, `#/biology/...`, `#/dashboard`).
 
 ---
 
 ## Bảo mật & Quyền riêng tư
 
-- **100% Client-side**: Mọi tính toán vật lý đều chạy trực tiếp trên trình duyệt người dùng, không gọi backend bên ngoài và **không cần API key hay biến môi trường bí mật**.
+- **API Proxy bảo mật phía server**: Các truy vấn tra cứu hoá học / sinh học công cộng (PubChem, RCSB PDB, MolView) đi qua các tuyến Express server với danh sách tên miền cho phép (allowlist), giới hạn tần suất (rate limit), kiểm tra sở hữu mô hình đã lưu theo khóa trình duyệt (`X-Chem-Client-Key`), và xác thực quyền quản trị cho các thao tác hệ thống.
 - **Lưu trữ cục bộ**: Dữ liệu sổ tay thí nghiệm và lịch sử mô hình gần đây chỉ lưu trong `localStorage` của trình duyệt người dùng.
 - File `.gitignore` đã cấu hình sẵn để loại trừ `node_modules/`, `dist/`, `.vite/`, `.env*` (trừ `.env.example`), log và tệp cấu hình IDE.
 

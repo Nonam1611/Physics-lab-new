@@ -150,10 +150,10 @@ export function RadiationInteractionPage() {
     let rafId = 0;
     let lastTs = performance.now();
     const step = (now: number) => {
-      const dt = Math.min(0.1, (now - lastTs) / 1000);
+      const dt = Math.max(0, Math.min(0.1, (now - lastTs) / 1000));
       lastTs = now;
       setTimelineProgress((prev) => {
-        const next = prev + dt * 0.28 * playbackSpeed;
+        const next = Math.max(0, prev + dt * 0.28 * playbackSpeed);
         if (next >= 1) {
           setIsPlaying(false);
           return 1;
@@ -291,7 +291,7 @@ export function RadiationInteractionPage() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Primary Navigation Tabs */}
-            <div className="inline-flex rounded-xl border border-cyan-500/25 bg-[#0A1224] p-1">
+            <div className="flex w-full flex-wrap gap-1 rounded-xl border border-cyan-500/25 bg-[#0A1224] p-1 sm:w-auto">
               <button
                 type="button"
                 onClick={() => setActiveTab('studio')}
@@ -329,6 +329,14 @@ export function RadiationInteractionPage() {
                 <span>{isEn ? 'Validation & Benchmark' : 'Kiểm chứng & Benchmark'}</span>
               </button>
             </div>
+
+            <a
+              href="#/chemistry/radiation/quarks"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-violet-400/40 bg-violet-500/15 px-3 text-xs font-medium text-violet-200 hover:bg-violet-500/25 hover:text-violet-100 whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+              <span>{isEn ? 'Quark & QCD Lab' : 'Vật lý Quark & QCD'}</span>
+            </a>
 
             {activeTab === 'studio' && (
               <button
@@ -411,6 +419,18 @@ export function RadiationInteractionPage() {
                       <span className="text-slate-500">mc²: </span>
                       <span className="text-slate-200">{activeParticle.restEnergyMeV.toFixed(2)}</span>
                     </div>
+                  </div>
+                  <div className="mt-2 border-t border-white/5 pt-2">
+                    <a
+                      href="#/chemistry/radiation/quarks?tab=bridge"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-violet-300 hover:text-violet-200"
+                    >
+                      <span>
+                        {isEn
+                          ? 'Inspect quark/QCD substructure bridge →'
+                          : 'Xem cấu trúc quark & QCD liên quan →'}
+                      </span>
+                    </a>
                   </div>
                 </div>
 
@@ -758,6 +778,8 @@ export function RadiationInteractionPage() {
                   <button
                     type="button"
                     onClick={handleResetTimeline}
+                    title={isEn ? 'Reset timeline' : 'Đặt lại tiến trình'}
+                    aria-label={isEn ? 'Reset timeline' : 'Đặt lại tiến trình'}
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-cyan-500/25 bg-[#040814] px-2.5 text-xs text-slate-300 hover:border-cyan-400 whitespace-nowrap"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />

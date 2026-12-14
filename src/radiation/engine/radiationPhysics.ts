@@ -230,15 +230,9 @@ export function sampleComptonKleinNishina(
     const r3 = rng();
     if (r1 <= (1 + 2 * alpha) / (1 + 2 * alpha + 9)) {
       const candidate = 1 + 2 * alpha * r2;
-      const t = (1 - candidate) / alpha; // cosTheta - 1
-      const g =
-        0.5 *
-        ((1 + t) * (1 + t) +
-          1 / candidate -
-          (1 - (1 + t) * (1 + t)) / candidate);
-      // Standard Kahn acceptance
+      // Standard Kahn Branch 1 acceptance: 4*(1/x - 1/x^2), max = 1 at x = 2
       const rejectProb = 4 * (1 / candidate - 1 / (candidate * candidate));
-      if (r3 <= Math.max(0, Math.min(1, rejectProb)) || g > 0.99) {
+      if (r3 <= Math.max(0, Math.min(1, rejectProb))) {
         x = candidate;
         break;
       }

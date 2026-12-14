@@ -44,17 +44,57 @@ async function startServer() {
   const authoringAuth = new AuthoringAuthManager();
   const authoringStore = new ReactionAuthoringStore(reactionChamberStore);
 
+  const publicLimiterBuckets = new Map<string, { count: number; resetAt: number }>();
+  const checkPublicRateLimit = (
+    key: string,
+    maxRequests: number,
+    windowMs: number
+  ): boolean => {
+    const now = Date.now();
+    const bucket = publicLimiterBuckets.get(key);
+    if (!bucket || now > bucket.resetAt) {
+      if (publicLimiterBuckets.size >= 3000) {
+        for (const [k, b] of publicLimiterBuckets.entries()) {
+          if (now > b.resetAt) publicLimiterBuckets.delete(k);
+        }
+        while (publicLimiterBuckets.size >= 3000) {
+          const oldest = publicLimiterBuckets.keys().next().value;
+          if (!oldest) break;
+          publicLimiterBuckets.delete(oldest);
+        }
+      }
+      publicLimiterBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return true;
+    }
+    if (bucket.count >= maxRequests) return false;
+    bucket.count++;
+    return true;
+  };
+
+  const rateLimitMiddleware =
+    (scope: string, maxRequests: number, windowMs = 60_000) =>
+    (req: express.Request, res: express.Response, next: express.NextFunction) => {
+      const ip = req.ip || 'unknown';
+      if (!checkPublicRateLimit(`${scope}:${ip}`, maxRequests, windowMs)) {
+        res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.' });
+        return;
+      }
+      next();
+    };
+
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '256kb' }));
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
 
   // Public privacy-conscious runtime telemetry ingest (module A5)
-  app.post('/api/telemetry/ingest', (req, res) => {
+  app.post('/api/telemetry/ingest', rateLimitMiddleware('telemetry', 90, 60_000), (req, res) => {
     const records = store.getRecords();
     const sanitized = sanitizeTelemetryPayload(req.body, (modelId) => {
       const rec = records[modelId];
@@ -91,7 +131,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/alpha/auth/setup', (req, res) => {
+  app.post('/api/alpha/auth/setup', rateLimitMiddleware('alpha_setup', 10, 15 * 60_000), (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
     const result = auth.setupInitialPasscode(passcode);
@@ -152,6 +192,7 @@ async function startServer() {
   });
 
   app.post('/api/alpha/auth/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     auth.revokeToken(auth.extractBearer(req));
     res.json({ ok: true });
   });
@@ -334,7 +375,11 @@ async function startServer() {
   adminRouter.post('/verify-batch', (req, res) => {
     const body = req.body ?? {};
     const kind = body.kind === 'changed' ? 'changed' : 'batch';
-    const modelIds = Array.isArray(body.modelIds) ? (body.modelIds as string[]) : undefined;
+    const modelIds = Array.isArray(body.modelIds)
+      ? (body.modelIds as unknown[])
+          .filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64)
+          .slice(0, 200)
+      : undefined;
     const runOptions = {
       enableBeta: typeof body.enableBeta === 'boolean' ? body.enableBeta : undefined,
       repeatRuns:
@@ -507,7 +552,19 @@ async function startServer() {
     res.json({ model });
   });
 
-  app.post('/api/chem/models', chemJsonParser, (req, res) => {
+  const extractChemClientKey = (req: express.Request): string | undefined => {
+    const raw = req.headers['x-chem-client-key'];
+    return typeof raw === 'string' && raw.length >= 16 && raw.length <= 128 ? raw : undefined;
+  };
+
+  const isAnyAdminCaller = (req: express.Request): boolean => {
+    const bearer = auth.extractBearer(req);
+    if (auth.verifyToken(bearer)) return true;
+    const authoringClaims = authoringAuth.verifyToken(authoringAuth.extractBearer(req));
+    return authoringClaims?.role === 'ADMIN';
+  };
+
+  app.post('/api/chem/models', rateLimitMiddleware('chem_models_write', 40, 60_000), chemJsonParser, (req, res) => {
     const body = req.body ?? {};
     if (
       typeof body.name !== 'string' ||
@@ -535,12 +592,18 @@ async function startServer() {
       generator_version: body.generator_version,
       formula: typeof body.formula === 'string' ? body.formula : undefined,
       atomCount: typeof body.atomCount === 'number' ? body.atomCount : undefined,
+      clientKey: extractChemClientKey(req),
+      isAdmin: isAnyAdminCaller(req),
     });
-    res.status(201).json({ model: saved });
+    if (!saved.ok) {
+      res.status(saved.status).json({ error: saved.error });
+      return;
+    }
+    res.status(201).json({ model: saved.model });
   });
 
-  app.post('/api/chem/models/:id/duplicate', (req, res) => {
-    const duplicated = chemStore.duplicate(req.params.id);
+  app.post('/api/chem/models/:id/duplicate', rateLimitMiddleware('chem_models_write', 40, 60_000), (req, res) => {
+    const duplicated = chemStore.duplicate(req.params.id, extractChemClientKey(req));
     if (!duplicated) {
       res.status(404).json({ error: 'Không tìm thấy mô hình nguồn để nhân bản.' });
       return;
@@ -548,16 +611,20 @@ async function startServer() {
     res.status(201).json({ model: duplicated });
   });
 
-  app.delete('/api/chem/models/:id', (req, res) => {
-    const deleted = chemStore.delete(req.params.id);
-    if (!deleted) {
-      res.status(404).json({ error: 'Không tìm thấy mô hình cần xoá.' });
+  app.delete('/api/chem/models/:id', rateLimitMiddleware('chem_models_write', 40, 60_000), (req, res) => {
+    const deleted = chemStore.delete(
+      req.params.id,
+      extractChemClientKey(req),
+      isAnyAdminCaller(req)
+    );
+    if (!deleted.ok) {
+      res.status(deleted.status).json({ error: deleted.error });
       return;
     }
     res.json({ ok: true });
   });
 
-  app.get('/api/chem/pubchem', async (req, res) => {
+  app.get('/api/chem/pubchem', rateLimitMiddleware('chem_proxy', 45, 60_000), async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     try {
       const result = await resolvePubChemMolecule(q);
@@ -570,7 +637,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/chem/rcsb', async (req, res) => {
+  app.get('/api/chem/rcsb', rateLimitMiddleware('chem_proxy', 45, 60_000), async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     try {
       const result = await searchRcsbLigands(q);
@@ -584,7 +651,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/chem/verify', chemJsonParser, async (req, res) => {
+  app.post('/api/chem/verify', rateLimitMiddleware('chem_proxy', 35, 60_000), chemJsonParser, async (req, res) => {
     const body = req.body ?? {};
     const formula = typeof body.formula === 'string' ? body.formula.trim() : '';
     if (!formula) {
@@ -629,12 +696,12 @@ async function startServer() {
     res.json({ record: hydrated });
   });
 
-  app.post('/api/chem/reaction-chamber/validate/all', (_req, res) => {
+  app.post('/api/chem/reaction-chamber/validate/all', rateLimitMiddleware('rc_validate', 20, 60_000), (_req, res) => {
     const reports = reactionChamberStore.revalidateAll();
     res.json({ reports, overview: reactionChamberStore.getOverview() });
   });
 
-  app.post('/api/chem/reaction-chamber/validate/equation', chemJsonParser, (req, res) => {
+  app.post('/api/chem/reaction-chamber/validate/equation', rateLimitMiddleware('rc_validate', 60, 60_000), chemJsonParser, (req, res) => {
     const equation = typeof req.body?.equation === 'string' ? req.body.equation.trim() : '';
     if (!equation || equation.length > 300) {
       res.status(400).json({ error: 'Equation string must be 1–300 characters.' });
@@ -643,16 +710,30 @@ async function startServer() {
     res.json({ report: reactionChamberStore.validateEquationPreview(equation) });
   });
 
-  app.post('/api/chem/reaction-chamber/tests/run', (_req, res) => {
+  app.post('/api/chem/reaction-chamber/tests/run', rateLimitMiddleware('rc_tests', 20, 60_000), (_req, res) => {
     res.json({ report: reactionChamberStore.runAcceptanceSuite() });
   });
 
-  app.post('/api/chem/reaction-chamber/reset-seed', (_req, res) => {
-    const database = reactionChamberStore.resetToSeed();
-    res.json({ database, overview: reactionChamberStore.getOverview() });
-  });
+  app.post(
+    '/api/chem/reaction-chamber/reset-seed',
+    authoringAuth.requireRole(['ADMIN'], (pathStr, role) => {
+      authoringStore.appendAudit({
+        actor: role.toLowerCase(),
+        role,
+        action: 'unauthorized_access',
+        reaction_id: null,
+        version: null,
+        outcome: 'denied',
+        detail: `Blocked unauthorized access to ${pathStr} for role ${role}.`,
+      });
+    }),
+    (_req, res) => {
+      const database = reactionChamberStore.resetToSeed();
+      res.json({ database, overview: reactionChamberStore.getOverview() });
+    }
+  );
 
-  app.post('/api/chem/reaction-chamber/adapters/search', chemJsonParser, async (req, res) => {
+  app.post('/api/chem/reaction-chamber/adapters/search', rateLimitMiddleware('rc_adapters', 30, 60_000), chemJsonParser, async (req, res) => {
     const source = typeof req.body?.source === 'string' ? req.body.source : '';
     const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
     if (!['pubchem', 'chebi', 'rhea', 'ord', 'nist'].includes(source)) {
@@ -674,7 +755,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/chem/reaction-chamber/adapters/import', chemJsonParser, async (req, res) => {
+  app.post('/api/chem/reaction-chamber/adapters/import', rateLimitMiddleware('rc_import', 20, 60_000), chemJsonParser, async (req, res) => {
     const source = typeof req.body?.source === 'string' ? req.body.source : '';
     const payload = req.body?.payload as Record<string, unknown> | undefined;
     if (!payload || typeof payload !== 'object') {
@@ -692,55 +773,94 @@ async function startServer() {
         res.json({ ...out, database: reactionChamberStore.getDatabase() });
         return;
       }
+      const clampStr = (v: unknown, maxLen: number, fallback = ''): string =>
+        typeof v === 'string' ? v.trim().slice(0, maxLen) : fallback;
       if (source === 'chebi') {
+        const chebiId = clampStr(payload.chebi_id, 40);
+        const name = clampStr(payload.name, 140);
+        if (!chebiId || !name) {
+          res.status(400).json({ error: 'chebi_id and name are required.' });
+          return;
+        }
         const out = reactionChamberStore.importChebiEntity({
-          chebi_id: String(payload.chebi_id || ''),
-          name: String(payload.name || ''),
-          formula: String(payload.formula || ''),
-          charge: Number(payload.charge) || 0,
-          smiles: typeof payload.smiles === 'string' ? payload.smiles : null,
-          inchi: typeof payload.inchi === 'string' ? payload.inchi : null,
-          inchikey: typeof payload.inchikey === 'string' ? payload.inchikey : null,
-          url: String(payload.url || 'https://www.ebi.ac.uk/chebi/'),
+          chebi_id: chebiId,
+          name,
+          formula: clampStr(payload.formula, 80),
+          charge: Number.isFinite(Number(payload.charge)) ? Math.max(-12, Math.min(12, Math.trunc(Number(payload.charge)))) : 0,
+          smiles: typeof payload.smiles === 'string' ? payload.smiles.slice(0, 500) : null,
+          inchi: typeof payload.inchi === 'string' ? payload.inchi.slice(0, 1000) : null,
+          inchikey: typeof payload.inchikey === 'string' ? payload.inchikey.slice(0, 64) : null,
+          url: clampStr(payload.url, 300, 'https://www.ebi.ac.uk/chebi/'),
         });
         res.json({ ...out, database: reactionChamberStore.getDatabase() });
         return;
       }
       if (source === 'nist') {
+        const nistId = clampStr(payload.nist_id, 64);
+        const name = clampStr(payload.name, 140);
+        if (!nistId || !name) {
+          res.status(400).json({ error: 'nist_id and name are required.' });
+          return;
+        }
         const out = reactionChamberStore.importNistProperty({
-          nist_id: String(payload.nist_id || ''),
-          name: String(payload.name || ''),
-          formula: String(payload.formula || ''),
-          property_name: String(payload.property_name || ''),
+          nist_id: nistId,
+          name,
+          formula: clampStr(payload.formula, 80),
+          property_name: clampStr(payload.property_name, 160),
           numerical_value:
-            typeof payload.numerical_value === 'number' ? payload.numerical_value : null,
-          unit: String(payload.unit || ''),
+            typeof payload.numerical_value === 'number' && Number.isFinite(payload.numerical_value)
+              ? payload.numerical_value
+              : null,
+          unit: clampStr(payload.unit, 48),
           phase: (['s', 'l', 'g', 'aq', 'unknown'].includes(String(payload.phase))
             ? String(payload.phase)
             : 'unknown') as 's' | 'l' | 'g' | 'aq' | 'unknown',
-          temperature_k: typeof payload.temperature_k === 'number' ? payload.temperature_k : null,
-          pressure_kpa: typeof payload.pressure_kpa === 'number' ? payload.pressure_kpa : null,
-          limitations: String(payload.limitations || ''),
-          url: String(payload.url || 'https://webbook.nist.gov/chemistry/'),
+          temperature_k:
+            typeof payload.temperature_k === 'number' && Number.isFinite(payload.temperature_k)
+              ? payload.temperature_k
+              : null,
+          pressure_kpa:
+            typeof payload.pressure_kpa === 'number' && Number.isFinite(payload.pressure_kpa)
+              ? payload.pressure_kpa
+              : null,
+          limitations: clampStr(payload.limitations, 400),
+          url: clampStr(payload.url, 300, 'https://webbook.nist.gov/chemistry/'),
         });
         res.json({ ...out, database: reactionChamberStore.getDatabase() });
         return;
       }
       if (source === 'rhea') {
+        const rheaId = clampStr(payload.rhea_id, 48);
+        const equation = clampStr(payload.equation, 300);
+        if (!rheaId || !equation) {
+          res.status(400).json({ error: 'rhea_id and equation are required.' });
+          return;
+        }
         const out = reactionChamberStore.importRheaReaction({
-          rhea_id: String(payload.rhea_id || ''),
-          equation: String(payload.equation || ''),
-          chebi_ids: Array.isArray(payload.chebi_ids) ? payload.chebi_ids.map(String) : [],
-          ec_numbers: Array.isArray(payload.ec_numbers) ? payload.ec_numbers.map(String) : [],
-          url: String(payload.url || 'https://www.rhea-db.org/'),
+          rhea_id: rheaId,
+          equation,
+          chebi_ids: Array.isArray(payload.chebi_ids)
+            ? payload.chebi_ids.map((x) => clampStr(x, 40)).filter(Boolean).slice(0, 24)
+            : [],
+          ec_numbers: Array.isArray(payload.ec_numbers)
+            ? payload.ec_numbers.map((x) => clampStr(x, 32)).filter(Boolean).slice(0, 16)
+            : [],
+          url: clampStr(payload.url, 300, 'https://www.rhea-db.org/'),
         });
         res.json({ ...out, database: reactionChamberStore.getDatabase() });
         return;
       }
       if (source === 'ord') {
         const rawJson = (payload.ord_json ?? payload) as Record<string, unknown>;
-        const datasetId =
-          typeof payload.dataset_id === 'string' ? payload.dataset_id : 'ORD-INGEST';
+        if (!rawJson || typeof rawJson !== 'object' || Array.isArray(rawJson)) {
+          res.status(400).json({ error: 'ORD payload must be a JSON object.' });
+          return;
+        }
+        if (JSON.stringify(rawJson).length > 100_000) {
+          res.status(400).json({ error: 'ORD payload exceeds 100 KB limit.' });
+          return;
+        }
+        const datasetId = clampStr(payload.dataset_id, 80, 'ORD-INGEST');
         const out = reactionChamberStore.importOrdReactionPayload(rawJson, datasetId);
         res.json({ ...out, database: reactionChamberStore.getDatabase() });
         return;
@@ -763,7 +883,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/chem/reaction-chamber/authoring/auth/setup', (req, res) => {
+  app.post('/api/chem/reaction-chamber/authoring/auth/setup', rateLimitMiddleware('authoring_setup', 10, 15 * 60_000), (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const role = typeof req.body?.role === 'string' ? req.body.role : '';
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
@@ -845,6 +965,7 @@ async function startServer() {
   });
 
   app.post('/api/chem/reaction-chamber/authoring/auth/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const resolved = authoringAuth.resolveActor(req);
     authoringAuth.revokeToken(authoringAuth.extractBearer(req));
     if (resolved.role !== 'VIEWER') {
@@ -1124,7 +1245,7 @@ async function startServer() {
   );
 
   // Biology Lab – Protein Lab Adapters (RCSB PDB, AlphaFold DB, UniProt)
-  app.get('/api/bio/protein/search', async (req, res) => {
+  app.get('/api/bio/protein/search', rateLimitMiddleware('bio_proxy', 45, 60_000), async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     try {
       const items = await searchProteinsExternal(q);
@@ -1134,7 +1255,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/bio/protein/rcsb/:pdbId', async (req, res) => {
+  app.get('/api/bio/protein/rcsb/:pdbId', rateLimitMiddleware('bio_proxy', 45, 60_000), async (req, res) => {
     try {
       const payload = await fetchRcsbProtein(req.params.pdbId);
       res.json(payload);
@@ -1143,7 +1264,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/bio/protein/alphafold/:acc', async (req, res) => {
+  app.get('/api/bio/protein/alphafold/:acc', rateLimitMiddleware('bio_proxy', 45, 60_000), async (req, res) => {
     try {
       const payload = await fetchAlphaFoldProtein(req.params.acc);
       res.json(payload);
@@ -1152,7 +1273,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/bio/protein/uniprot/:acc', async (req, res) => {
+  app.get('/api/bio/protein/uniprot/:acc', rateLimitMiddleware('bio_proxy', 45, 60_000), async (req, res) => {
     try {
       const payload = await fetchUniProtEntry(req.params.acc);
       res.json(payload);
@@ -1161,7 +1282,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/bio/protein/interpro/:acc', async (req, res) => {
+  app.get('/api/bio/protein/interpro/:acc', rateLimitMiddleware('bio_proxy', 45, 60_000), async (req, res) => {
     try {
       const payload = await fetchInterProEntries(req.params.acc);
       res.json(payload);
@@ -1203,6 +1324,12 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   }
+
+  const shutdownFlush = () => {
+    store.flushPendingTelemetry();
+  };
+  process.once('SIGINT', shutdownFlush);
+  process.once('SIGTERM', shutdownFlush);
 
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Physics Lab server listening on http://localhost:${port}`);

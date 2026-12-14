@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  createStudioEnvironment,
+  detectSoftwareGl,
+  disposeObject3DTree,
+} from '../../shared/threeUtils';
 import {
   buildHybridLobeGeometry,
   buildOrbitalCloudPositions,
@@ -21,21 +25,6 @@ export interface Orbital3DViewportProps {
   distanceR: number;
   antibonding: boolean;
   isLight: boolean;
-}
-
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return true;
-  try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
 }
 
 function createAxisLabelSprite(text: string, colorHex: string): THREE.Sprite {
@@ -81,23 +70,7 @@ function addAxesWithLabels(group: THREE.Group, length: number, isLight: boolean)
   }
 }
 
-function disposeObjectTree(root: THREE.Object3D) {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh | THREE.Line | THREE.Points | THREE.Sprite;
-    if ('geometry' in mesh && mesh.geometry) {
-      mesh.geometry.dispose();
-    }
-    if ('material' in mesh && mesh.material) {
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        if ('map' in m && m.map) {
-          (m.map as THREE.Texture).dispose();
-        }
-        m.dispose();
-      }
-    }
-  });
-}
+const disposeObjectTree = disposeObject3DTree;
 
 export function Orbital3DViewport(props: Orbital3DViewportProps) {
   const {
@@ -131,7 +104,7 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     const container = containerRef.current;
     if (!container || typeof window === 'undefined') return;
 
-    const isSoftwareGl = detectSoftwareWebGL();
+    const isSoftwareGl = detectSoftwareGl();
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -172,10 +145,10 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(isLightRef.current ? '#F1F5F9' : '#070B14');
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
+    if (envTexture) {
+      scene.environment = envTexture;
+    }
 
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 150);
     camera.position.set(4.8, 3.2, 5.2);
@@ -298,7 +271,8 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       disposeObjectTree(axesGroup);
       disposeObjectTree(contentGroup);
-      envTex.dispose();
+      if (scene.environment === envTexture) scene.environment = null;
+      envTarget?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

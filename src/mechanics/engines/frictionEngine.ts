@@ -33,24 +33,29 @@ export function computeFrictionLab(params: Record<string, number>): MechanicsOut
   // Start near middle of ramp so block can slide either up (+s) or down (-s)
   const s0 = rampLen * 0.5;
   let tEnd = 3.2;
+  let tHitEnd = Infinity;
   if (!isStatic && Math.abs(accelS) > 1e-6) {
-    const distAvail = accelS > 0 ? rampLen - 0.6 - s0 : s0 - 0.6;
-    tEnd = Math.max(1.2, Math.min(5.0, Math.sqrt((2 * Math.max(0.4, distAvail)) / Math.abs(accelS))));
+    const distAvail = accelS > 0 ? rampLen - 0.5 - s0 : s0 - 0.5;
+    tHitEnd = Math.sqrt((2 * Math.max(0.01, distAvail)) / Math.abs(accelS));
+    tEnd = Math.max(0.005, Math.min(5.0, tHitEnd));
   }
 
   const frames: MechanicsFrame[] = [];
   const steps = 140;
   for (let i = 0; i <= steps; i++) {
     const t = (i / steps) * tEnd;
-    const sPos = Math.max(0.5, Math.min(rampLen - 0.5, s0 + 0.5 * accelS * t * t));
-    const vS = accelS * t;
+    const tMotion = Math.min(t, tHitEnd);
+    const stoppedAtEnd = t > tHitEnd + 1e-12;
+    const sPos = Math.max(0.5, Math.min(rampLen - 0.5, s0 + 0.5 * accelS * tMotion * tMotion));
+    const vS = stoppedAtEnd ? 0 : accelS * tMotion;
+    const aNow = stoppedAtEnd || isStatic ? 0 : accelS;
     const disp = Math.abs(sPos - s0);
     const x = sPos * cosT;
     const y = sPos * sinT;
     const vx = vS * cosT;
     const vy = vS * sinT;
-    const ax = accelS * cosT;
-    const ay = accelS * sinT;
+    const ax = aNow * cosT;
+    const ay = aNow * sinT;
     const K = 0.5 * m * vS * vS;
     const U = m * g * y;
     const Q_loss = isStatic ? 0 : Math.abs(frictionForce) * disp;

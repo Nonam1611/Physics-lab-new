@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  createStudioEnvironment,
+  detectRendererSoftwareGl,
+} from '../../shared/threeUtils';
 
 export interface StudioRendererController {
   renderer: THREE.WebGLRenderer;
@@ -13,18 +16,6 @@ export interface StudioRendererController {
   dispose: () => void;
 }
 
-function detectSoftwareGl(renderer: THREE.WebGLRenderer): boolean {
-  try {
-    const gl = renderer.getContext();
-    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-    if (!debugInfo) return false;
-    const unmasked = String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '');
-    return /swiftshader|llvmpipe|software|mesa|microsoft basic/i.test(unmasked);
-  } catch {
-    return false;
-  }
-}
-
 export function createStudioRenderer(mountEl: HTMLElement): StudioRendererController {
   const width = Math.max(mountEl.clientWidth, 320);
   const height = Math.max(mountEl.clientHeight, 320);
@@ -35,7 +26,7 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
     powerPreference: 'default',
   });
 
-  const isSoftwareGl = detectSoftwareGl(renderer);
+  const isSoftwareGl = detectRendererSoftwareGl(renderer);
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(width, height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -55,21 +46,7 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
   };
   renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
 
-  let envTarget: THREE.WebGLRenderTarget | null = null;
-  let envTexture: THREE.Texture | null = null;
-  if (!isSoftwareGl) {
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      envTarget = pmrem.fromScene(roomEnv, 0.04);
-      envTexture = envTarget.texture;
-      roomEnv.dispose();
-      pmrem.dispose();
-    } catch {
-      envTarget = null;
-      envTexture = null;
-    }
-  }
+  const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
 
   let rafId = 0;
   let lastTime = performance.now();

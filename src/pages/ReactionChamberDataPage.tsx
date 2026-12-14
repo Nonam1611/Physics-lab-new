@@ -26,6 +26,19 @@ import { useI18n } from '../i18n/translations';
 
 type InspectorTab = 'reactions' | 'compounds' | 'structures' | 'sources' | 'validation';
 
+function safeExternalHref(rawUrl: string | undefined | null): string {
+  if (!rawUrl) return '#';
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL
+  }
+  return '#';
+}
+
 function StatusText({ status }: { status: ValidationResultStatus }) {
   if (status === 'PASSED') {
     return (
@@ -870,7 +883,7 @@ export function ReactionChamberDataPage({ embedded = false }: { embedded?: boole
                                     <span className="text-slate-400">{src.license}</span>
                                   </span>
                                   <a
-                                    href={src.source_url}
+                                    href={safeExternalHref(src.source_url)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 font-mono text-cyan-300 hover:underline"
@@ -1449,7 +1462,7 @@ export function ReactionChamberDataPage({ embedded = false }: { embedded?: boole
                         {src.external_record_id} · {src.license}
                       </div>
                       <a
-                        href={src.source_url}
+                        href={safeExternalHref(src.source_url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 font-mono text-[11px] text-cyan-300 hover:underline break-all"

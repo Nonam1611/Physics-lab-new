@@ -174,6 +174,17 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         path: '/chemistry/radiation',
       },
       {
+        id: 'tool-chemistry-quarks',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · Quark Physics & Quantum Chromodynamics (QCD)'
+          : 'Chemistry Lab · Vật lý Quark & Sắc động lực học Lượng tử (QCD)',
+        subtitle: lang === 'en'
+          ? '6 quark flavors, SU(3) color charge, gluons, hadron builder, confinement, reaction conservation & R04 bridge'
+          : '6 vị quark, điện tích màu SU(3), gluon, dựng hadron, giam cầm, kiểm tra bảo toàn & cầu nối R04',
+        path: '/chemistry/radiation/quarks',
+      },
+      {
         id: 'tool-chemistry-reaction-chamber',
         kind: 'tool',
         title: lang === 'en'

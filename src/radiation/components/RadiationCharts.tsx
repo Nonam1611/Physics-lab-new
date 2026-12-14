@@ -62,7 +62,7 @@ export function RadiationCharts({
   return (
     <div className="rounded-xl border border-cyan-500/20 bg-[#040814] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-cyan-500/20 bg-[#0A1224] p-0.5 text-[11px]">
+        <div className="flex w-full flex-wrap gap-0.5 rounded-lg border border-cyan-500/20 bg-[#0A1224] p-0.5 text-[11px] sm:w-auto">
           <button
             type="button"
             onClick={() => setChartTab('depth_dose')}

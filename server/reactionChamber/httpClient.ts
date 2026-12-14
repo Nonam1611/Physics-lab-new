@@ -108,8 +108,19 @@ export async function fetchExternalWithPolicy(
       const text = await res.text();
 
       if (res.status >= 200 && res.status < 300) {
+        const now = Date.now();
+        if (RESPONSE_CACHE.size >= 400) {
+          for (const [k, v] of RESPONSE_CACHE.entries()) {
+            if (v.expiresAt <= now) RESPONSE_CACHE.delete(k);
+          }
+          while (RESPONSE_CACHE.size >= 400) {
+            const oldestKey = RESPONSE_CACHE.keys().next().value;
+            if (!oldestKey) break;
+            RESPONSE_CACHE.delete(oldestKey);
+          }
+        }
         RESPONSE_CACHE.set(safeUrl, {
-          expiresAt: Date.now() + cacheTtlMs,
+          expiresAt: now + cacheTtlMs,
           status: res.status,
           text,
         });

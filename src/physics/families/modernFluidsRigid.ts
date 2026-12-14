@@ -1,7 +1,6 @@
-import { computeBounds, integrateRK4, makeCheck } from '../solvers.ts';
+import { DEG_TO_RAD, computeBounds, integrateRK4, makeCheck } from '../solvers.ts';
 import type { SimDefinition, SimSample } from '../types.ts';
 
-const DEG_TO_RAD = Math.PI / 180;
 const H_PLANCK = 6.62607015e-34; // J·s
 const E_CHARGE = 1.602176634e-19; // C
 const C_LIGHT = 2.99792458e8; // m/s

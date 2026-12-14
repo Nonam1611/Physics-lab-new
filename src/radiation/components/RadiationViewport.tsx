@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  createStudioEnvironment,
+  detectSoftwareGl,
+  disposeObject3DTree,
+} from '../../shared/threeUtils';
 import type {
   SimulationEvent,
   SimulationResult,
@@ -28,32 +32,7 @@ const SLAB_WORLD_WIDTH = 6.4; // x in [-3.2, +3.2]
 const SLAB_WORLD_HEIGHT = 3.2;
 const SLAB_WORLD_DEPTH = 2.6;
 
-function detectSoftwareGl(canvas: HTMLCanvasElement): boolean {
-  try {
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
-function disposeObject3D(root: THREE.Object3D) {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) mesh.geometry.dispose();
-    if (mesh.material) {
-      if (Array.isArray(mesh.material)) {
-        mesh.material.forEach((m) => m.dispose());
-      } else {
-        mesh.material.dispose();
-      }
-    }
-  });
-}
+const disposeObject3D = disposeObject3DTree;
 
 function mechanismColorHex(mech: string): string {
   switch (mech) {
@@ -173,8 +152,7 @@ export function RadiationViewport({
     const container = mountRef.current;
     if (!container) return;
 
-    const probeCanvas = document.createElement('canvas');
-    const isSoftwareGl = detectSoftwareGl(probeCanvas);
+    const isSoftwareGl = detectSoftwareGl();
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -201,9 +179,10 @@ export function RadiationViewport({
     scene.background = new THREE.Color('#040814');
     scene.fog = new THREE.FogExp2('#040814', 0.032);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
+    if (envTexture) {
+      scene.environment = envTexture;
+    }
 
     const width = container.clientWidth || 640;
     const height = container.clientHeight || 420;
@@ -342,7 +321,7 @@ export function RadiationViewport({
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
-      setWebglUnavailable(true);
+      if (!disposed) setWebglUnavailable(true);
     };
     const onContextRestored = () => {
       setWebglUnavailable(false);
@@ -403,40 +382,34 @@ export function RadiationViewport({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
+      if (scene.environment === envTexture) scene.environment = null;
+      envTarget?.dispose();
       disposeObject3D(scene);
       renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
       sceneRef.current = null;
     };
   }, [projectionMode, onSelectEvent]);
 
-  // Rebuild 3D geometry whenever simulation result, timeline, or layers change
+  const trackCurveRef = useRef<{
+    curve: THREE.CatmullRomCurve3 | null;
+    tubeGeo: THREE.TubeGeometry | null;
+    tubularSegments: number;
+    radialSegments: number;
+  }>({ curve: null, tubeGeo: null, tubularSegments: 96, radialSegments: 8 });
+
+  // Effect A: Rebuild target slab & material lattice ONLY when simulation/material/structure toggle changes
   useEffect(() => {
     if (projectionMode !== '3d' || !sceneRef.current) return;
-    const {
-      slabGroup,
-      latticeGroup,
-      doseGroup,
-      trackGroup,
-      pointsGroup,
-      ionGroup,
-      headMesh,
-      requestRender,
-    } = sceneRef.current;
+    const { slabGroup, latticeGroup, requestRender } = sceneRef.current;
 
     disposeObject3D(slabGroup);
     slabGroup.clear();
     disposeObject3D(latticeGroup);
     latticeGroup.clear();
-    disposeObject3D(doseGroup);
-    doseGroup.clear();
-    disposeObject3D(trackGroup);
-    trackGroup.clear();
-    disposeObject3D(pointsGroup);
-    pointsGroup.clear();
-    disposeObject3D(ionGroup);
-    ionGroup.clear();
 
-    // 1. Target Material Slab
     const slabGeo = new THREE.BoxGeometry(SLAB_WORLD_WIDTH, SLAB_WORLD_HEIGHT, SLAB_WORLD_DEPTH);
     const slabMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(result.material.colorHex),
@@ -446,8 +419,7 @@ export function RadiationViewport({
       metalness: 0.12,
       depthWrite: false,
     });
-    const slabMesh = new THREE.Mesh(slabGeo, slabMat);
-    slabGroup.add(slabMesh);
+    slabGroup.add(new THREE.Mesh(slabGeo, slabMat));
 
     const edgeGeo = new THREE.EdgesGeometry(slabGeo);
     const edgeMat = new THREE.LineBasicMaterial({
@@ -457,7 +429,6 @@ export function RadiationViewport({
     });
     slabGroup.add(new THREE.LineSegments(edgeGeo, edgeMat));
 
-    // Comparison slab phantom wireframe when comparing
     if (comparisonResult) {
       const compEdges = new THREE.LineSegments(
         new THREE.EdgesGeometry(
@@ -472,13 +443,12 @@ export function RadiationViewport({
       slabGroup.add(compEdges);
     }
 
-    // 2. Material Atomic Lattice (InstancedMesh)
     if (layers.materialStructure) {
       const nx = 9;
       const ny = 5;
       const nz = 4;
       const count = nx * ny * nz;
-      const atomGeo = new THREE.SphereGeometry(0.055, 10, 10);
+      const atomGeo = new THREE.SphereGeometry(0.055, 8, 8);
       const atomMat = new THREE.MeshStandardMaterial({
         color: new THREE.Color(result.material.colorHex),
         roughness: 0.35,
@@ -506,14 +476,31 @@ export function RadiationViewport({
       latticeGroup.add(inst);
     }
 
-    // 3. Energy Deposition Depth Bins (Bragg peak / exponential attenuation profile)
+    requestRender();
+  }, [projectionMode, result.material, result.params.thicknessCm, comparisonResult, layers.materialStructure]);
+
+  // Effect B: Build dose bins, full particle track tube, event markers, and ionization clusters once per run/layer change
+  useEffect(() => {
+    if (projectionMode !== '3d' || !sceneRef.current) return;
+    const { doseGroup, trackGroup, pointsGroup, ionGroup, requestRender } = sceneRef.current;
+
+    disposeObject3D(doseGroup);
+    doseGroup.clear();
+    disposeObject3D(trackGroup);
+    trackGroup.clear();
+    disposeObject3D(pointsGroup);
+    pointsGroup.clear();
+    disposeObject3D(ionGroup);
+    ionGroup.clear();
+    trackCurveRef.current = { curve: null, tubeGeo: null, tubularSegments: 96, radialSegments: 8 };
+
+    // Energy Deposition Depth Bins
     if (layers.energyDeposition && result.deposition.depthBins.length > 0) {
       const bins = result.deposition.depthBins;
       const maxDep = Math.max(1e-9, ...bins.map((b) => b.depositedMeV));
-      const activeIdxMax = Math.floor(timelineProgress * bins.length);
       const binW = SLAB_WORLD_WIDTH / bins.length;
       bins.forEach((b, idx) => {
-        if (idx > activeIdxMax || b.depositedMeV <= 0) return;
+        if (b.depositedMeV <= 0) return;
         const norm = Math.min(1, b.depositedMeV / maxDep);
         const h = Math.max(0.06, norm * 1.15);
         const box = new THREE.Mesh(
@@ -532,44 +519,29 @@ export function RadiationViewport({
           -SLAB_WORLD_HEIGHT / 2 + h / 2 + 0.04,
           0
         );
+        box.userData.binIdx = idx;
         doseGroup.add(box);
       });
     }
 
-    // 4. Primary Particle Track (up to timelineProgress)
+    // Primary Particle Track & Secondaries
     const pColor = new THREE.Color(result.particle.colorHex);
-    const totalPts = worldTrackPoints.length;
-    const progressIndexFloat = timelineProgress * (totalPts - 1);
-    const fullCount = Math.floor(progressIndexFloat);
-    const frac = progressIndexFloat - fullCount;
+    if (worldTrackPoints.length >= 2) {
+      const curve = new THREE.CatmullRomCurve3(worldTrackPoints, false, 'catmullrom', 0.08);
+      const tubularSegments = 96;
+      const radialSegments = 8;
+      let tubeGeo: THREE.TubeGeometry | null = null;
 
-    const activePolyline: THREE.Vector3[] = worldTrackPoints.slice(0, fullCount + 1);
-    let headPos = worldTrackPoints[0].clone();
-    if (fullCount < totalPts - 1) {
-      headPos = worldTrackPoints[fullCount].clone().lerp(worldTrackPoints[fullCount + 1], frac);
-      activePolyline.push(headPos);
-    } else if (activePolyline.length > 0) {
-      headPos = activePolyline[activePolyline.length - 1].clone();
-    }
+      if (layers.particleTrack) {
+        tubeGeo = new THREE.TubeGeometry(curve, tubularSegments, 0.042, radialSegments, false);
+        const tubeMat = new THREE.MeshStandardMaterial({
+          color: pColor,
+          emissive: pColor,
+          emissiveIntensity: 0.75,
+          roughness: 0.25,
+        });
+        trackGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
 
-    headMesh.position.copy(headPos);
-    (headMesh.material as THREE.MeshStandardMaterial).color.copy(pColor);
-    (headMesh.material as THREE.MeshStandardMaterial).emissive.copy(pColor);
-    headMesh.visible = timelineProgress > 0.005;
-
-    if (layers.particleTrack && activePolyline.length >= 2) {
-      const curve = new THREE.CatmullRomCurve3(activePolyline, false, 'catmullrom', 0.08);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(16, activePolyline.length * 4), 0.042, 8, false);
-      const tubeMat = new THREE.MeshStandardMaterial({
-        color: pColor,
-        emissive: pColor,
-        emissiveIntensity: 0.75,
-        roughness: 0.25,
-      });
-      trackGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
-
-      // Secondary tracks visible when timeline reaches their parent region
-      if (timelineProgress > 0.35) {
         result.secondaryTracks.forEach((sec) => {
           const orig = mapCmToWorld(sec.originCm, result.params.thicknessCm);
           const end = mapCmToWorld(sec.endCm, result.params.thicknessCm);
@@ -580,29 +552,41 @@ export function RadiationViewport({
             transparent: true,
             opacity: 0.85,
           });
-          trackGroup.add(new THREE.Line(lineGeo, lineMat));
+          const line = new THREE.Line(lineGeo, lineMat);
+          line.userData.isSecondary = true;
+          trackGroup.add(line);
         });
       }
+
+      trackCurveRef.current = { curve, tubeGeo, tubularSegments, radialSegments };
     }
 
-    // 5. Interaction Points & 6. Ionization Events
-    visibleEvents.forEach((ev) => {
+    // Interaction Points & Ionization Events (sharing lightweight geometry)
+    const sharedMarkerGeo = new THREE.OctahedronGeometry(0.092, 0);
+    const sharedIonGeo = new THREE.SphereGeometry(0.028, 6, 6);
+    const sharedIonMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.72,
+    });
+
+    result.events.forEach((ev) => {
       const pos = mapCmToWorld(ev.positionCm, result.params.thicknessCm);
       const c = new THREE.Color(mechanismColorHex(ev.mechanism));
-      const isSelected = selectedEventId === ev.id;
 
       if (layers.interactionPoints) {
         const marker = new THREE.Mesh(
-          new THREE.OctahedronGeometry(isSelected ? 0.14 : 0.088, 0),
+          sharedMarkerGeo,
           new THREE.MeshStandardMaterial({
             color: c,
             emissive: c,
-            emissiveIntensity: isSelected ? 1.4 : 0.8,
+            emissiveIntensity: 0.8,
             roughness: 0.25,
           })
         );
         marker.position.copy(pos);
         marker.userData.eventData = ev;
+        marker.userData.pathFraction = ev.pathFraction;
         pointsGroup.add(marker);
       }
 
@@ -611,19 +595,13 @@ export function RadiationViewport({
         for (let k = 0; k < clusters; k++) {
           const angle = (k / clusters) * Math.PI * 2 + ev.stepIndex * 0.7;
           const r = 0.11 + (k % 3) * 0.06;
-          const ion = new THREE.Mesh(
-            new THREE.SphereGeometry(0.028, 6, 6),
-            new THREE.MeshBasicMaterial({
-              color: 0xfef08a,
-              transparent: true,
-              opacity: 0.72,
-            })
-          );
+          const ion = new THREE.Mesh(sharedIonGeo, sharedIonMat);
           ion.position.set(
             pos.x + Math.cos(angle) * r * 0.4,
             pos.y + Math.sin(angle) * r,
             pos.z + Math.cos(angle * 1.3) * r * 0.7
           );
+          ion.userData.pathFraction = ev.pathFraction;
           ionGroup.add(ion);
         }
       }
@@ -633,13 +611,69 @@ export function RadiationViewport({
   }, [
     projectionMode,
     result,
-    comparisonResult,
-    timelineProgress,
-    layers,
-    visibleEvents,
+    layers.energyDeposition,
+    layers.particleTrack,
+    layers.interactionPoints,
+    layers.ionizationEvents,
     worldTrackPoints,
-    selectedEventId,
   ]);
+
+  // Effect C: O(1) timeline & selection updates without allocating or disposing WebGL geometries
+  useEffect(() => {
+    if (projectionMode !== '3d' || !sceneRef.current) return;
+    const { doseGroup, trackGroup, pointsGroup, ionGroup, headMesh, requestRender } = sceneRef.current;
+
+    const safeProgress = Math.max(0, Math.min(1, Number.isFinite(timelineProgress) ? timelineProgress : 1));
+    const binsCount = Math.max(1, result.deposition.depthBins.length);
+    const activeIdxMax = Math.floor(safeProgress * binsCount);
+
+    doseGroup.children.forEach((child) => {
+      const idx = child.userData.binIdx as number | undefined;
+      if (typeof idx === 'number') {
+        child.visible = idx <= activeIdxMax;
+      }
+    });
+
+    const { curve, tubeGeo, tubularSegments, radialSegments } = trackCurveRef.current;
+    if (tubeGeo) {
+      const segs = Math.max(0, Math.min(tubularSegments, Math.floor(safeProgress * tubularSegments)));
+      tubeGeo.setDrawRange(0, segs * radialSegments * 6);
+    }
+    trackGroup.children.forEach((child) => {
+      if (child.userData.isSecondary) {
+        child.visible = safeProgress > 0.35;
+      }
+    });
+
+    const pColor = new THREE.Color(result.particle.colorHex);
+    let headPos = (worldTrackPoints[0] ?? new THREE.Vector3(-SLAB_WORLD_WIDTH / 2, 0, 0)).clone();
+    if (curve) {
+      headPos = curve.getPointAt(safeProgress);
+    }
+    headMesh.position.copy(headPos);
+    (headMesh.material as THREE.MeshStandardMaterial).color.copy(pColor);
+    (headMesh.material as THREE.MeshStandardMaterial).emissive.copy(pColor);
+    headMesh.visible = safeProgress > 0.005;
+
+    pointsGroup.children.forEach((child) => {
+      const pf = (child.userData.pathFraction as number) ?? 0;
+      const ev = child.userData.eventData as SimulationEvent | undefined;
+      child.visible = pf <= safeProgress + 1e-6;
+      const isSelected = Boolean(ev && selectedEventId === ev.id);
+      child.scale.setScalar(isSelected ? 1.5 : 1.0);
+      const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (mat && 'emissiveIntensity' in mat) {
+        mat.emissiveIntensity = isSelected ? 1.45 : 0.8;
+      }
+    });
+
+    ionGroup.children.forEach((child) => {
+      const pf = (child.userData.pathFraction as number) ?? 0;
+      child.visible = pf <= safeProgress + 1e-6;
+    });
+
+    requestRender();
+  }, [projectionMode, result, timelineProgress, selectedEventId, worldTrackPoints]);
 
   // 2D Cross-Section SVG Helper mapping
   const mapCmTo2DSvg = (posCm: [number, number, number]) => {
@@ -841,19 +875,20 @@ export function RadiationViewport({
                     const last = pts2d[pts2d.length - 1];
                     pts2d.push({ x: 740, y: last.y });
                   }
+                  const safeProgress2d = Math.max(0, Math.min(1, Number.isFinite(timelineProgress) ? timelineProgress : 1));
                   const n = pts2d.length;
-                  const f = timelineProgress * (n - 1);
-                  const full = Math.floor(f);
-                  const rem = f - full;
+                  const f = safeProgress2d * Math.max(0, n - 1);
+                  const full = Math.max(0, Math.min(n - 1, Math.floor(f)));
+                  const rem = Math.max(0, Math.min(1, f - full));
                   const sliced = pts2d.slice(0, full + 1);
-                  if (full < n - 1) {
+                  if (full < n - 1 && pts2d[full] && pts2d[full + 1]) {
                     sliced.push({
                       x: pts2d[full].x + (pts2d[full + 1].x - pts2d[full].x) * rem,
                       y: pts2d[full].y + (pts2d[full + 1].y - pts2d[full].y) * rem,
                     });
                   }
                   const pathD = sliced.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-                  const head = sliced[sliced.length - 1];
+                  const head = sliced[sliced.length - 1] ?? pts2d[0];
                   return (
                     <>
                       <path d={pathD} fill="none" stroke={result.particle.colorHex} strokeWidth="2.5" />

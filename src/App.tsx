@@ -129,6 +129,11 @@ const RadiationInteractionPage = lazyWithRetry(() =>
     default: m.RadiationInteractionPage,
   }))
 );
+const QuarkPhysicsPage = lazyWithRetry(() =>
+  import('./pages/QuarkPhysicsPage').then((m) => ({
+    default: m.QuarkPhysicsPage,
+  }))
+);
 const ReactionChamberWorkspacePage = lazyWithRetry(() =>
   import('./pages/ReactionChamberWorkspacePage').then((m) => ({
     default: m.ReactionChamberWorkspacePage,
@@ -365,6 +370,9 @@ function AppShell() {
     }
     if (route.startsWith('/chemistry/nuclear')) {
       return <NuclearSimulatorPage />;
+    }
+    if (route.startsWith('/chemistry/radiation/quarks')) {
+      return <QuarkPhysicsPage />;
     }
     if (route.startsWith('/chemistry/radiation')) {
       return <RadiationInteractionPage />;

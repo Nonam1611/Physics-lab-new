@@ -37,11 +37,45 @@ function readCacheWithAge<T>(filePath: string): { data: T; retrievedAt: string; 
   }
 }
 
+const ALLOWED_PROTEIN_HOSTS = new Set([
+  'data.rcsb.org',
+  'files.rcsb.org',
+  'search.rcsb.org',
+  'alphafold.ebi.ac.uk',
+  'rest.uniprot.org',
+  'www.ebi.ac.uk',
+]);
+
+function assertSafeProteinUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Blocked non-HTTPS external URL: ${parsed.protocol}`);
+  }
+  if (!ALLOWED_PROTEIN_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Blocked unallowlisted protein host: ${parsed.hostname}`);
+  }
+  return parsed.toString();
+}
+
+function resolveConfinedPath(baseDir: string, fileName: string): string {
+  const resolved = path.resolve(baseDir, fileName);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    throw new Error('Invalid confined cache path.');
+  }
+  return resolved;
+}
+
 async function fetchText(url: string, timeoutMs = 10000): Promise<{ ok: boolean; status: number; text: string }> {
+  let safeUrl: string;
+  try {
+    safeUrl = assertSafeProteinUrl(url);
+  } catch {
+    return { ok: false, status: 0, text: '' };
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: FETCH_HEADERS });
+    const res = await fetch(safeUrl, { signal: ctrl.signal, headers: FETCH_HEADERS });
     const text = await res.text();
     return { ok: res.ok, status: res.status, text };
   } catch {
@@ -95,10 +129,10 @@ export interface RcsbProteinResponse {
 
 export async function fetchRcsbProtein(rawPdbId: string): Promise<RcsbProteinResponse> {
   const pdbId = sanitizePdbId(rawPdbId);
-  const cachePath = path.join(DATA_DIR, `rcsb_${pdbId}.json`);
+  const cachePath = resolveConfinedPath(DATA_DIR, `rcsb_${pdbId}.json`);
 
   // Check bundled static file first for zero-latency offline resilience if live fails
-  const bundledCifPath = path.join(PUBLIC_PROTEINS_DIR, `${pdbId}.cif`);
+  const bundledCifPath = resolveConfinedPath(PUBLIC_PROTEINS_DIR, `${pdbId}.cif`);
 
   try {
     const [entryRes, cifRes] = await Promise.all([
@@ -197,7 +231,7 @@ function downsamplePaeMatrix(rawPae: number[][], targetDim = 24): number[][] {
 
 export async function fetchAlphaFoldProtein(rawAcc: string): Promise<AlphaFoldProteinResponse> {
   const acc = sanitizeUniProtAcc(rawAcc);
-  const cachePath = path.join(DATA_DIR, `af_${acc}.json`);
+  const cachePath = resolveConfinedPath(DATA_DIR, `af_${acc}.json`);
 
   try {
     const apiRes = await fetchJson<Array<Record<string, unknown>>>(
@@ -291,7 +325,7 @@ export interface UniProtSummaryResponse {
 
 export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryResponse> {
   const acc = sanitizeUniProtAcc(rawAcc);
-  const cachePath = path.join(DATA_DIR, `uniprot_v2_${acc}.json`);
+  const cachePath = resolveConfinedPath(DATA_DIR, `uniprot_v2_${acc}.json`);
 
   try {
     const res = await fetchJson<Record<string, unknown>>(
@@ -490,7 +524,7 @@ export interface InterProProteinResponse {
 
 export async function fetchInterProEntries(rawAcc: string): Promise<InterProProteinResponse> {
   const acc = sanitizeUniProtAcc(rawAcc);
-  const cachePath = path.join(DATA_DIR, `interpro_${acc}.json`);
+  const cachePath = resolveConfinedPath(DATA_DIR, `interpro_${acc}.json`);
 
   try {
     const res = await fetchJson<{

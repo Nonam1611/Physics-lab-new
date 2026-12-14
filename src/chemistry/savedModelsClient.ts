@@ -1,6 +1,22 @@
 import type { SavedMolecularModelEntity } from './types';
 
 const LOCAL_SAVED_KEY = 'chem_lab_saved_models_v1';
+const CLIENT_KEY_STORAGE = 'chem_lab_workspace_key_v1';
+
+function getClientWorkspaceKey(): string {
+  try {
+    const existing = localStorage.getItem(CLIENT_KEY_STORAGE);
+    if (existing && existing.length >= 16) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `${crypto.randomUUID()}-${crypto.randomUUID()}`
+        : `ck_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(CLIENT_KEY_STORAGE, generated);
+    return generated;
+  } catch {
+    return '';
+  }
+}
 
 function readLocalModels(): SavedMolecularModelEntity[] {
   try {
@@ -68,9 +84,13 @@ export async function saveChemModel(input: {
   formula?: string;
   atomCount?: number;
 }): Promise<{ model: SavedMolecularModelEntity; storage: 'server' | 'browser' }> {
+  const clientKey = getClientWorkspaceKey();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (clientKey) headers['X-Chem-Client-Key'] = clientKey;
+
   const remote = await fetchJsonSafe<{ model?: SavedMolecularModelEntity }>('/api/chem/models', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(input),
   });
 
@@ -118,9 +138,13 @@ export async function saveChemModel(input: {
 export async function duplicateChemModel(
   entity: SavedMolecularModelEntity
 ): Promise<SavedMolecularModelEntity> {
+  const clientKey = getClientWorkspaceKey();
+  const headers: Record<string, string> = {};
+  if (clientKey) headers['X-Chem-Client-Key'] = clientKey;
+
   const remote = await fetchJsonSafe<{ model?: SavedMolecularModelEntity }>(
     `/api/chem/models/${encodeURIComponent(entity.id)}/duplicate`,
-    { method: 'POST' }
+    { method: 'POST', headers }
   );
   if (remote?.model) {
     const local = readLocalModels().filter((m) => m.id !== remote.model!.id);
@@ -141,8 +165,13 @@ export async function duplicateChemModel(
 }
 
 export async function deleteChemModel(id: string): Promise<boolean> {
+  const clientKey = getClientWorkspaceKey();
+  const headers: Record<string, string> = {};
+  if (clientKey) headers['X-Chem-Client-Key'] = clientKey;
+
   await fetchJsonSafe<{ ok?: boolean }>(`/api/chem/models/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    headers,
   });
   const local = readLocalModels();
   const next = local.filter((m) => m.id !== id);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Atom,
@@ -28,7 +28,6 @@ import type {
   ChamberViewSettings,
 } from '../chemistry/reactionChamber/simulation/types';
 import type { ReactionChamberDatabase } from '../chemistry/reactionChamber/types';
-import { AuthoringStudioPage } from '../components/reactionChamber/authoring/AuthoringStudioPage';
 import { ReactionPlaybackFooter } from '../components/reactionChamber/ReactionPlaybackFooter';
 import {
   formatMechanismBadgeText,
@@ -40,7 +39,17 @@ import {
 } from '../components/reactionChamber/ReactionSidePanels';
 import { ReactionViewport25D } from '../components/reactionChamber/ReactionViewport25D';
 import { useI18n } from '../i18n/translations';
-import { ReactionChamberDataPage } from './ReactionChamberDataPage';
+
+const AuthoringStudioPage = lazy(() =>
+  import('../components/reactionChamber/authoring/AuthoringStudioPage').then((m) => ({
+    default: m.AuthoringStudioPage,
+  }))
+);
+const ReactionChamberDataPage = lazy(() =>
+  import('./ReactionChamberDataPage').then((m) => ({
+    default: m.ReactionChamberDataPage,
+  }))
+);
 
 type WorkspaceMode = 'chamber_25d' | 'data_inspector' | 'authoring';
 
@@ -167,18 +176,25 @@ export function ReactionChamberWorkspacePage() {
     setSelectedMoleculeUid(null);
   };
 
-  // Smooth playback loop + gentle continuous clock for solvent / gas / equilibrium oscillation
+  // Smooth playback loop + throttled ambient clock (pauses when tab is hidden)
   useEffect(() => {
     if (workspaceMode !== 'chamber_25d' || !simulation) return;
+    const hasAmbientFx = viewSettings.showSolvent || viewSettings.showObservations;
+    if (!isPlaying && !hasAmbientFx) return;
 
+    let idleAccumulator = 0;
     const tick = (now: number) => {
+      if (document.hidden) {
+        lastTimeRef.current = null;
+        rafRef.current = null;
+        return;
+      }
       if (lastTimeRef.current === null) lastTimeRef.current = now;
       const dt = Math.min(0.08, (now - lastTimeRef.current) / 1000);
       lastTimeRef.current = now;
 
-      setClockSec((c) => c + dt);
-
       if (isPlaying) {
+        setClockSec((c) => c + dt);
         setProgress((prev) => {
           const delta = (dt * viewSettings.playbackSpeed) / FULL_RUN_SECONDS_AT_1X;
           const next = prev + delta;
@@ -189,16 +205,45 @@ export function ReactionChamberWorkspacePage() {
           }
           return next;
         });
+      } else if (hasAmbientFx) {
+        idleAccumulator += dt;
+        if (idleAccumulator >= 0.066) {
+          const step = idleAccumulator;
+          idleAccumulator = 0;
+          setClockSec((c) => c + step);
+        }
       }
       rafRef.current = requestAnimationFrame(tick);
     };
 
-    lastTimeRef.current = null;
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    const syncVisibility = () => {
+      if (document.hidden) {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        lastTimeRef.current = null;
+      } else if (rafRef.current === null) {
+        lastTimeRef.current = null;
+        rafRef.current = requestAnimationFrame(tick);
+      }
     };
-  }, [workspaceMode, simulation, isPlaying, viewSettings.playbackSpeed]);
+
+    document.addEventListener('visibilitychange', syncVisibility);
+    syncVisibility();
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    };
+  }, [
+    workspaceMode,
+    simulation,
+    isPlaying,
+    viewSettings.playbackSpeed,
+    viewSettings.showSolvent,
+    viewSettings.showObservations,
+  ]);
 
   // Playback handlers
   const handlePlayOrResume = () => {
@@ -348,9 +393,25 @@ export function ReactionChamberWorkspacePage() {
 
       {/* Mode 2: Intact Part 01 Data & Source Inspector | Mode 3: Part 03 Authoring Studio */}
       {workspaceMode === 'data_inspector' ? (
-        <ReactionChamberDataPage embedded />
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center p-10 text-sm text-cyan-300">
+              Loading P1 Data Inspector...
+            </div>
+          }
+        >
+          <ReactionChamberDataPage embedded />
+        </Suspense>
       ) : workspaceMode === 'authoring' && db ? (
-        <AuthoringStudioPage p1Db={db} onRefreshPublishedAndP1={loadDataset} />
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center p-10 text-sm text-cyan-300">
+              Loading Part 03 Authoring Studio...
+            </div>
+          }
+        >
+          <AuthoringStudioPage p1Db={db} onRefreshPublishedAndP1={loadDataset} />
+        </Suspense>
       ) : loading ? (
         <div className="flex flex-1 items-center justify-center p-10 text-sm text-cyan-300">
           Loading Part 01 Reaction Database and compiling 2.5D chamber...

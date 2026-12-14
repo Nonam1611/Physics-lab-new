@@ -35,6 +35,8 @@ const DEFAULT_PIPELINE_CONFIG: AlphaPipelineConfig = {
 export class JsonAlphaStore implements AlphaStoreBackend {
   private filePath: string;
   private db: PersistedAlphaDb;
+  private telemetrySaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private telemetryDirty = false;
 
   constructor(dataDir = path.resolve(process.cwd(), 'data')) {
     if (!existsSync(dataDir)) {
@@ -171,7 +173,28 @@ export class JsonAlphaStore implements AlphaStoreBackend {
       cfg.telemetryRetentionDays,
       cfg.telemetryMaxModels
     );
-    this.save();
+    this.telemetryDirty = true;
+    if (!this.telemetrySaveTimer) {
+      this.telemetrySaveTimer = setTimeout(() => {
+        this.telemetrySaveTimer = null;
+        if (this.telemetryDirty) {
+          this.telemetryDirty = false;
+          this.save();
+        }
+      }, 2000);
+      this.telemetrySaveTimer.unref();
+    }
+  }
+
+  flushPendingTelemetry(): void {
+    if (this.telemetrySaveTimer) {
+      clearTimeout(this.telemetrySaveTimer);
+      this.telemetrySaveTimer = null;
+    }
+    if (this.telemetryDirty) {
+      this.telemetryDirty = false;
+      this.save();
+    }
   }
 
   getTelemetryAggregates(): AlphaTelemetryAggregate[] {
@@ -179,6 +202,11 @@ export class JsonAlphaStore implements AlphaStoreBackend {
   }
 
   clearTelemetry(): void {
+    if (this.telemetrySaveTimer) {
+      clearTimeout(this.telemetrySaveTimer);
+      this.telemetrySaveTimer = null;
+    }
+    this.telemetryDirty = false;
     this.db.telemetryByModel = {};
     this.save();
   }
