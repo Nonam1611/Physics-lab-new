@@ -423,9 +423,30 @@ export function createInteractionController(
       atomA?: number;
       atomB?: number;
       order?: 1 | 2 | 3;
+      atomRecords?: Array<{ atomId: number }>;
+      bondInstances?: Array<{ bondId: number; atomA: number; atomB: number; order: 1 | 2 | 3 }>;
     };
 
-    if (ud.kind === 'atom' && typeof ud.atomId === 'number') {
+    if (
+      ud.kind === 'instanced-atoms' &&
+      typeof visibleHit.instanceId === 'number' &&
+      ud.atomRecords?.[visibleHit.instanceId]
+    ) {
+      callbacks.onSelect({ kind: 'atom', atomId: ud.atomRecords[visibleHit.instanceId].atomId });
+    } else if (
+      ud.kind === 'instanced-bonds' &&
+      typeof visibleHit.instanceId === 'number' &&
+      ud.bondInstances?.[visibleHit.instanceId]
+    ) {
+      const bi = ud.bondInstances[visibleHit.instanceId];
+      callbacks.onSelect({
+        kind: 'bond',
+        bondId: bi.bondId,
+        atomA: bi.atomA,
+        atomB: bi.atomB,
+        order: bi.order,
+      });
+    } else if (ud.kind === 'atom' && typeof ud.atomId === 'number') {
       callbacks.onSelect({ kind: 'atom', atomId: ud.atomId });
     } else if (ud.kind === 'bond' && typeof ud.bondId === 'number') {
       callbacks.onSelect({

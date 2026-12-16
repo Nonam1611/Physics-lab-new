@@ -280,25 +280,64 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     };
   }, []);
 
-  // Update background & scene meshes whenever props change
+  const overlapRigRef = useRef<{
+    leftGroup: THREE.Group;
+    rightGroup: THREE.Group;
+    axisLine: THREE.Line;
+    antiNode: THREE.Mesh | null;
+    bridgeGroup: THREE.Group;
+    bridgeMat: THREE.MeshPhysicalMaterial | null;
+    coreBridge: THREE.Mesh | null;
+    nodalPlanes: THREE.Mesh[];
+    nodesGroup: THREE.Group;
+  } | null>(null);
+
+  const orbitalVisibilityRef = useRef<{
+    nodesGroup: THREE.Group | null;
+    cloudPoints: THREE.Points | null;
+  }>({ nodesGroup: null, cloudPoints: null });
+
+  const initialShowNodesRef = useRef(showNodes);
+  initialShowNodesRef.current = showNodes;
+  const initialShowCloudRef = useRef(showCloud);
+  initialShowCloudRef.current = showCloud;
+  const initialDistanceRRef = useRef(distanceR);
+  initialDistanceRRef.current = distanceR;
+
+  // Effect A: Axes rebuild ONLY when mode or theme changes; toggle visible instantly on showAxes
+  useEffect(() => {
+    const axesGroup = axesGroupRef.current;
+    if (!axesGroup) return;
+    disposeObjectTree(axesGroup);
+    axesGroup.clear();
+    addAxesWithLabels(axesGroup, mode === 'orbital' ? 3.1 : 3.5, isLight);
+    axesGroup.visible = showAxes;
+    requestRenderRef.current();
+  }, [mode, isLight]);
+
+  useEffect(() => {
+    const axesGroup = axesGroupRef.current;
+    if (!axesGroup) return;
+    axesGroup.visible = showAxes;
+    requestRenderRef.current();
+  }, [showAxes]);
+
+  // Effect B: Build structural Orbital / Overlap scene ONLY when identity, mode, theme, or antibonding changes
   useEffect(() => {
     const scene = sceneRef.current;
     const contentGroup = contentGroupRef.current;
-    const axesGroup = axesGroupRef.current;
-    if (!scene || !contentGroup || !axesGroup) return;
+    if (!scene || !contentGroup) return;
 
-    scene.background = new THREE.Color(isLight ? '#F1F5F9' : '#070B14');
-
-    // Rebuild Axes
-    disposeObjectTree(axesGroup);
-    axesGroup.clear();
-    if (showAxes) {
-      addAxesWithLabels(axesGroup, mode === 'orbital' ? 3.1 : 3.5, isLight);
+    if (scene.background instanceof THREE.Color) {
+      scene.background.set(isLight ? '#F1F5F9' : '#070B14');
+    } else {
+      scene.background = new THREE.Color(isLight ? '#F1F5F9' : '#070B14');
     }
 
-    // Rebuild Content
     disposeObjectTree(contentGroup);
     contentGroup.clear();
+    overlapRigRef.current = null;
+    orbitalVisibilityRef.current = { nodesGroup: null, cloudPoints: null };
 
     const posMat = new THREE.MeshPhysicalMaterial({
       color: '#67E8F9',
@@ -332,9 +371,8 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     });
 
     if (mode === 'orbital') {
-      // Glowing tiny nucleus marker at origin
       const nucMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.11, 18, 16),
+        new THREE.SphereGeometry(0.11, 16, 14),
         new THREE.MeshStandardMaterial({
           color: '#FFFFFF',
           emissive: '#FDE047',
@@ -342,6 +380,10 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
         })
       );
       contentGroup.add(nucMesh);
+
+      const nodesGroup = new THREE.Group();
+      nodesGroup.visible = initialShowNodesRef.current;
+      contentGroup.add(nodesGroup);
 
       if (orbitalDef.family === 'hybrid') {
         const { majorGeo, minorGeo } = buildHybridLobeGeometry(2.05, 0.45);
@@ -354,7 +396,6 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
             dirs.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)));
           }
         } else {
-          // sp3 tetrahedral
           dirs.push(
             new THREE.Vector3(0, 1, 0),
             new THREE.Vector3(Math.sqrt(8 / 9), -1 / 3, 0),
@@ -368,26 +409,23 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           const lobeWrap = new THREE.Group();
           const q = new THREE.Quaternion().setFromUnitVectors(zAxis, dir.clone().normalize());
           lobeWrap.quaternion.copy(q);
-          lobeWrap.add(new THREE.Mesh(majorGeo.clone(), posMat));
-          lobeWrap.add(new THREE.Mesh(minorGeo.clone(), negMat));
+          lobeWrap.add(new THREE.Mesh(majorGeo, posMat));
+          lobeWrap.add(new THREE.Mesh(minorGeo, negMat));
           contentGroup.add(lobeWrap);
         }
-        majorGeo.dispose();
-        minorGeo.dispose();
       } else {
         const baseScale =
           orbitalDef.family === 's' ? 2.15 : orbitalDef.family === 'p' ? 2.3 : orbitalDef.family === 'd' ? 2.35 : 2.3;
         const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries(orbitalDef.id, baseScale);
 
         if (orbitalDef.id === '2s') {
-          // Outer (+ψ) transparent shell + inner (-ψ) core
           if (posGeo) {
             const outerMat = posMat.clone();
             outerMat.opacity = 0.56;
             outerMat.depthWrite = false;
             contentGroup.add(new THREE.Mesh(posGeo, outerMat));
           }
-          const coreGeo = new THREE.SphereGeometry(0.75, 28, 22);
+          const coreGeo = new THREE.SphereGeometry(0.75, 24, 18);
           contentGroup.add(new THREE.Mesh(coreGeo, negMat));
         } else if (orbitalDef.id === '3s') {
           if (posGeo) {
@@ -399,8 +437,8 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           const midMat = negMat.clone();
           midMat.opacity = 0.52;
           midMat.depthWrite = false;
-          contentGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1.18, 28, 22), midMat));
-          contentGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 18), posMat));
+          contentGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1.18, 24, 18), midMat));
+          contentGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 16), posMat));
         } else if (orbitalDef.id === '3pz') {
           if (posGeo) {
             const outerPosMat = posMat.clone();
@@ -422,105 +460,101 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           if (negGeo) contentGroup.add(new THREE.Mesh(negGeo, negMat));
         }
 
-        // Nodal surfaces (cones / planes / radial spheres)
-        if (showNodes) {
-          if (orbitalDef.id === '2s' || orbitalDef.id === '3pz') {
-            contentGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 24), nodeMat));
-          } else if (orbitalDef.id === '3s') {
-            contentGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.75, 28, 20), nodeMat));
-            contentGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1.42, 32, 24), nodeMat));
-          }
+        // Nodal surfaces pre-built in nodesGroup so toggling showNodes is instant O(1)
+        if (orbitalDef.id === '2s' || orbitalDef.id === '3pz') {
+          nodesGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 28, 20), nodeMat));
+        } else if (orbitalDef.id === '3s') {
+          nodesGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.75, 24, 18), nodeMat));
+          nodesGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1.42, 28, 20), nodeMat));
+        }
 
-          if (orbitalDef.id === '2pz' || orbitalDef.id === '3pz') {
-            const pl = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), nodeMat);
-            contentGroup.add(pl);
-          } else if (orbitalDef.id === '2px') {
-            const pl = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), nodeMat);
-            pl.rotation.y = Math.PI / 2;
-            contentGroup.add(pl);
-          } else if (orbitalDef.id === '2py') {
-            const pl = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), nodeMat);
-            pl.rotation.x = Math.PI / 2;
-            contentGroup.add(pl);
-          } else if (orbitalDef.id === '3dz2') {
-            // Double cone at θ = arccos(1/sqrt(3)) ≈ 54.7356° along Z axis
-            const hCone = 2.05;
-            const rCone = hCone * Math.SQRT2;
-            const coneGeoTop = new THREE.ConeGeometry(rCone, hCone, 48, 1, true);
-            coneGeoTop.translate(0, -hCone / 2, 0);
-            coneGeoTop.rotateX(-Math.PI / 2);
-            const coneGeoBot = new THREE.ConeGeometry(rCone, hCone, 48, 1, true);
-            coneGeoBot.translate(0, -hCone / 2, 0);
-            coneGeoBot.rotateX(Math.PI / 2);
-            contentGroup.add(new THREE.Mesh(coneGeoTop, nodeMat), new THREE.Mesh(coneGeoBot, nodeMat));
-          } else if (
-            orbitalDef.id === '3dxz' ||
-            orbitalDef.id === '3dyz' ||
-            orbitalDef.id === '3dxy' ||
-            orbitalDef.id === '3dx2y2'
-          ) {
-            const p1 = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), nodeMat);
-            const p2 = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), nodeMat);
-            if (orbitalDef.id === '3dxz') {
-              p1.rotation.y = Math.PI / 2;
-            } else if (orbitalDef.id === '3dyz') {
-              p1.rotation.x = Math.PI / 2;
-            } else if (orbitalDef.id === '3dxy') {
-              p1.rotation.y = Math.PI / 2;
-              p2.rotation.x = Math.PI / 2;
-            } else {
-              // x^2 - y^2 nodal planes: y = x and y = -x
-              p1.rotation.y = Math.PI / 2;
-              p1.rotation.x = Math.PI / 4;
-              p2.rotation.y = Math.PI / 2;
-              p2.rotation.x = -Math.PI / 4;
-            }
-            contentGroup.add(p1, p2);
-          } else if (orbitalDef.id === '4fz3') {
-            // XY plane + cones at cos^2(theta) = 3/5 => tan(theta) = sqrt(2/3)
-            contentGroup.add(new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), nodeMat));
-            const hCone = 2.1;
-            const rCone = hCone * Math.sqrt(2 / 3);
-            const cTop = new THREE.ConeGeometry(rCone, hCone, 48, 1, true);
-            cTop.translate(0, -hCone / 2, 0);
-            cTop.rotateX(-Math.PI / 2);
-            const cBot = new THREE.ConeGeometry(rCone, hCone, 48, 1, true);
-            cBot.translate(0, -hCone / 2, 0);
-            cBot.rotateX(Math.PI / 2);
-            contentGroup.add(new THREE.Mesh(cTop, nodeMat), new THREE.Mesh(cBot, nodeMat));
-          } else if (orbitalDef.family === 'f') {
-            // Representative angular nodal plane highlight for f orbitals
-            const p1 = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), nodeMat);
-            const p2 = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), nodeMat);
-            const p3 = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), nodeMat);
+        if (orbitalDef.id === '2pz' || orbitalDef.id === '3pz') {
+          nodesGroup.add(new THREE.Mesh(new THREE.CircleGeometry(2.6, 40), nodeMat));
+        } else if (orbitalDef.id === '2px') {
+          const pl = new THREE.Mesh(new THREE.CircleGeometry(2.6, 40), nodeMat);
+          pl.rotation.y = Math.PI / 2;
+          nodesGroup.add(pl);
+        } else if (orbitalDef.id === '2py') {
+          const pl = new THREE.Mesh(new THREE.CircleGeometry(2.6, 40), nodeMat);
+          pl.rotation.x = Math.PI / 2;
+          nodesGroup.add(pl);
+        } else if (orbitalDef.id === '3dz2') {
+          const hCone = 2.05;
+          const rCone = hCone * Math.SQRT2;
+          const coneGeoTop = new THREE.ConeGeometry(rCone, hCone, 40, 1, true);
+          coneGeoTop.translate(0, -hCone / 2, 0);
+          coneGeoTop.rotateX(-Math.PI / 2);
+          const coneGeoBot = new THREE.ConeGeometry(rCone, hCone, 40, 1, true);
+          coneGeoBot.translate(0, -hCone / 2, 0);
+          coneGeoBot.rotateX(Math.PI / 2);
+          nodesGroup.add(new THREE.Mesh(coneGeoTop, nodeMat), new THREE.Mesh(coneGeoBot, nodeMat));
+        } else if (
+          orbitalDef.id === '3dxz' ||
+          orbitalDef.id === '3dyz' ||
+          orbitalDef.id === '3dxy' ||
+          orbitalDef.id === '3dx2y2'
+        ) {
+          const planeGeo = new THREE.PlaneGeometry(4.4, 4.4);
+          const p1 = new THREE.Mesh(planeGeo, nodeMat);
+          const p2 = new THREE.Mesh(planeGeo, nodeMat);
+          if (orbitalDef.id === '3dxz') {
+            p1.rotation.y = Math.PI / 2;
+          } else if (orbitalDef.id === '3dyz') {
+            p1.rotation.x = Math.PI / 2;
+          } else if (orbitalDef.id === '3dxy') {
+            p1.rotation.y = Math.PI / 2;
+            p2.rotation.x = Math.PI / 2;
+          } else {
+            p1.rotation.y = Math.PI / 2;
+            p1.rotation.x = Math.PI / 4;
             p2.rotation.y = Math.PI / 2;
-            p3.rotation.x = Math.PI / 2;
-            contentGroup.add(p1, p2, p3);
+            p2.rotation.x = -Math.PI / 4;
           }
+          nodesGroup.add(p1, p2);
+        } else if (orbitalDef.id === '4fz3') {
+          nodesGroup.add(new THREE.Mesh(new THREE.CircleGeometry(2.6, 40), nodeMat));
+          const hCone = 2.1;
+          const rCone = hCone * Math.sqrt(2 / 3);
+          const cTop = new THREE.ConeGeometry(rCone, hCone, 40, 1, true);
+          cTop.translate(0, -hCone / 2, 0);
+          cTop.rotateX(-Math.PI / 2);
+          const cBot = new THREE.ConeGeometry(rCone, hCone, 40, 1, true);
+          cBot.translate(0, -hCone / 2, 0);
+          cBot.rotateX(Math.PI / 2);
+          nodesGroup.add(new THREE.Mesh(cTop, nodeMat), new THREE.Mesh(cBot, nodeMat));
+        } else if (orbitalDef.family === 'f') {
+          const planeGeo = new THREE.PlaneGeometry(4.4, 4.4);
+          const p1 = new THREE.Mesh(planeGeo, nodeMat);
+          const p2 = new THREE.Mesh(planeGeo, nodeMat);
+          const p3 = new THREE.Mesh(planeGeo, nodeMat);
+          p2.rotation.y = Math.PI / 2;
+          p3.rotation.x = Math.PI / 2;
+          nodesGroup.add(p1, p2, p3);
         }
       }
 
-      // Optional Probability Density Cloud |ψ|²
-      if (showCloud) {
-        const { positions, colors } = buildOrbitalCloudPositions(orbitalDef, 2000);
-        const cloudGeo = new THREE.BufferGeometry();
-        cloudGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        cloudGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        const cloudMat = new THREE.PointsMaterial({
-          size: 0.055,
-          vertexColors: true,
-          transparent: true,
-          opacity: 0.82,
-        });
-        contentGroup.add(new THREE.Points(cloudGeo, cloudMat));
-      }
-    } else {
-      // OVERLAP & BOND FORMATION MODE (along Z axis: Atom A at -z, Atom B at +z)
-      // Scale Angstrom distance nicely to Three.js scene units
-      const halfSep = Math.max(0.32, distanceR * 0.92);
-      const { overlapIntegral } = evaluateOverlapState(overlapScenario, distanceR, antibonding);
+      // Probability Density Cloud |ψ|² (cached by orbitalDef.id in orbitalEngine)
+      const { positions, colors } = buildOrbitalCloudPositions(orbitalDef, 2000);
+      const cloudGeo = new THREE.BufferGeometry();
+      cloudGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      cloudGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const cloudMat = new THREE.PointsMaterial({
+        size: 0.055,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.82,
+      });
+      const cloudPoints = new THREE.Points(cloudGeo, cloudMat);
+      cloudPoints.visible = initialShowCloudRef.current;
+      contentGroup.add(cloudPoints);
 
-      const nucGeo = new THREE.SphereGeometry(0.18, 22, 18);
+      orbitalVisibilityRef.current = { nodesGroup, cloudPoints };
+    } else {
+      // OVERLAP & BOND FORMATION MODE (build once per scenario + antibonding, then update distanceR in-place!)
+      const initR = initialDistanceRRef.current;
+      const halfSep = Math.max(0.32, initR * 0.92);
+
+      const nucGeo = new THREE.SphereGeometry(0.18, 20, 16);
       const nucMatLeft = new THREE.MeshStandardMaterial({ color: '#F43F5E', roughness: 0.35 });
       const nucMatRight = new THREE.MeshStandardMaterial({ color: '#38BDF8', roughness: 0.35 });
 
@@ -534,7 +568,6 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
 
       const leftMatPos = posMat.clone();
       const leftMatNeg = negMat.clone();
-      // When antibonding is active, invert phase of Right atom so opposite signs meet!
       const rightMatPos = antibonding ? negMat.clone() : posMat.clone();
       const rightMatNeg = antibonding ? posMat.clone() : negMat.clone();
 
@@ -546,14 +579,13 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
         matNeg: THREE.MeshPhysicalMaterial
       ) => {
         if (kind === 's') {
-          const sGeo = new THREE.SphereGeometry(1.18, 36, 28);
+          const sGeo = new THREE.SphereGeometry(1.18, 30, 24);
           targetGroup.add(new THREE.Mesh(sGeo, matPos));
           return;
         }
         if (kind === 'pz') {
-          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('2pz', 1.65, 52, 36);
+          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('2pz', 1.65, 48, 32);
           if (isRightSide) {
-            // Right p_z points +ψ inward (-Z) toward left atom
             if (posGeo) targetGroup.add(new THREE.Mesh(posGeo, matNeg));
             if (negGeo) targetGroup.add(new THREE.Mesh(negGeo, matPos));
           } else {
@@ -563,19 +595,18 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           return;
         }
         if (kind === 'px') {
-          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('2px', 1.68, 52, 36);
+          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('2px', 1.68, 48, 32);
           if (posGeo) targetGroup.add(new THREE.Mesh(posGeo, matPos));
           if (negGeo) targetGroup.add(new THREE.Mesh(negGeo, matNeg));
           return;
         }
         if (kind === 'dxy') {
-          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('3dxy', 1.75, 58, 40);
+          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('3dxy', 1.75, 52, 36);
           if (posGeo) targetGroup.add(new THREE.Mesh(posGeo, matPos));
           if (negGeo) targetGroup.add(new THREE.Mesh(negGeo, matNeg));
           return;
         }
         if (kind === 'sp2_plus_p') {
-          // Sigma sp2 lobe pointing toward bond center + lateral pi px orbital
           const { majorGeo, minorGeo } = buildHybridLobeGeometry(1.45, 0.35);
           const sigmaWrap = new THREE.Group();
           if (isRightSide) sigmaWrap.rotation.y = Math.PI;
@@ -588,7 +619,7 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           const piNegMat = matNeg.clone();
           piNegMat.color.set('#FB923C');
           piNegMat.opacity = 0.62;
-          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('2px', 1.62, 48, 34);
+          const { posGeo, negGeo } = buildSphericalHarmonicLobeGeometries('2px', 1.62, 44, 30);
           if (posGeo) targetGroup.add(new THREE.Mesh(posGeo, piPosMat));
           if (negGeo) targetGroup.add(new THREE.Mesh(negGeo, piNegMat));
           return;
@@ -606,7 +637,7 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           const piXNeg = matNeg.clone();
           piXNeg.color.set('#FB923C');
           piXNeg.opacity = 0.52;
-          const { posGeo: px1, negGeo: px2 } = buildSphericalHarmonicLobeGeometries('2px', 1.55, 44, 30);
+          const { posGeo: px1, negGeo: px2 } = buildSphericalHarmonicLobeGeometries('2px', 1.55, 40, 28);
           if (px1) targetGroup.add(new THREE.Mesh(px1, piXPos));
           if (px2) targetGroup.add(new THREE.Mesh(px2, piXNeg));
 
@@ -616,7 +647,7 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           const piYNeg = matNeg.clone();
           piYNeg.color.set('#F472B6');
           piYNeg.opacity = 0.52;
-          const { posGeo: py1, negGeo: py2 } = buildSphericalHarmonicLobeGeometries('2py', 1.55, 44, 30);
+          const { posGeo: py1, negGeo: py2 } = buildSphericalHarmonicLobeGeometries('2py', 1.55, 40, 28);
           if (py1) targetGroup.add(new THREE.Mesh(py1, piYPos));
           if (py2) targetGroup.add(new THREE.Mesh(py2, piYNeg));
         }
@@ -626,109 +657,173 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
       addOrbitalToAtom(rightGroup, overlapScenario.rightOrbitalKind, true, rightMatPos, rightMatNeg);
       contentGroup.add(leftGroup, rightGroup);
 
-      // Internuclear bond axis guide line
-      const axisPts = [
-        new THREE.Vector3(0, 0, -halfSep - 1.2),
-        new THREE.Vector3(0, 0, halfSep + 1.2),
-      ];
-      const axisGeo = new THREE.BufferGeometry().setFromPoints(axisPts);
-      contentGroup.add(
-        new THREE.Line(
-          axisGeo,
-          new THREE.LineDashedMaterial({
-            color: isLight ? '#475569' : '#94A3B8',
-            dashSize: 0.16,
-            gapSize: 0.1,
-          })
-        )
+      // Internuclear bond axis guide line (vertices updated in-place as distanceR changes)
+      const axisPositions = new Float32Array([0, 0, -halfSep - 1.2, 0, 0, halfSep + 1.2]);
+      const axisGeo = new THREE.BufferGeometry();
+      axisGeo.setAttribute('position', new THREE.BufferAttribute(axisPositions, 3));
+      const axisLine = new THREE.Line(
+        axisGeo,
+        new THREE.LineDashedMaterial({
+          color: isLight ? '#475569' : '#94A3B8',
+          dashSize: 0.16,
+          gapSize: 0.1,
+        })
       );
+      contentGroup.add(axisLine);
 
-      // Constructive overlap bridge glow OR destructive antibonding nodal plane
-      if (overlapIntegral > 0.12) {
-        if (antibonding) {
-          const antiNode = new THREE.Mesh(
-            new THREE.PlaneGeometry(3.2, 3.2),
-            new THREE.MeshStandardMaterial({
-              color: '#EF4444',
-              transparent: true,
-              opacity: 0.28,
-              depthWrite: false,
-              side: THREE.DoubleSide,
-            })
-          );
-          contentGroup.add(antiNode);
-        } else {
-          const bridgeMat = new THREE.MeshPhysicalMaterial({
-            color: '#22D3EE',
-            emissive: '#06B6D4',
-            emissiveIntensity: 0.75 * overlapIntegral,
+      // Pre-built constructive bridge OR antibonding nodal plane
+      const bridgeGroup = new THREE.Group();
+      let antiNode: THREE.Mesh | null = null;
+      let bridgeMat: THREE.MeshPhysicalMaterial | null = null;
+      let coreBridge: THREE.Mesh | null = null;
+
+      if (antibonding) {
+        antiNode = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.2, 3.2),
+          new THREE.MeshStandardMaterial({
+            color: '#EF4444',
             transparent: true,
-            opacity: 0.35 * overlapIntegral,
+            opacity: 0.28,
             depthWrite: false,
-            roughness: 0.2,
-          });
-          if (overlapScenario.bondType === 'sigma' || overlapScenario.bondType === 'double' || overlapScenario.bondType === 'triple') {
-            const coreBridge = new THREE.Mesh(
-              new THREE.SphereGeometry(0.68 * Math.min(1, 0.45 + overlapIntegral * 0.75), 24, 18),
-              bridgeMat
-            );
-            coreBridge.scale.set(0.85, 0.85, 1.35);
-            contentGroup.add(coreBridge);
-          }
-          if (overlapScenario.bondType === 'pi' || overlapScenario.bondType === 'double' || overlapScenario.bondType === 'triple') {
-            const topBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, halfSep * 1.15, 8, 16), bridgeMat);
-            topBridge.rotation.x = Math.PI / 2;
-            topBridge.position.set(0.95, 0, 0);
-            const botBridge = topBridge.clone();
-            botBridge.position.set(-0.95, 0, 0);
-            contentGroup.add(topBridge, botBridge);
-          }
-          if (overlapScenario.bondType === 'delta') {
-            for (const [ox, oy] of [
-              [0.85, 0.85],
-              [-0.85, 0.85],
-              [0.85, -0.85],
-              [-0.85, -0.85],
-            ]) {
-              const dBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, halfSep * 1.1, 6, 12), bridgeMat);
-              dBridge.rotation.x = Math.PI / 2;
-              dBridge.position.set(ox, oy, 0);
-              contentGroup.add(dBridge);
-            }
+            side: THREE.DoubleSide,
+          })
+        );
+        contentGroup.add(antiNode);
+      } else {
+        bridgeMat = new THREE.MeshPhysicalMaterial({
+          color: '#22D3EE',
+          emissive: '#06B6D4',
+          emissiveIntensity: 0.5,
+          transparent: true,
+          opacity: 0.25,
+          depthWrite: false,
+          roughness: 0.2,
+        });
+        if (overlapScenario.bondType === 'sigma' || overlapScenario.bondType === 'double' || overlapScenario.bondType === 'triple') {
+          coreBridge = new THREE.Mesh(new THREE.SphereGeometry(0.68, 22, 16), bridgeMat);
+          bridgeGroup.add(coreBridge);
+        }
+        if (overlapScenario.bondType === 'pi' || overlapScenario.bondType === 'double' || overlapScenario.bondType === 'triple') {
+          const capGeo = new THREE.CapsuleGeometry(0.24, 1.0, 8, 14);
+          const topBridge = new THREE.Mesh(capGeo, bridgeMat);
+          topBridge.rotation.x = Math.PI / 2;
+          topBridge.position.set(0.95, 0, 0);
+          const botBridge = new THREE.Mesh(capGeo, bridgeMat);
+          botBridge.rotation.x = Math.PI / 2;
+          botBridge.position.set(-0.95, 0, 0);
+          bridgeGroup.add(topBridge, botBridge);
+        }
+        if (overlapScenario.bondType === 'delta') {
+          const capGeo = new THREE.CapsuleGeometry(0.18, 1.0, 6, 12);
+          for (const [ox, oy] of [
+            [0.85, 0.85],
+            [-0.85, 0.85],
+            [0.85, -0.85],
+            [-0.85, -0.85],
+          ]) {
+            const dBridge = new THREE.Mesh(capGeo, bridgeMat);
+            dBridge.rotation.x = Math.PI / 2;
+            dBridge.position.set(ox, oy, 0);
+            bridgeGroup.add(dBridge);
           }
         }
+        contentGroup.add(bridgeGroup);
       }
 
-      // Nodal planes along bond axis for pi and delta overlaps
-      if (showNodes && !antibonding) {
+      const nodesGroup = new THREE.Group();
+      nodesGroup.visible = initialShowNodesRef.current && !antibonding;
+      const nodalPlanes: THREE.Mesh[] = [];
+      if (!antibonding) {
+        const planeGeo = new THREE.PlaneGeometry(3.4, 1.0);
         if (overlapScenario.nodalPlanesContainingAxis >= 1) {
-          const nPlane1 = new THREE.Mesh(new THREE.PlaneGeometry(3.4, halfSep * 2 + 2.4), nodeMat);
+          const nPlane1 = new THREE.Mesh(planeGeo, nodeMat);
           nPlane1.rotation.y = Math.PI / 2;
-          contentGroup.add(nPlane1);
+          nodesGroup.add(nPlane1);
+          nodalPlanes.push(nPlane1);
         }
         if (overlapScenario.nodalPlanesContainingAxis >= 2) {
-          const nPlane2 = new THREE.Mesh(new THREE.PlaneGeometry(3.4, halfSep * 2 + 2.4), nodeMat);
+          const nPlane2 = new THREE.Mesh(planeGeo, nodeMat);
           nPlane2.rotation.x = Math.PI / 2;
-          contentGroup.add(nPlane2);
+          nodesGroup.add(nPlane2);
+          nodalPlanes.push(nPlane2);
         }
       }
+      contentGroup.add(nodesGroup);
+
+      overlapRigRef.current = {
+        leftGroup,
+        rightGroup,
+        axisLine,
+        antiNode,
+        bridgeGroup,
+        bridgeMat,
+        coreBridge,
+        nodalPlanes,
+        nodesGroup,
+      };
+      orbitalVisibilityRef.current = { nodesGroup, cloudPoints: null };
     }
 
     posMat.dispose();
     negMat.dispose();
     nodeMat.dispose();
     requestRenderRef.current();
-  }, [
-    mode,
-    orbitalDef,
-    showNodes,
-    showCloud,
-    showAxes,
-    overlapScenario,
-    distanceR,
-    antibonding,
-    isLight,
-  ]);
+  }, [mode, orbitalDef, overlapScenario, antibonding, isLight]);
+
+  // Effect C: Instant O(1) visibility toggles for nodes & probability cloud
+  useEffect(() => {
+    const vis = orbitalVisibilityRef.current;
+    if (vis.nodesGroup) {
+      vis.nodesGroup.visible = mode === 'orbital' ? showNodes : showNodes && !antibonding;
+    }
+    if (vis.cloudPoints) {
+      vis.cloudPoints.visible = showCloud;
+    }
+    requestRenderRef.current();
+  }, [showNodes, showCloud, mode, antibonding]);
+
+  // Effect D: Zero-rebuild 60 FPS distanceR transform updates in Overlap mode
+  useEffect(() => {
+    if (mode !== 'overlap') return;
+    const rig = overlapRigRef.current;
+    if (!rig) return;
+
+    const halfSep = Math.max(0.32, distanceR * 0.92);
+    const { overlapIntegral } = evaluateOverlapState(overlapScenario, distanceR, antibonding);
+
+    rig.leftGroup.position.set(0, 0, -halfSep);
+    rig.rightGroup.position.set(0, 0, halfSep);
+
+    const axisPos = rig.axisLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+    axisPos.setZ(0, -halfSep - 1.2);
+    axisPos.setZ(1, halfSep + 1.2);
+    axisPos.needsUpdate = true;
+
+    const showBridge = overlapIntegral > 0.12;
+    if (rig.antiNode) {
+      rig.antiNode.visible = showBridge;
+    }
+    rig.bridgeGroup.visible = showBridge && !antibonding;
+    if (rig.bridgeMat && showBridge) {
+      rig.bridgeMat.emissiveIntensity = 0.75 * overlapIntegral;
+      rig.bridgeMat.opacity = 0.35 * overlapIntegral;
+    }
+    if (rig.coreBridge) {
+      const s = Math.min(1, 0.45 + overlapIntegral * 0.75);
+      rig.coreBridge.scale.set(0.85 * s, 0.85 * s, 1.35 * s);
+    }
+    // Stretch lateral pi/delta bridges slightly with halfSep
+    for (const child of rig.bridgeGroup.children) {
+      if (child !== rig.coreBridge) {
+        child.scale.set(1, Math.max(0.35, halfSep * 0.85), 1);
+      }
+    }
+    for (const np of rig.nodalPlanes) {
+      np.scale.set(1, halfSep * 2 + 2.4, 1);
+    }
+
+    requestRenderRef.current();
+  }, [mode, overlapScenario, distanceR, antibonding, isLight]);
 
   return (
     <div

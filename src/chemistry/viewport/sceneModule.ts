@@ -50,6 +50,8 @@ export function createStudioScene(
 
   // Subtle coordinate grid + axes helpers
   let gridHelper: THREE.GridHelper | null = null;
+  let lastGridBg: BackgroundPreset | null = null;
+  let lastSceneBg: BackgroundPreset | null = null;
   const axesHelper = new THREE.AxesHelper(3.4);
   axesHelper.position.set(0, 0.002, 0);
   helpersGroup.add(axesHelper);
@@ -58,6 +60,11 @@ export function createStudioScene(
   const currentBox = new THREE.Box3();
 
   const rebuildGrid = (bg: BackgroundPreset, visible: boolean) => {
+    if (gridHelper && lastGridBg === bg) {
+      gridHelper.visible = visible;
+      return;
+    }
+
     if (gridHelper) {
       helpersGroup.remove(gridHelper);
       gridHelper.geometry.dispose();
@@ -69,6 +76,7 @@ export function createStudioScene(
       gridHelper = null;
     }
 
+    lastGridBg = bg;
     const isLight = bg === 'light-lab';
     gridHelper = new THREE.GridHelper(
       24,
@@ -90,8 +98,7 @@ export function createStudioScene(
   const hemiLight = new THREE.HemisphereLight('#E0F2FE', '#0F172A', 0.85);
   const keyLight = new THREE.DirectionalLight('#FFFFFF', 1.65);
   keyLight.position.set(6, 9, 7);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.castShadow = false;
 
   const fillLight = new THREE.DirectionalLight('#67E8F9', 0.55);
   fillLight.position.set(-7, 2, -5);
@@ -102,22 +109,34 @@ export function createStudioScene(
   scene.add(hemiLight, keyLight, fillLight, rimLight);
 
   const refreshBoundingBox = (visible: boolean) => {
-    if (boxHelper) {
-      helpersGroup.remove(boxHelper);
-      boxHelper.geometry.dispose();
-      (boxHelper.material as THREE.Material).dispose();
-      boxHelper = null;
+    if (!visible || modelGroup.children.length === 0) {
+      if (boxHelper) boxHelper.visible = false;
+      return;
     }
-    if (!visible || modelGroup.children.length === 0) return;
     currentBox.setFromObject(modelGroup);
-    if (currentBox.isEmpty()) return;
+    if (currentBox.isEmpty()) {
+      if (boxHelper) boxHelper.visible = false;
+      return;
+    }
     currentBox.expandByScalar(0.18);
+    if (boxHelper) {
+      boxHelper.box.copy(currentBox);
+      boxHelper.visible = true;
+      return;
+    }
     boxHelper = new THREE.Box3Helper(currentBox, new THREE.Color('#06B6D4'));
     helpersGroup.add(boxHelper);
   };
 
   const applyEnvironment = (env: SceneEnvironmentState) => {
-    scene.background = new THREE.Color(BG_HEX[env.background] || '#070B14');
+    if (lastSceneBg !== env.background) {
+      lastSceneBg = env.background;
+      if (scene.background instanceof THREE.Color) {
+        scene.background.set(BG_HEX[env.background] || '#070B14');
+      } else {
+        scene.background = new THREE.Color(BG_HEX[env.background] || '#070B14');
+      }
+    }
     rebuildGrid(env.background, env.grid);
     axesHelper.visible = env.axes;
     refreshBoundingBox(env.boundingBox);

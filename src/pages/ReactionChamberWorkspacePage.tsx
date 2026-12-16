@@ -17,7 +17,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ReactionAuthoringPackage } from '../chemistry/reactionChamber/authoring/types';
-import { evaluateSimulationFrame } from '../chemistry/reactionChamber/simulation/frameEvaluator';
+import {
+  evaluateSimulationFrame,
+  findStageAtProgress,
+} from '../chemistry/reactionChamber/simulation/frameEvaluator';
 import { compileReactionSimulation } from '../chemistry/reactionChamber/simulation/reactionCompiler';
 import {
   type Part02AcceptanceTestReport,
@@ -176,13 +179,18 @@ export function ReactionChamberWorkspacePage() {
     setSelectedMoleculeUid(null);
   };
 
-  // Smooth playback loop + throttled ambient clock (pauses when tab is hidden)
+  const isReversibleOscillating = useMemo(() => {
+    if (!simulation) return false;
+    const stage = findStageAtProgress(simulation.stages, progress);
+    return Boolean(stage.physical_effects.reversible_oscillation && progress >= stage.t_start + 0.01);
+  }, [simulation, progress]);
+
+  // Smooth playback loop + equilibrium oscillation loop (paused ambient FX handled inside Canvas)
   useEffect(() => {
     if (workspaceMode !== 'chamber_25d' || !simulation) return;
-    const hasAmbientFx = viewSettings.showSolvent || viewSettings.showObservations;
-    if (!isPlaying && !hasAmbientFx) return;
+    if (!isPlaying && !isReversibleOscillating) return;
 
-    let idleAccumulator = 0;
+    let oscAccumulator = 0;
     const tick = (now: number) => {
       if (document.hidden) {
         lastTimeRef.current = null;
@@ -205,11 +213,11 @@ export function ReactionChamberWorkspacePage() {
           }
           return next;
         });
-      } else if (hasAmbientFx) {
-        idleAccumulator += dt;
-        if (idleAccumulator >= 0.066) {
-          const step = idleAccumulator;
-          idleAccumulator = 0;
+      } else if (isReversibleOscillating) {
+        oscAccumulator += dt;
+        if (oscAccumulator >= 0.04) {
+          const step = oscAccumulator;
+          oscAccumulator = 0;
           setClockSec((c) => c + step);
         }
       }
@@ -225,8 +233,12 @@ export function ReactionChamberWorkspacePage() {
         lastTimeRef.current = null;
       } else if (rafRef.current === null) {
         lastTimeRef.current = null;
-        rafRef.current = requestAnimationFrame(tick);
+        rafIdCheckAndStart();
       }
+    };
+
+    const rafIdCheckAndStart = () => {
+      rafRef.current = requestAnimationFrame(tick);
     };
 
     document.addEventListener('visibilitychange', syncVisibility);
@@ -240,9 +252,8 @@ export function ReactionChamberWorkspacePage() {
     workspaceMode,
     simulation,
     isPlaying,
+    isReversibleOscillating,
     viewSettings.playbackSpeed,
-    viewSettings.showSolvent,
-    viewSettings.showObservations,
   ]);
 
   // Playback handlers

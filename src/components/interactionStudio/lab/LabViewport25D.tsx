@@ -60,15 +60,22 @@ type HitUserData =
 const _up = new THREE.Vector3(0, 1, 0);
 const _pA = new THREE.Vector3();
 const _pB = new THREE.Vector3();
+const _sA = new THREE.Vector3();
+const _sB = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _mid = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _perp = new THREE.Vector3();
 const _proj = new THREE.Vector3();
+const _euler = new THREE.Euler();
+const _posTmp = new THREE.Vector3();
+const _m4 = new THREE.Matrix4();
+const _sclTmp = new THREE.Vector3();
+const _cTmp = new THREE.Color();
 const _hitPoint = new THREE.Vector3();
 const _dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.4);
 
-function markCached<T extends THREE.BufferGeometry | THREE.Material>(item: T): T {
+function markCached<T extends THREE.BufferGeometry | THREE.Material | THREE.Texture>(item: T): T {
   item.userData.__cached = true;
   return item;
 }
@@ -100,7 +107,8 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       electronicGroup: THREE.Group;
       fieldGroup: THREE.Group;
       measureGroup: THREE.Group;
-      gasBubbles: Array<{ mesh: THREE.Mesh; speed: number; baseX: number; baseZ: number }>;
+      gasBubbles: Array<{ x: number; y: number; z: number; baseX: number; baseZ: number; speed: number; scale: number }>;
+      bubbleInst: THREE.InstancedMesh | null;
       requestRender: () => void;
       rebuildScene: () => void;
       projectOverlays: () => void;
@@ -193,7 +201,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.shadowMap.enabled = !isSoftwareGl;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.setSize(Math.max(mount.clientWidth, 320), Math.max(mount.clientHeight, 320), false);
@@ -218,7 +226,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       key.position.set(7, 10, 8);
       if (!isSoftwareGl) {
         key.castShadow = true;
-        key.shadow.mapSize.set(1024, 1024);
+        key.shadow.mapSize.set(512, 512);
         key.shadow.camera.left = -8;
         key.shadow.camera.right = 8;
         key.shadow.camera.top = 8;
@@ -246,23 +254,96 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       labGroup.add(macroGroup, molecularGroup, electronicGroup, fieldGroup, measureGroup);
       scene.add(labGroup);
 
-      // Pooled unit geometries (prevents repeated allocation leaks across timeline ticks)
-      const segs = isSoftwareGl ? 14 : 22;
+      // Pooled unit geometries & materials (prevents repeated allocation leaks across slider ticks)
+      const segs = isSoftwareGl ? 12 : 20;
       const sphereHi = markCached(new THREE.SphereGeometry(1, segs, segs));
       const sphereLo = markCached(new THREE.SphereGeometry(1, 10, 10));
       const cylHi = markCached(new THREE.CylinderGeometry(1, 1, 1, isSoftwareGl ? 10 : 14));
       const cylLo = markCached(new THREE.CylinderGeometry(1, 1, 1, 7));
       const coneGeo = markCached(new THREE.ConeGeometry(1, 1, 12));
       const ringGeo = markCached(new THREE.TorusGeometry(1, 0.045, 8, 36));
-      const sharedGeos = [sphereHi, sphereLo, cylHi, cylLo, coneGeo, ringGeo];
+      const unitBoxGeo = markCached(new THREE.BoxGeometry(1, 1, 1));
+      const sharedGeos = [sphereHi, sphereLo, cylHi, cylLo, coneGeo, ringGeo, unitBoxGeo];
+
+      const matCache = new Map<string, THREE.Material>();
+      const getCachedStandardMat = (opts: {
+        color: string;
+        roughness?: number;
+        metalness?: number;
+        wireframe?: boolean;
+        transparent?: boolean;
+        opacity?: number;
+        emissive?: string;
+        emissiveIntensity?: number;
+        depthWrite?: boolean;
+      }): THREE.MeshStandardMaterial => {
+        const roughness = opts.roughness ?? 0.32;
+        const metalness = opts.metalness ?? 0.08;
+        const wireframe = opts.wireframe ?? false;
+        const transparent = opts.transparent ?? false;
+        const opacity = opts.opacity ?? 1;
+        const emissive = opts.emissive ?? '#000000';
+        const emissiveIntensity = opts.emissiveIntensity ?? 0;
+        const depthWrite = opts.depthWrite ?? true;
+        const keyStr = `std:${opts.color}:${roughness}:${metalness}:${wireframe ? 1 : 0}:${transparent ? 1 : 0}:${opacity}:${emissive}:${emissiveIntensity}:${depthWrite ? 1 : 0}`;
+        let m = matCache.get(keyStr) as THREE.MeshStandardMaterial | undefined;
+        if (!m) {
+          m = markCached(
+            new THREE.MeshStandardMaterial({
+              color: opts.color,
+              roughness,
+              metalness,
+              wireframe,
+              transparent,
+              opacity,
+              emissive,
+              emissiveIntensity,
+              depthWrite,
+            })
+          );
+          matCache.set(keyStr, m);
+        }
+        return m;
+      };
+
+      const getCachedBasicMat = (opts: {
+        color: string;
+        transparent?: boolean;
+        opacity?: number;
+      }): THREE.MeshBasicMaterial => {
+        const transparent = opts.transparent ?? false;
+        const opacity = opts.opacity ?? 1;
+        const keyStr = `bas:${opts.color}:${transparent ? 1 : 0}:${opacity}`;
+        let m = matCache.get(keyStr) as THREE.MeshBasicMaterial | undefined;
+        if (!m) {
+          m = markCached(
+            new THREE.MeshBasicMaterial({
+              color: opts.color,
+              transparent,
+              opacity,
+            })
+          );
+          matCache.set(keyStr, m);
+        }
+        return m;
+      };
+
+      // Equipotential offscreen canvas & texture cache
+      let potCanvas: HTMLCanvasElement | null = null;
+      let potImg: ImageData | null = null;
+      let potTex: THREE.CanvasTexture | null = null;
+      let potLastSig = '';
 
       let disposed = false;
       let frameId = 0;
       let renderBusy = false;
       let renderDirty = false;
+      let overlayDirty = true;
+      let lastHudSig = '';
       let lastTickMs = performance.now();
       let lastOverlayProjMs = 0;
-      const gasBubbles: Array<{ mesh: THREE.Mesh; speed: number; baseX: number; baseZ: number }> = [];
+      const gasBubbles: Array<{ x: number; y: number; z: number; baseX: number; baseZ: number; speed: number; scale: number }> = [];
+      let bubbleInst: THREE.InstancedMesh | null = null;
 
       const afterDraw = (cb: () => void) => {
         try {
@@ -347,7 +428,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
             }
             if (showElementTags || st.interaction.selectedAtomKey?.objectId === obj.id) {
               const molObj = obj as MolecularSceneObject;
-              const euler = new THREE.Euler(...molObj.rotationEuler);
+              _euler.set(molObj.rotationEuler[0], molObj.rotationEuler[1], molObj.rotationEuler[2]);
               for (const atom of molObj.atoms) {
                 if (!st.visual.showHydrogens && atom.element === 'H') continue;
                 const showThisAtom =
@@ -358,9 +439,11 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
 
                 _pA
                   .set(atom.localPosition[0], atom.localPosition[1], atom.localPosition[2])
-                  .applyEuler(euler)
-                  .multiplyScalar(molObj.scale)
-                  .add(new THREE.Vector3(...molObj.position));
+                  .applyEuler(_euler)
+                  .multiplyScalar(molObj.scale);
+                _pA.x += molObj.position[0];
+                _pA.y += molObj.position[1];
+                _pA.z += molObj.position[2];
 
                 const chargeText =
                   st.visual.molecularDisplayMode === 'charge-visualization' && atom.partialCharge !== null && atom.partialCharge !== undefined
@@ -472,24 +555,36 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
             if (cl.targetAtomId !== undefined && obj.kind === 'molecular') {
               const atom = obj.atoms.find((a) => a.id === cl.targetAtomId);
               if (atom) {
-                const vec = new THREE.Vector3(...atom.localPosition)
-                  .applyEuler(new THREE.Euler(...obj.rotationEuler))
-                  .add(new THREE.Vector3(...obj.position));
-                wx = vec.x;
-                wy = vec.y + 0.48;
-                wz = vec.z;
+                _euler.set(obj.rotationEuler[0], obj.rotationEuler[1], obj.rotationEuler[2]);
+                _posTmp
+                  .set(atom.localPosition[0], atom.localPosition[1], atom.localPosition[2])
+                  .applyEuler(_euler);
+                wx = _posTmp.x + obj.position[0];
+                wy = _posTmp.y + obj.position[1] + 0.48;
+                wz = _posTmp.z + obj.position[2];
               }
             }
             pushProjected(`cl_${cl.id}`, wx, wy, wz, cl.text, 'custom');
           }
         }
 
-        setHudTags(nextTags);
+        let sig = '';
+        for (let i = 0; i < nextTags.length; i++) {
+          const t = nextTags[i];
+          sig += `${t.id}:${Math.round(t.x)},${Math.round(t.y)}:${t.text}|`;
+        }
+        if (sig !== lastHudSig) {
+          lastHudSig = sig;
+          setHudTags(nextTags);
+        }
       };
 
       const renderFrame = (nowMs: number) => {
         frameId = 0;
-        if (disposed) return;
+        if (disposed || document.hidden) {
+          renderBusy = false;
+          return;
+        }
 
         const dt = Math.min(0.1, Math.max(0.001, (nowMs - lastTickMs) / 1000));
         lastTickMs = nowMs;
@@ -499,16 +594,23 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
           dispatchRef.current({ type: 'TICK_TIMELINE', dtSeconds: dt });
         }
 
-        // Subtle gas bubble rise animation when Macroscopic layer + bubbles active
-        if (st.visual.layers.L1_MACROSCOPIC && gasBubbles.length > 0) {
-          for (const b of gasBubbles) {
-            b.mesh.position.y += dt * b.speed;
-            if (b.mesh.position.y > 0.75) {
-              b.mesh.position.y = -1.25;
-              b.mesh.position.x = b.baseX;
-              b.mesh.position.z = b.baseZ;
+        // Subtle gas bubble rise animation via single InstancedMesh
+        if (st.visual.layers.L1_MACROSCOPIC && bubbleInst && gasBubbles.length > 0) {
+          for (let i = 0; i < gasBubbles.length; i++) {
+            const b = gasBubbles[i];
+            b.y += dt * b.speed;
+            if (b.y > 0.75) {
+              b.y = -1.25;
+              b.x = b.baseX;
+              b.z = b.baseZ;
             }
+            _posTmp.set(b.x, b.y, b.z);
+            _sclTmp.setScalar(b.scale);
+            _quat.identity();
+            _m4.compose(_posTmp, _quat, _sclTmp);
+            bubbleInst.setMatrixAt(i, _m4);
           }
+          bubbleInst.instanceMatrix.needsUpdate = true;
         }
 
         const camMoving = engineRef.current?.cameraCtrl.step(dt) ?? false;
@@ -517,7 +619,14 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
           renderer.render(scene, activeCam);
         }
 
-        if (nowMs - lastOverlayProjMs > 45 || !camMoving) {
+        if (camMoving) {
+          overlayDirty = true;
+          if (nowMs - lastOverlayProjMs > 45) {
+            lastOverlayProjMs = nowMs;
+            projectOverlays();
+          }
+        } else if (overlayDirty) {
+          overlayDirty = false;
           lastOverlayProjMs = nowMs;
           projectOverlays();
         }
@@ -529,7 +638,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
 
         const done = () => {
           renderBusy = false;
-          if (renderDirty || shouldContinue) {
+          if ((renderDirty || shouldContinue) && !document.hidden) {
             renderDirty = false;
             scheduleFrame();
           }
@@ -547,12 +656,12 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       };
 
       const scheduleFrame = () => {
-        if (disposed || frameId !== 0) return;
+        if (disposed || frameId !== 0 || document.hidden) return;
         frameId = window.requestAnimationFrame(renderFrame);
       };
 
       const requestRender = () => {
-        if (disposed) return;
+        if (disposed || document.hidden) return;
         if (renderBusy) {
           renderDirty = true;
           return;
@@ -590,19 +699,22 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         fieldGroup.clear();
         measureGroup.clear();
         gasBubbles.length = 0;
+        bubbleInst = null;
+        if (engineRef.current) {
+          engineRef.current.bubbleInst = null;
+        }
+        overlayDirty = true;
 
         // 1. Bench substrate (always drawn unless hidden)
         const bench = st.scientific.objects['phys_bench_surface'] as PhysicalSceneObject | undefined;
         if (bench && !st.visual.hiddenObjectIds.includes(bench.id)) {
-          const benchMat = new THREE.MeshStandardMaterial({
+          const benchMat = getCachedStandardMat({
             color: '#0D172B',
             roughness: 0.78,
             metalness: 0.22,
           });
-          const benchMesh = new THREE.Mesh(
-            new THREE.BoxGeometry(bench.dimensions[0], bench.dimensions[1], bench.dimensions[2]),
-            benchMat
-          );
+          const benchMesh = new THREE.Mesh(unitBoxGeo, benchMat);
+          benchMesh.scale.set(bench.dimensions[0], bench.dimensions[1], bench.dimensions[2]);
           benchMesh.position.set(...bench.position);
           benchMesh.receiveShadow = !isSoftwareGl;
           macroGroup.add(benchMesh);
@@ -612,7 +724,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         if (st.visual.layers.L1_MACROSCOPIC && st.scientific.macroscopicState.vesselVisible) {
           const macro = st.scientific.macroscopicState;
           const glassMat = isSoftwareGl
-            ? new THREE.MeshStandardMaterial({
+            ? getCachedStandardMat({
                 color: '#BAE6FD',
                 transparent: true,
                 opacity: 0.24,
@@ -635,7 +747,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
           vesselMesh.renderOrder = 4;
           macroGroup.add(vesselMesh);
 
-          const liquidMat = new THREE.MeshStandardMaterial({
+          const liquidMat = getCachedStandardMat({
             color: macro.solutionColorHex,
             transparent: true,
             opacity: macro.solutionOpacity,
@@ -650,39 +762,62 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
 
           if (macro.precipitateVisible && macro.precipitateFraction > 0.02) {
             const count = lowComplex ? 14 : 26;
-            const precipMat = new THREE.MeshStandardMaterial({
+            const precipMat = getCachedStandardMat({
               color: macro.precipitateColorHex,
               roughness: 0.85,
               metalness: 0.05,
             });
+            const precipInst = new THREE.InstancedMesh(atomGeo, precipMat, count);
+            _quat.identity();
             for (let i = 0; i < count; i++) {
               const ang = (i / count) * Math.PI * 2 + (i % 3) * 0.4;
               const rad = ((i * 37) % 100) / 100 * 2.2;
-              const grain = new THREE.Mesh(atomGeo, precipMat);
               const s = (0.12 + ((i * 19) % 10) * 0.015) * (0.4 + macro.precipitateFraction * 0.8);
-              grain.scale.setScalar(s);
-              grain.position.set(Math.cos(ang) * rad, -1.38 + (i % 3) * 0.06, Math.sin(ang) * rad);
-              macroGroup.add(grain);
+              _posTmp.set(Math.cos(ang) * rad, -1.38 + (i % 3) * 0.06, Math.sin(ang) * rad);
+              _sclTmp.setScalar(s);
+              _m4.compose(_posTmp, _quat, _sclTmp);
+              precipInst.setMatrixAt(i, _m4);
             }
+            precipInst.instanceMatrix.needsUpdate = true;
+            precipInst.computeBoundingSphere();
+            macroGroup.add(precipInst);
           }
 
           if (macro.gasBubblesVisible) {
-            const bubbleMat = new THREE.MeshStandardMaterial({
+            const bubbleMat = getCachedStandardMat({
               color: '#E0F2FE',
               transparent: true,
               opacity: 0.55,
               roughness: 0.1,
+              metalness: 0.05,
             });
             const bCount = lowComplex ? 6 : 12;
+            const inst = new THREE.InstancedMesh(atomGeo, bubbleMat, bCount);
+            _quat.identity();
             for (let i = 0; i < bCount; i++) {
               const bx = Math.cos(i * 1.4) * (0.5 + (i % 4) * 0.45);
+              const by = -1.2 + (i / bCount) * 1.8;
               const bz = Math.sin(i * 1.9) * (0.5 + (i % 3) * 0.45);
-              const bMesh = new THREE.Mesh(atomGeo, bubbleMat);
-              bMesh.scale.setScalar(0.08 + (i % 3) * 0.03);
-              bMesh.position.set(bx, -1.2 + (i / bCount) * 1.8, bz);
-              macroGroup.add(bMesh);
-              gasBubbles.push({ mesh: bMesh, speed: 0.45 + (i % 3) * 0.2, baseX: bx, baseZ: bz });
+              const scl = 0.08 + (i % 3) * 0.03;
+              gasBubbles.push({
+                x: bx,
+                y: by,
+                z: bz,
+                baseX: bx,
+                baseZ: bz,
+                speed: 0.45 + (i % 3) * 0.2,
+                scale: scl,
+              });
+              _posTmp.set(bx, by, bz);
+              _sclTmp.setScalar(scl);
+              _m4.compose(_posTmp, _quat, _sclTmp);
+              inst.setMatrixAt(i, _m4);
             }
+            inst.instanceMatrix.needsUpdate = true;
+            inst.computeBoundingSphere();
+            bubbleInst = inst;
+            if (engineRef.current) engineRef.current.bubbleInst = inst;
+            macroGroup.add(inst);
           }
         }
 
@@ -699,7 +834,8 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
           const len = _dir.length();
           if (len < 1e-4) return;
           _mid.addVectors(p1, p2).multiplyScalar(0.5);
-          _quat.setFromUnitVectors(_up, _dir.clone().normalize());
+          _dir.multiplyScalar(1 / len);
+          _quat.setFromUnitVectors(_up, _dir);
           const mesh = new THREE.Mesh(bondGeo, material);
           mesh.position.copy(_mid);
           mesh.quaternion.copy(_quat);
@@ -752,7 +888,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
                       ? 0.08
                       : Math.max(0.18, el.covalentRadius * 0.36);
 
-              const mat = new THREE.MeshStandardMaterial({
+              const mat = getCachedStandardMat({
                 color: el.cpkColor,
                 roughness: 0.32,
                 metalness: 0.08,
@@ -791,7 +927,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
                 const polColor = atom.partialCharge < 0 ? '#EF4444' : '#38BDF8';
                 const polRing = new THREE.Mesh(
                   ringGeo,
-                  new THREE.MeshBasicMaterial({
+                  getCachedBasicMat({
                     color: polColor,
                     transparent: true,
                     opacity: 0.6,
@@ -817,7 +953,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
                 : bond.modelProvidedChange
                   ? '#F59E0B'
                   : '#94A3B8';
-              const bondMat = new THREE.MeshStandardMaterial({
+              const bondMat = getCachedStandardMat({
                 color: bondColor,
                 roughness: 0.4,
                 metalness: 0.15,
@@ -847,23 +983,23 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
                 _perp.normalize();
                 const offsets = bond.order === 2 ? [-0.075, 0.075] : [-0.1, 0, 0.1];
                 for (const off of offsets) {
-                  const sA = _pA.clone().addScaledVector(_perp, off);
-                  const sB = _pB.clone().addScaledVector(_perp, off);
-                  addCylinderSegment(objGroup, sA, sB, bondRadius * 0.72, bondMat, hitData);
+                  _sA.copy(_pA).addScaledVector(_perp, off);
+                  _sB.copy(_pB).addScaledVector(_perp, off);
+                  addCylinderSegment(objGroup, _sA, _sB, bondRadius * 0.72, bondMat, hitData);
                 }
               }
             }
 
             // Dipole visual marker in Layer 3 when available
             if (st.visual.layers.L3_ELECTRONIC && mol.dipoleAvailable && mol.dipoleVector) {
-              const dDir = new THREE.Vector3(...mol.dipoleVector).normalize();
+              const dDir = _dir.set(...mol.dipoleVector).normalize().clone();
               const arrow = new THREE.ArrowHelper(dDir, new THREE.Vector3(0, 0.45, 0), 0.95, 0x38bdf8, 0.24, 0.14);
               objGroup.add(arrow);
             }
           } else if (obj.kind === 'ionic' && st.visual.layers.L2_MOLECULAR) {
             const ion = obj as IonicSceneObject;
             const el = getElementBySymbol(ion.element);
-            const mat = new THREE.MeshStandardMaterial({
+            const mat = getCachedStandardMat({
               color: el.cpkColor,
               roughness: 0.28,
               metalness: 0.35,
@@ -885,7 +1021,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
 
             if (ion.showHydrationShell || st.visual.layers.L3_ELECTRONIC) {
               const ringColor = ion.charge >= 0 ? '#38BDF8' : '#F59E0B';
-              const shellMat = new THREE.MeshBasicMaterial({
+              const shellMat = getCachedBasicMat({
                 color: ringColor,
                 transparent: true,
                 opacity: ion.showHydrationShell ? 0.55 : 0.25,
@@ -897,7 +1033,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
             }
           } else if (obj.kind === 'atomic' && st.visual.layers.L2_MOLECULAR) {
             const el = getElementBySymbol(obj.element);
-            const mat = new THREE.MeshStandardMaterial({
+            const mat = getCachedStandardMat({
               color: el.cpkColor,
               roughness: 0.32,
               metalness: 0.18,
@@ -916,7 +1052,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
             objGroup.add(m);
           } else if (obj.kind === 'physical') {
             const phys = obj as PhysicalSceneObject;
-            const mat = new THREE.MeshStandardMaterial({
+            const mat = getCachedStandardMat({
               color: phys.colorHex,
               roughness: 0.3,
               metalness: phys.physicalShape === 'charged_sphere' ? 0.45 : 0.15,
@@ -944,7 +1080,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
           if (isSelected) {
             const selRing = new THREE.Mesh(
               ringGeo,
-              new THREE.MeshBasicMaterial({ color: '#06B6D4', transparent: true, opacity: 0.85 })
+              getCachedBasicMat({ color: '#06B6D4', transparent: true, opacity: 0.85 })
             );
             selRing.rotation.x = Math.PI / 2;
             selRing.position.y = -0.35;
@@ -1027,56 +1163,68 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         if (p3Ov) {
           if (p3Ov.potentialPlane && st.visual.layers.L4_FIELD) {
             const pp = p3Ov.potentialPlane;
-            const canvas = document.createElement('canvas');
             const texW = 140;
             const texH = 140;
-            canvas.width = texW;
-            canvas.height = texH;
-            const ctx2d = canvas.getContext('2d');
+            if (!potCanvas) {
+              potCanvas = document.createElement('canvas');
+              potCanvas.width = texW;
+              potCanvas.height = texH;
+            }
+            const ctx2d = potCanvas.getContext('2d');
             if (ctx2d) {
-              const img = ctx2d.createImageData(texW, texH);
-              const cap = Math.max(1, pp.maxAbsValue * 0.42);
-              for (let py = 0; py < texH; py++) {
-                const gy = Math.min(pp.rows - 1, Math.floor((py / texH) * pp.rows));
-                for (let px = 0; px < texW; px++) {
-                  const gx = Math.min(pp.cols - 1, Math.floor((px / texW) * pp.cols));
-                  const val = pp.values[gy * pp.cols + gx] ?? 0;
-                  const norm = Math.max(-1, Math.min(1, val / cap));
-                  // Quantized equipotential contour bands
-                  const contourBand = Math.abs((norm * 7) % 1);
-                  const onContour = contourBand < 0.08 || contourBand > 0.92;
-                  let rC = 14;
-                  let gC = 22;
-                  let bC = 42;
-                  if (norm > 0) {
-                    rC = Math.round(14 + norm * 42);
-                    gC = Math.round(36 + norm * 165);
-                    bC = Math.round(68 + norm * 182);
-                  } else {
-                    const aN = -norm;
-                    rC = Math.round(20 + aN * 225);
-                    gC = Math.round(28 + aN * 125);
-                    bC = Math.round(52 - aN * 20);
+              const vals = pp.values;
+              const vLen = vals.length;
+              const sig = `${pp.cols}x${pp.rows}:${pp.maxAbsValue.toFixed(2)}:${vLen}:${vals[0]?.toFixed(2) ?? 0}:${vals[Math.floor(vLen * 0.5)]?.toFixed(2) ?? 0}:${vals[vLen - 1]?.toFixed(2) ?? 0}`;
+              if (!potTex || sig !== potLastSig) {
+                potLastSig = sig;
+                if (!potImg) potImg = ctx2d.createImageData(texW, texH);
+                const imgData = potImg.data;
+                const cap = Math.max(1, pp.maxAbsValue * 0.42);
+                for (let py = 0; py < texH; py++) {
+                  const gy = Math.min(pp.rows - 1, Math.floor((py / texH) * pp.rows));
+                  const rowOff = gy * pp.cols;
+                  for (let px = 0; px < texW; px++) {
+                    const gx = Math.min(pp.cols - 1, Math.floor((px / texW) * pp.cols));
+                    const val = vals[rowOff + gx] ?? 0;
+                    const norm = Math.max(-1, Math.min(1, val / cap));
+                    const contourBand = Math.abs((norm * 7) % 1);
+                    const onContour = contourBand < 0.08 || contourBand > 0.92;
+                    let rC = 14;
+                    let gC = 22;
+                    let bC = 42;
+                    if (norm > 0) {
+                      rC = Math.round(14 + norm * 42);
+                      gC = Math.round(36 + norm * 165);
+                      bC = Math.round(68 + norm * 182);
+                    } else {
+                      const aN = -norm;
+                      rC = Math.round(20 + aN * 225);
+                      gC = Math.round(28 + aN * 125);
+                      bC = Math.round(52 - aN * 20);
+                    }
+                    if (onContour) {
+                      rC = Math.min(255, rC + 45);
+                      gC = Math.min(255, gC + 45);
+                      bC = Math.min(255, bC + 45);
+                    }
+                    const off = (py * texW + px) * 4;
+                    imgData[off] = rC;
+                    imgData[off + 1] = gC;
+                    imgData[off + 2] = bC;
+                    imgData[off + 3] = 200;
                   }
-                  if (onContour) {
-                    rC = Math.min(255, rC + 45);
-                    gC = Math.min(255, gC + 45);
-                    bC = Math.min(255, bC + 45);
-                  }
-                  const off = (py * texW + px) * 4;
-                  img.data[off] = rC;
-                  img.data[off + 1] = gC;
-                  img.data[off + 2] = bC;
-                  img.data[off + 3] = 200;
                 }
+                ctx2d.putImageData(potImg, 0, 0);
+                if (!potTex) {
+                  potTex = markCached(new THREE.CanvasTexture(potCanvas));
+                  potTex.colorSpace = THREE.SRGBColorSpace;
+                }
+                potTex.needsUpdate = true;
               }
-              ctx2d.putImageData(img, 0, 0);
-              const tex = new THREE.CanvasTexture(canvas);
-              tex.colorSpace = THREE.SRGBColorSpace;
-              tex.needsUpdate = true;
+
               const planeGeo = new THREE.PlaneGeometry(pp.sizeX, pp.sizeZ);
               const planeMat = new THREE.MeshBasicMaterial({
-                map: tex,
+                map: potTex,
                 transparent: true,
                 opacity: 0.78,
                 side: THREE.DoubleSide,
@@ -1161,25 +1309,31 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
               const cCold = new THREE.Color('#0284C7');
               const cMid = new THREE.Color('#22D3EE');
               const cHot = new THREE.Color('#F97316');
-              const cSeg = new THREE.Color();
 
+              const barMat = getCachedStandardMat({
+                color: '#FFFFFF',
+                roughness: 0.35,
+                metalness: 0.25,
+              });
+              const barInst = new THREE.InstancedMesh(unitBoxGeo, barMat, count);
+              _quat.identity();
+              _sclTmp.set(segW * 1.01, 0.72, 1.05);
               for (let i = 0; i < count; i++) {
                 const tNorm = Math.max(0, Math.min(1, (tb.nodeTemperaturesK[i] - tb.minTempK) / spanT));
                 if (tNorm < 0.5) {
-                  cSeg.copy(cCold).lerp(cMid, tNorm * 2);
+                  _cTmp.copy(cCold).lerp(cMid, tNorm * 2);
                 } else {
-                  cSeg.copy(cMid).lerp(cHot, (tNorm - 0.5) * 2);
+                  _cTmp.copy(cMid).lerp(cHot, (tNorm - 0.5) * 2);
                 }
-                const barGeo = new THREE.BoxGeometry(segW * 1.01, 0.72, 1.05);
-                const barMat = new THREE.MeshStandardMaterial({
-                  color: cSeg,
-                  roughness: 0.35,
-                  metalness: 0.25,
-                });
-                const segMesh = new THREE.Mesh(barGeo, barMat);
-                segMesh.position.set(-tb.lengthWorld * 0.5 + (i + 0.5) * segW, 0.2, 0);
-                macroGroup.add(segMesh);
+                _posTmp.set(-tb.lengthWorld * 0.5 + (i + 0.5) * segW, 0.2, 0);
+                _m4.compose(_posTmp, _quat, _sclTmp);
+                barInst.setMatrixAt(i, _m4);
+                barInst.setColorAt(i, _cTmp);
               }
+              barInst.instanceMatrix.needsUpdate = true;
+              if (barInst.instanceColor) barInst.instanceColor.needsUpdate = true;
+              barInst.computeBoundingSphere();
+              macroGroup.add(barInst);
 
               if (tb.fluxDirectionSign !== 0 && st.visual.layers.L4_FIELD) {
                 const qDir = new THREE.Vector3(tb.fluxDirectionSign, 0, 0);
@@ -1273,7 +1427,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
           const mMat = new THREE.LineBasicMaterial({ color: '#F59E0B' });
           measureGroup.add(new THREE.Line(mGeo, mMat));
           for (const pt of pts) {
-            const dot = new THREE.Mesh(atomGeo, new THREE.MeshBasicMaterial({ color: '#F59E0B' }));
+            const dot = new THREE.Mesh(atomGeo, getCachedBasicMat({ color: '#F59E0B' }));
             dot.position.copy(pt);
             dot.scale.setScalar(0.11);
             measureGroup.add(dot);
@@ -1497,11 +1651,19 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         rebuildScene();
       };
 
+      const onVisibilityChange = () => {
+        if (!document.hidden) {
+          lastTickMs = performance.now();
+          requestRender();
+        }
+      };
+
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
       renderer.domElement.addEventListener('webglcontextlost', onContextLost);
       renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+      document.addEventListener('visibilitychange', onVisibilityChange);
 
       let resizeRafId = 0;
       let lastObsW = Math.max(mount.clientWidth, 280);
@@ -1520,6 +1682,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
           if (disposed) return;
           renderer.setSize(w, h, false);
           cameraCtrl.resize(w, h);
+          overlayDirty = true;
           projectOverlays();
           requestRender();
         });
@@ -1538,6 +1701,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         fieldGroup,
         measureGroup,
         gasBubbles,
+        bubbleInst,
         requestRender,
         rebuildScene,
         projectOverlays,
@@ -1568,8 +1732,12 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         window.removeEventListener('pointerup', onPointerUp);
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         disposeObject3DTree(scene);
         sharedGeos.forEach((g) => g.dispose());
+        matCache.forEach((m) => m.dispose());
+        matCache.clear();
+        potTex?.dispose();
         grid.geometry.dispose();
         gridMat.dispose();
         envTarget?.dispose();

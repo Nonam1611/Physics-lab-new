@@ -96,6 +96,53 @@ function shadeColor(hex: string, factor: number): string {
   return `rgb(${clamp(r * factor)}, ${clamp(g * factor)}, ${clamp(b * factor)})`;
 }
 
+// Cached 2.5D shaded CPK sphere sprites keyed by hex color (eliminates per-atom createRadialGradient every frame)
+const SPRITE_SIZE = 128;
+const SPRITE_RADIUS = 56;
+const SPRITE_RATIO = SPRITE_SIZE / (SPRITE_RADIUS * 2);
+const _atomSpriteCache = new Map<string, HTMLCanvasElement>();
+
+function getAtomSprite(cpkColor: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  let sprite = _atomSpriteCache.get(cpkColor);
+  if (sprite) return sprite;
+
+  sprite = document.createElement('canvas');
+  sprite.width = SPRITE_SIZE;
+  sprite.height = SPRITE_SIZE;
+  const sctx = sprite.getContext('2d');
+  if (!sctx) return null;
+
+  const cx = SPRITE_SIZE * 0.5;
+  const cy = SPRITE_SIZE * 0.5;
+  const grad = sctx.createRadialGradient(
+    cx - SPRITE_RADIUS * 0.34,
+    cy - SPRITE_RADIUS * 0.34,
+    SPRITE_RADIUS * 0.08,
+    cx,
+    cy,
+    SPRITE_RADIUS
+  );
+  grad.addColorStop(0, shadeColor(cpkColor, 1.55));
+  grad.addColorStop(0.55, cpkColor);
+  grad.addColorStop(1, shadeColor(cpkColor, 0.42));
+
+  sctx.beginPath();
+  sctx.arc(cx, cy, SPRITE_RADIUS, 0, Math.PI * 2);
+  sctx.fillStyle = grad;
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+  sctx.lineWidth = 2.2;
+  sctx.stroke();
+
+  if (_atomSpriteCache.size >= 64) {
+    const oldest = _atomSpriteCache.keys().next().value;
+    if (oldest !== undefined) _atomSpriteCache.delete(oldest);
+  }
+  _atomSpriteCache.set(cpkColor, sprite);
+  return sprite;
+}
+
 function bondStrokeColor(highlight: BondChangeState): string {
   switch (highlight) {
     case 'BREAKING':
@@ -248,61 +295,131 @@ export function ReactionViewport25D({
       .filter((x): x is NonNullable<typeof x> => x !== null);
   }, [simulation.molecules, frame.active_molecule_group_uids, projectedAtoms]);
 
-  // =========================================================================
-  // CANVAS 2D RENDER LOOP (2.5D shaded spheres, depth shadows, solvent, FX)
-  // =========================================================================
+  const bgCacheRef = useRef<{ width: number; height: number; dpr: number; canvas: HTMLCanvasElement } | null>(null);
+  const hoverWorldRef = useRef<{ x: number; y: number } | null>(null);
+  const lastHoverEmitRef = useRef(0);
+  const ambientClockRef = useRef(clockSec);
+  const dprRef = useRef(1);
+
+  const drawStateRef = useRef({
+    size,
+    frame,
+    sortedAtomEntries,
+    projectedAtoms,
+    viewSettings,
+    selectedAtomUid,
+    selectedBondUid,
+    selectedMoleculeUid,
+    clockSec,
+  });
+  drawStateRef.current = {
+    size,
+    frame,
+    sortedAtomEntries,
+    projectedAtoms,
+    viewSettings,
+    selectedAtomUid,
+    selectedBondUid,
+    selectedMoleculeUid,
+    clockSec,
+  };
+
+  // Resize canvas backing store ONLY when container size changes (cap DPR <= 1.5)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(size.width * dpr);
-    canvas.height = Math.round(size.height * dpr);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    dprRef.current = dpr;
+    const targetW = Math.max(1, Math.round(size.width * dpr));
+    const targetH = Math.max(1, Math.round(size.height * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+  }, [size.width, size.height]);
+
+  // =========================================================================
+  // CANVAS 2D RENDER FUNCTION (2.5D sprites, cached backdrop, depth shadows)
+  // =========================================================================
+  const drawCanvas = (effectiveClock: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, size.width, size.height);
+    const {
+      size: curSize,
+      frame: curFrame,
+      sortedAtomEntries: curSortedAtoms,
+      projectedAtoms: curProjectedAtoms,
+      viewSettings: curSettings,
+      selectedAtomUid: curSelAtom,
+      selectedBondUid: curSelBond,
+      selectedMoleculeUid: curSelMol,
+    } = drawStateRef.current;
+    const dpr = dprRef.current;
 
-    // 1. Subtle calibrated lab grid
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.045)';
-    ctx.lineWidth = 1;
-    const gridStep = 32;
-    for (let x = 0; x < size.width; x += gridStep) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, size.height);
-      ctx.stroke();
-    }
-    for (let y = 0; y < size.height; y += gridStep) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(size.width, y);
-      ctx.stroke();
-    }
-
-    // 2. Reaction Chamber Vessel & Bulk Solution Color Layer
+    // 1. Static grid + vessel outline cached in offscreen canvas per (width, height, dpr)
     const vesselLeft = 34;
-    const vesselRight = size.width - 34;
+    const vesselRight = curSize.width - 34;
     const vesselTop = 58;
-    const vesselBottom = size.height - 26;
+    const vesselBottom = curSize.height - 26;
     const meniscusY = vesselTop + 34;
     const vesselW = vesselRight - vesselLeft;
     const vesselH = vesselBottom - vesselTop;
 
-    // Chamber outer outline
+    let bgCache = bgCacheRef.current;
+    if (
+      !bgCache ||
+      bgCache.width !== curSize.width ||
+      bgCache.height !== curSize.height ||
+      bgCache.dpr !== dpr
+    ) {
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = Math.max(1, Math.round(curSize.width * dpr));
+      bgCanvas.height = Math.max(1, Math.round(curSize.height * dpr));
+      const bctx = bgCanvas.getContext('2d');
+      if (bctx) {
+        bctx.scale(dpr, dpr);
+        bctx.strokeStyle = 'rgba(34, 211, 238, 0.045)';
+        bctx.lineWidth = 1;
+        const gridStep = 32;
+        bctx.beginPath();
+        for (let x = 0; x < curSize.width; x += gridStep) {
+          bctx.moveTo(x, 0);
+          bctx.lineTo(x, curSize.height);
+        }
+        for (let y = 0; y < curSize.height; y += gridStep) {
+          bctx.moveTo(0, y);
+          bctx.lineTo(curSize.width, y);
+        }
+        bctx.stroke();
+
+        bctx.beginPath();
+        bctx.roundRect(vesselLeft, vesselTop, vesselW, vesselH, 18);
+        bctx.fillStyle = 'rgba(7, 14, 31, 0.55)';
+        bctx.fill();
+        bctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+        bctx.lineWidth = 1.25;
+        bctx.stroke();
+      }
+      bgCache = { width: curSize.width, height: curSize.height, dpr, canvas: bgCanvas };
+      bgCacheRef.current = bgCache;
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, curSize.width, curSize.height);
+    ctx.drawImage(bgCache.canvas, 0, 0, curSize.width, curSize.height);
+
+    // 2. Reaction Chamber Vessel Bulk Solution Color Layer
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(vesselLeft, vesselTop, vesselW, vesselH, 18);
-    ctx.fillStyle = 'rgba(7, 14, 31, 0.55)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
     ctx.clip();
 
     // Solution color fill below meniscus
-    const [sr, sg, sb, sa] = frame.physical_effects.solution_rgba;
+    const [sr, sg, sb, sa] = curFrame.physical_effects.solution_rgba;
     const solGrad = ctx.createLinearGradient(0, meniscusY, 0, vesselBottom);
     solGrad.addColorStop(0, `rgba(${sr}, ${sg}, ${sb}, ${Math.max(0.02, sa * 0.78)})`);
     solGrad.addColorStop(1, `rgba(${sr}, ${sg}, ${sb}, ${Math.min(0.45, sa * 1.25)})`);
@@ -319,27 +436,26 @@ export function ReactionViewport25D({
     // Meniscus highlight
     ctx.beginPath();
     ctx.moveTo(vesselLeft, meniscusY);
-    ctx.quadraticCurveTo(size.width * 0.5, meniscusY + 7, vesselRight, meniscusY);
+    ctx.quadraticCurveTo(curSize.width * 0.5, meniscusY + 7, vesselRight, meniscusY);
     ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
     // 3. Solvent H2O background layer (when toggled on and reaction involves aqueous medium)
-    if (viewSettings.showSolvent && frame.physical_effects.solvent_behavior !== 'none') {
+    if (curSettings.showSolvent && curFrame.physical_effects.solvent_behavior !== 'none') {
       const solventCount = 12;
       for (let i = 0; i < solventCount; i++) {
         const seedX = ((i * 197 + 83) % 100) / 100;
         const seedY = ((i * 313 + 47) % 100) / 100;
-        const driftX = Math.sin(clockSec * 0.6 + i * 1.3) * 14;
-        const driftY = Math.cos(clockSec * 0.5 + i * 1.9) * 10;
+        const driftX = Math.sin(effectiveClock * 0.6 + i * 1.3) * 14;
+        const driftY = Math.cos(effectiveClock * 0.5 + i * 1.9) * 10;
         const sx = vesselLeft + 44 + seedX * Math.max(80, vesselW - 88) + driftX;
         const sy = meniscusY + 34 + seedY * Math.max(80, vesselBottom - meniscusY - 76) + driftY;
 
         ctx.save();
         ctx.translate(sx, sy);
-        ctx.rotate(Math.sin(clockSec * 0.4 + i) * 0.4 + i * 0.5);
+        ctx.rotate(Math.sin(effectiveClock * 0.4 + i) * 0.4 + i * 0.5);
         ctx.globalAlpha = 0.22;
-        // Tiny muted water V-shape (O + 2H)
         ctx.strokeStyle = '#94A3B8';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
@@ -361,46 +477,43 @@ export function ReactionViewport25D({
     }
 
     // 4. Physical Observation Visual FX (when toggled on)
-    if (viewSettings.showObservations) {
-      // Exothermic heat ripples
-      const exo = frame.physical_effects.exothermic_intensity;
+    if (curSettings.showObservations) {
+      const exo = curFrame.physical_effects.exothermic_intensity;
       if (exo > 0.05) {
         for (let r = 0; r < 3; r++) {
-          const wave = ((clockSec * 0.65 + r * 0.33) % 1);
+          const wave = (effectiveClock * 0.65 + r * 0.33) % 1;
           const rad = 40 + wave * 185;
           ctx.beginPath();
-          ctx.arc(size.width * 0.5, size.height * 0.52, rad, 0, Math.PI * 2);
+          ctx.arc(curSize.width * 0.5, curSize.height * 0.52, rad, 0, Math.PI * 2);
           ctx.strokeStyle = `rgba(251, 146, 60, ${(1 - wave) * 0.22 * exo})`;
           ctx.lineWidth = 2;
           ctx.stroke();
         }
       }
 
-      // Settling precipitate crystal particles (defaults to white AgCl, supports colored precipitates such as sky-blue Cu(OH)2)
-      const precip = frame.physical_effects.precipitate_intensity;
+      const precip = curFrame.physical_effects.precipitate_intensity;
       if (precip > 0.05) {
-        const pr = frame.physical_effects.precipitate_rgba ?? [248, 250, 252, 0.85];
+        const pr = curFrame.physical_effects.precipitate_rgba ?? [248, 250, 252, 0.85];
         const count = Math.round(28 * precip);
+        ctx.fillStyle = `rgba(${pr[0]}, ${pr[1]}, ${pr[2]}, ${pr[3]})`;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+        ctx.lineWidth = 0.8;
         for (let i = 0; i < count; i++) {
-          const px = size.width * 0.5 + Math.sin(i * 2.37) * 115 + Math.cos(clockSec + i) * 4;
+          const px = curSize.width * 0.5 + Math.sin(i * 2.37) * 115 + Math.cos(effectiveClock + i) * 4;
           const settleY = lerpNum(meniscusY + 90 + (i % 7) * 18, vesselBottom - 18 - (i % 4) * 7, precip);
-          const py = settleY + Math.sin(clockSec * 1.3 + i) * (1 - precip * 0.7) * 4;
+          const py = settleY + Math.sin(effectiveClock * 1.3 + i) * (1 - precip * 0.7) * 4;
           ctx.save();
           ctx.translate(px, py);
           ctx.rotate(i * 0.7);
-          ctx.fillStyle = `rgba(${pr[0]}, ${pr[1]}, ${pr[2]}, ${pr[3]})`;
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
-          ctx.lineWidth = 0.8;
           ctx.fillRect(-4, -4, 8, 8);
           ctx.strokeRect(-4, -4, 8, 8);
           ctx.restore();
         }
       }
 
-      // Reddish-brown Cu(s) deposit shimmer on iron substrate
-      const cuDep = frame.physical_effects.metal_deposit_intensity;
+      const cuDep = curFrame.physical_effects.metal_deposit_intensity;
       if (cuDep > 0.05) {
-        const latCenter = projectedAtoms.get('fe_lat2')?.proj;
+        const latCenter = curProjectedAtoms.get('fe_lat2')?.proj;
         if (latCenter) {
           const depGrad = ctx.createRadialGradient(
             latCenter.sx,
@@ -419,14 +532,13 @@ export function ReactionViewport25D({
         }
       }
 
-      // Rising colorless CO2(g) gas bubbles
-      const gas = frame.physical_effects.gas_bubbles_intensity;
+      const gas = curFrame.physical_effects.gas_bubbles_intensity;
       if (gas > 0.05) {
         const bubbleCount = Math.round(18 * gas);
         for (let i = 0; i < bubbleCount; i++) {
-          const cycle = (clockSec * 0.55 + i * 0.17) % 1;
-          const bx = size.width * 0.42 + Math.sin(i * 3.1 + cycle * 4) * 58;
-          const by = lerpNum(size.height * 0.56, vesselTop + 10, cycle);
+          const cycle = (effectiveClock * 0.55 + i * 0.17) % 1;
+          const bx = curSize.width * 0.42 + Math.sin(i * 3.1 + cycle * 4) * 58;
+          const by = lerpNum(curSize.height * 0.56, vesselTop + 10, cycle);
           const br = 3.5 + (i % 4) * 2.2;
           ctx.beginPath();
           ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -439,24 +551,25 @@ export function ReactionViewport25D({
       }
     }
 
-    // 5. Ambient 2.5D Floor Shadows under atoms
-    for (const entry of sortedAtomEntries) {
+    // 5. Ambient 2.5D Floor Shadows under atoms (batched path)
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
+    ctx.beginPath();
+    for (const entry of curSortedAtoms) {
       const { atomFrame, proj } = entry;
       const r = atomFrame.atom.radius * proj.scale;
       const shadowY = Math.min(vesselBottom - 10, proj.sy + 38 * proj.scale);
-      ctx.beginPath();
+      ctx.moveTo(proj.sx + r * 0.9, shadowY);
       ctx.ellipse(proj.sx, shadowY, r * 0.9, r * 0.32, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
-      ctx.fill();
     }
+    ctx.fill();
 
     // 6. Depth-sorted 2.5D Bonds (when toggled on)
-    if (viewSettings.showBonds) {
-      const bondDrawList = frame.bonds
+    if (curSettings.showBonds) {
+      const bondDrawList = curFrame.bonds
         .filter((bf) => bf.visible && bf.opacity > 0.02)
         .map((bf) => {
-          const a = projectedAtoms.get(bf.bond.atom_uid_a);
-          const b = projectedAtoms.get(bf.bond.atom_uid_b);
+          const a = curProjectedAtoms.get(bf.bond.atom_uid_a);
+          const b = curProjectedAtoms.get(bf.bond.atom_uid_b);
           if (!a || !b) return null;
           return { bf, a, b, avgZ: (a.proj.sz + b.proj.sz) * 0.5 };
         })
@@ -474,7 +587,7 @@ export function ReactionViewport25D({
         const len = Math.hypot(dx, dy) || 1;
         const nx = -dy / len;
         const ny = dx / len;
-        const isSelected = selectedBondUid === bf.bond.bond_uid;
+        const isSelected = curSelBond === bf.bond.bond_uid;
         const color = isSelected ? '#22D3EE' : bondStrokeColor(bf.highlight);
 
         ctx.save();
@@ -518,16 +631,15 @@ export function ReactionViewport25D({
       }
     }
 
-    // 7. Depth-sorted 2.5D Shaded CPK Atom Spheres
-    for (const entry of sortedAtomEntries) {
+    // 7. Depth-sorted 2.5D Shaded CPK Atom Spheres (pre-rendered sprite drawImage)
+    for (const entry of curSortedAtoms) {
       const { atomFrame, proj, molecule } = entry;
       const r = Math.max(8, atomFrame.atom.radius * proj.scale);
-      const isAtomSelected = selectedAtomUid === atomFrame.atom.atom_uid;
+      const isAtomSelected = curSelAtom === atomFrame.atom.atom_uid;
       const isMolSelected =
-        Boolean(selectedMoleculeUid) && molecule?.group_uid === selectedMoleculeUid;
+        Boolean(curSelMol) && molecule?.group_uid === curSelMol;
 
-      // Optional Species Highlight Ring (Layer 2 of Color System)
-      if (viewSettings.showSpeciesHighlight || isAtomSelected || isMolSelected) {
+      if (curSettings.showSpeciesHighlight || isAtomSelected || isMolSelected) {
         let haloColor = 'rgba(34, 211, 238, 0.55)';
         if (isAtomSelected) haloColor = '#FDE047';
         else if (isMolSelected) haloColor = '#22D3EE';
@@ -543,30 +655,31 @@ export function ReactionViewport25D({
         ctx.stroke();
       }
 
-      // 2.5D CPK Sphere with 3D radial specular highlight
-      const grad = ctx.createRadialGradient(
-        proj.sx - r * 0.34,
-        proj.sy - r * 0.34,
-        r * 0.08,
-        proj.sx,
-        proj.sy,
-        r
-      );
-      grad.addColorStop(0, shadeColor(atomFrame.atom.cpk_color, 1.55));
-      grad.addColorStop(0.55, atomFrame.atom.cpk_color);
-      grad.addColorStop(1, shadeColor(atomFrame.atom.cpk_color, 0.42));
-
-      ctx.beginPath();
-      ctx.arc(proj.sx, proj.sy, r, 0, Math.PI * 2);
-      ctx.fillStyle = grad;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
+      const sprite = getAtomSprite(atomFrame.atom.cpk_color);
+      if (sprite) {
+        const halfDraw = r * SPRITE_RATIO;
+        ctx.drawImage(
+          sprite,
+          proj.sx - halfDraw,
+          proj.sy - halfDraw,
+          halfDraw * 2,
+          halfDraw * 2
+        );
+      } else {
+        ctx.beginPath();
+        ctx.arc(proj.sx, proj.sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = atomFrame.atom.cpk_color;
+        ctx.fill();
+      }
     }
 
     ctx.restore(); // clip vessel
     ctx.restore(); // dpr scale
+  };
+
+  useEffect(() => {
+    ambientClockRef.current = Math.max(ambientClockRef.current, clockSec);
+    drawCanvas(clockSec > 0 ? clockSec : ambientClockRef.current);
   }, [
     size,
     frame,
@@ -578,6 +691,57 @@ export function ReactionViewport25D({
     selectedMoleculeUid,
     clockSec,
   ]);
+
+  // Self-contained throttled ambient Canvas loop (~30 FPS, pauses on document.hidden)
+  // Animates solvent drift / bubbles / precipitate shimmer without triggering parent React re-renders
+  const hasVisibleAmbientMotion =
+    (viewSettings.showSolvent && frame.physical_effects.solvent_behavior !== 'none') ||
+    (viewSettings.showObservations &&
+      (frame.physical_effects.exothermic_intensity > 0.05 ||
+        frame.physical_effects.precipitate_intensity > 0.05 ||
+        frame.physical_effects.gas_bubbles_intensity > 0.05));
+
+  useEffect(() => {
+    if (!hasVisibleAmbientMotion) return;
+    let rafId = 0;
+    let lastTime = performance.now();
+    let accum = 0;
+
+    const step = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      const dt = Math.min(0.08, (now - lastTime) / 1000);
+      lastTime = now;
+      accum += dt;
+      if (accum >= 0.033) {
+        ambientClockRef.current += accum;
+        accum = 0;
+        drawCanvas(ambientClockRef.current);
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const syncVisibility = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    document.addEventListener('visibilitychange', syncVisibility);
+    syncVisibility();
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [hasVisibleAmbientMotion]);
 
   // Pointer & Wheel Handlers for Zoom / Pan / Visual Offset
   const handleWheel = (e: React.WheelEvent) => {
@@ -633,15 +797,26 @@ export function ReactionViewport25D({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (rect) {
-      const wx = Math.round((e.clientX - rect.left - size.width * 0.5 - camera.panX) / camera.zoom);
-      const wy = Math.round((e.clientY - rect.top - size.height * 0.5 - camera.panY) / camera.zoom);
-      setHoverWorld({ x: wx, y: wy });
+    const drag = pointerDragRef.current;
+    if (!drag?.active) {
+      const now = performance.now();
+      if (now - lastHoverEmitRef.current >= 32) {
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (rect) {
+          const wx = Math.round((e.clientX - rect.left - size.width * 0.5 - camera.panX) / camera.zoom);
+          const wy = Math.round((e.clientY - rect.top - size.height * 0.5 - camera.panY) / camera.zoom);
+          const prev = hoverWorldRef.current;
+          if (!prev || prev.x !== wx || prev.y !== wy) {
+            const nextHover = { x: wx, y: wy };
+            hoverWorldRef.current = nextHover;
+            lastHoverEmitRef.current = now;
+            setHoverWorld(nextHover);
+          }
+        }
+      }
+      return;
     }
 
-    const drag = pointerDragRef.current;
-    if (!drag?.active) return;
     const dx = e.clientX - drag.startClientX;
     const dy = e.clientY - drag.startClientY;
     if (Math.hypot(dx, dy) > 3) drag.moved = true;
@@ -677,7 +852,10 @@ export function ReactionViewport25D({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerLeave={() => {
-        setHoverWorld(null);
+        if (hoverWorldRef.current !== null) {
+          hoverWorldRef.current = null;
+          setHoverWorld(null);
+        }
         handlePointerUp();
       }}
       className="relative h-full min-h-[460px] w-full overflow-hidden rounded-xl border border-cyan-500/20 bg-[#040814] select-none"

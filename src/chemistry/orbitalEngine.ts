@@ -558,64 +558,103 @@ export function evalAngularWavefunction(id: string, nx: number, ny: number, nz: 
  * Look at reference _nh_1431dacc.png: +Z points horizontally/forward-left, +X points downward-right, +Y points up.
  * We keep exact standard Three.js coordinates (x, y, z) so +X, +Y, +Z axes match the quantum axes directly!
  */
+const _lobeGeoCache = new Map<string, { posGeo: THREE.BufferGeometry | null; negGeo: THREE.BufferGeometry | null }>();
+const _hybridGeoCache = new Map<string, { majorGeo: THREE.BufferGeometry; minorGeo: THREE.BufferGeometry }>();
+const _cloudCache = new Map<string, { positions: Float32Array; colors: Float32Array }>();
+
+function markOrbitalGeoCached<T extends THREE.BufferGeometry>(geo: T): T {
+  geo.userData.__cached = true;
+  return geo;
+}
+
 export function buildSphericalHarmonicLobeGeometries(
   id: string,
   baseRadius = 2.15,
-  uSeg = 72,
-  vSeg = 48
+  uSeg = 56,
+  vSeg = 38
 ): { posGeo: THREE.BufferGeometry | null; negGeo: THREE.BufferGeometry | null } {
+  const cacheKey = `${id}|${baseRadius.toFixed(2)}|${uSeg}x${vSeg}`;
+  const cached = _lobeGeoCache.get(cacheKey);
+  if (cached) return cached;
+
+  const vertCount = (vSeg + 1) * (uSeg + 1);
+  const idxCount = vSeg * uSeg * 6;
+
+  // Precompute shared unit-sphere directions & angular harmonic values once for both +psi and -psi
+  const nxArr = new Float32Array(vertCount);
+  const nyArr = new Float32Array(vertCount);
+  const nzArr = new Float32Array(vertCount);
+  const valArr = new Float32Array(vertCount);
+
+  let ptr = 0;
+  for (let iv = 0; iv <= vSeg; iv++) {
+    const theta = (iv / vSeg) * Math.PI;
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+
+    for (let iu = 0; iu <= uSeg; iu++) {
+      const phi = (iu / uSeg) * Math.PI * 2;
+      const nx = sinT * Math.cos(phi);
+      const ny = sinT * Math.sin(phi);
+      const nz = cosT;
+      nxArr[ptr] = nx;
+      nyArr[ptr] = ny;
+      nzArr[ptr] = nz;
+      valArr[ptr] = evalAngularWavefunction(id, nx, ny, nz);
+      ptr++;
+    }
+  }
+
+  const sharedIndices = new Uint32Array(idxCount);
+  const stride = uSeg + 1;
+  let iPtr = 0;
+  for (let iv = 0; iv < vSeg; iv++) {
+    for (let iu = 0; iu < uSeg; iu++) {
+      const a = iv * stride + iu;
+      const b = (iv + 1) * stride + iu;
+      const c = (iv + 1) * stride + (iu + 1);
+      const d = iv * stride + (iu + 1);
+      sharedIndices[iPtr++] = a;
+      sharedIndices[iPtr++] = b;
+      sharedIndices[iPtr++] = d;
+      sharedIndices[iPtr++] = b;
+      sharedIndices[iPtr++] = c;
+      sharedIndices[iPtr++] = d;
+    }
+  }
+  const indexAttr = new THREE.BufferAttribute(sharedIndices, 1);
+
   const buildSign = (sign: 1 | -1): THREE.BufferGeometry | null => {
-    const positions: number[] = [];
-    const indices: number[] = [];
+    const positions = new Float32Array(vertCount * 3);
     let hasNonZero = false;
-
-    for (let iv = 0; iv <= vSeg; iv++) {
-      const theta = (iv / vSeg) * Math.PI;
-      const sinT = Math.sin(theta);
-      const cosT = Math.cos(theta);
-
-      for (let iu = 0; iu <= uSeg; iu++) {
-        const phi = (iu / uSeg) * Math.PI * 2;
-        const nx = sinT * Math.cos(phi);
-        const ny = sinT * Math.sin(phi);
-        const nz = cosT;
-
-        const val = evalAngularWavefunction(id, nx, ny, nz);
-        const signed = val * sign;
-        const mag = signed > 0 ? Math.pow(signed, 0.92) * baseRadius : 0;
-        if (mag > 0.02) hasNonZero = true;
-
-        positions.push(nx * mag, ny * mag, nz * mag);
-      }
+    for (let i = 0; i < vertCount; i++) {
+      const signed = valArr[i] * sign;
+      const mag = signed > 0 ? Math.pow(signed, 0.92) * baseRadius : 0;
+      if (mag > 0.02) hasNonZero = true;
+      positions[i * 3] = nxArr[i] * mag;
+      positions[i * 3 + 1] = nyArr[i] * mag;
+      positions[i * 3 + 2] = nzArr[i] * mag;
     }
 
     if (!hasNonZero) return null;
 
-    const stride = uSeg + 1;
-    for (let iv = 0; iv < vSeg; iv++) {
-      for (let iu = 0; iu < uSeg; iu++) {
-        const a = iv * stride + iu;
-        const b = (iv + 1) * stride + iu;
-        const c = (iv + 1) * stride + (iu + 1);
-        const d = iv * stride + (iu + 1);
-
-        // Keep triangle even when adjacent vertices pinch at 0 so surface remains watertight
-        indices.push(a, b, d);
-        indices.push(b, c, d);
-      }
-    }
-
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(indices);
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indexAttr);
     geo.computeVertexNormals();
-    return geo;
+    return markOrbitalGeoCached(geo);
   };
 
-  return {
+  const result = {
     posGeo: buildSign(1),
     negGeo: buildSign(-1),
   };
+  if (_lobeGeoCache.size > 48) {
+    const oldest = _lobeGeoCache.keys().next().value;
+    if (oldest) _lobeGeoCache.delete(oldest);
+  }
+  _lobeGeoCache.set(cacheKey, result);
+  return result;
 }
 
 /**
@@ -625,12 +664,35 @@ export function buildHybridLobeGeometry(scale = 1.85, tailScale = 0.42): {
   majorGeo: THREE.BufferGeometry;
   minorGeo: THREE.BufferGeometry;
 } {
-  const buildTeardrop = (dirSign: 1 | -1, lobeScale: number) => {
-    const uSeg = 42;
-    const vSeg = 32;
-    const positions: number[] = [];
-    const indices: number[] = [];
+  const key = `${scale.toFixed(2)}|${tailScale.toFixed(2)}`;
+  const cached = _hybridGeoCache.get(key);
+  if (cached) return cached;
 
+  const uSeg = 36;
+  const vSeg = 26;
+  const vertCount = (vSeg + 1) * (uSeg + 1);
+  const sharedIndices = new Uint16Array(vSeg * uSeg * 6);
+  const stride = uSeg + 1;
+  let iPtr = 0;
+  for (let iv = 0; iv < vSeg; iv++) {
+    for (let iu = 0; iu < uSeg; iu++) {
+      const a = iv * stride + iu;
+      const b = (iv + 1) * stride + iu;
+      const c = (iv + 1) * stride + (iu + 1);
+      const d = iv * stride + (iu + 1);
+      sharedIndices[iPtr++] = a;
+      sharedIndices[iPtr++] = b;
+      sharedIndices[iPtr++] = d;
+      sharedIndices[iPtr++] = b;
+      sharedIndices[iPtr++] = c;
+      sharedIndices[iPtr++] = d;
+    }
+  }
+  const indexAttr = new THREE.BufferAttribute(sharedIndices, 1);
+
+  const buildTeardrop = (dirSign: 1 | -1, lobeScale: number) => {
+    const positions = new Float32Array(vertCount * 3);
+    let pPtr = 0;
     for (let iv = 0; iv <= vSeg; iv++) {
       const theta = (iv / vSeg) * Math.PI;
       const sinT = Math.sin(theta);
@@ -640,32 +702,25 @@ export function buildHybridLobeGeometry(scale = 1.85, tailScale = 0.42): {
 
       for (let iu = 0; iu <= uSeg; iu++) {
         const phi = (iu / uSeg) * Math.PI * 2;
-        positions.push(r * sinT * Math.cos(phi), r * sinT * Math.sin(phi), r * cosT);
-      }
-    }
-
-    const stride = uSeg + 1;
-    for (let iv = 0; iv < vSeg; iv++) {
-      for (let iu = 0; iu < uSeg; iu++) {
-        const a = iv * stride + iu;
-        const b = (iv + 1) * stride + iu;
-        const c = (iv + 1) * stride + (iu + 1);
-        const d = iv * stride + (iu + 1);
-        indices.push(a, b, d, b, c, d);
+        positions[pPtr++] = r * sinT * Math.cos(phi);
+        positions[pPtr++] = r * sinT * Math.sin(phi);
+        positions[pPtr++] = r * cosT;
       }
     }
 
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(indices);
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indexAttr);
     geo.computeVertexNormals();
-    return geo;
+    return markOrbitalGeoCached(geo);
   };
 
-  return {
+  const out = {
     majorGeo: buildTeardrop(1, scale),
     minorGeo: buildTeardrop(-1, tailScale),
   };
+  _hybridGeoCache.set(key, out);
+  return out;
 }
 
 /**
@@ -728,8 +783,12 @@ export function buildOrbitalCloudPositions(
   def: OrbitalDefinition,
   count = 2000
 ): { positions: Float32Array; colors: Float32Array } {
-  const pos: number[] = [];
-  const col: number[] = [];
+  const key = `${def.id}:${count}`;
+  const cached = _cloudCache.get(key);
+  if (cached) return cached;
+
+  const posBuf = new Float32Array(count * 3);
+  const colBuf = new Float32Array(count * 3);
 
   // Deterministic LCG PRNG so cloud never flickers across renders
   let seed = 1337 + def.n * 97 + def.l * 31 + def.id.charCodeAt(0) * 17;
@@ -738,13 +797,15 @@ export function buildOrbitalCloudPositions(
     return seed / 4294967296;
   };
 
+  // Precomputed sRGB float channels (#67E8F9 and #FACC15)
   const posColor = new THREE.Color('#67E8F9');
   const negColor = new THREE.Color('#FACC15');
 
   const maxR = def.n === 1 ? 1.85 : def.n === 2 ? 2.4 : def.n === 3 ? 2.75 : 2.9;
   let tries = 0;
+  let accepted = 0;
 
-  while (pos.length / 3 < count && tries < count * 35) {
+  while (accepted < count && tries < count * 35) {
     tries++;
     const u = rand() * 2 - 1;
     const phi = rand() * Math.PI * 2;
@@ -775,14 +836,26 @@ export function buildOrbitalCloudPositions(
     const prob = Math.min(1, psi * psi * 2.2);
 
     if (rand() < prob) {
-      pos.push(nx * r, ny * r, nz * r);
+      const off = accepted * 3;
+      posBuf[off] = nx * r;
+      posBuf[off + 1] = ny * r;
+      posBuf[off + 2] = nz * r;
       const c = psi >= 0 ? posColor : negColor;
-      col.push(c.r, c.g, c.b);
+      colBuf[off] = c.r;
+      colBuf[off + 1] = c.g;
+      colBuf[off + 2] = c.b;
+      accepted++;
     }
   }
 
-  return {
-    positions: new Float32Array(pos),
-    colors: new Float32Array(col),
+  const out = {
+    positions: accepted === count ? posBuf : posBuf.subarray(0, accepted * 3),
+    colors: accepted === count ? colBuf : colBuf.subarray(0, accepted * 3),
   };
+  if (_cloudCache.size > 32) {
+    const oldest = _cloudCache.keys().next().value;
+    if (oldest) _cloudCache.delete(oldest);
+  }
+  _cloudCache.set(key, out);
+  return out;
 }

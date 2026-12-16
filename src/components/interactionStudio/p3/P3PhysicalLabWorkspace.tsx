@@ -18,8 +18,11 @@ import {
   PHYSICAL_MODULES_BY_ID,
   PHYSICAL_MODULES_CATALOG,
 } from '../../../chemistry/interactionStudio/p3/modulesRegistry';
-import { executeP3SimulationAsync } from '../../../chemistry/interactionStudio/p3/computeBridge';
-import { runP3Simulation } from '../../../chemistry/interactionStudio/p3/solvers';
+import {
+  executeP3SimulationAsync,
+  getCachedP3SimulationSync,
+} from '../../../chemistry/interactionStudio/p3/computeBridge';
+import { hashP3Params, runP3Simulation } from '../../../chemistry/interactionStudio/p3/solvers';
 import {
   buildP3LabWorkspaceState,
   layersForP3View,
@@ -89,6 +92,7 @@ export function P3PhysicalLabWorkspace({
 
   const viewportRef = useRef<LabViewport25DHandle | null>(null);
   const requestSeqRef = useRef(0);
+  const lastAppliedSigRef = useRef<string>(initialSim.paramsHash);
 
   useEffect(() => {
     setModuleId(initialModuleId);
@@ -98,13 +102,13 @@ export function P3PhysicalLabWorkspace({
     setActiveView(dv);
   }, [initialModuleId]);
 
-  // Execute P3 simulation asynchronously via Web Worker / LRU cache whenever moduleId, params, or view changes
+  // Execute P3 simulation via synchronous LRU fast-path or rAF-coalesced Web Worker
   useEffect(() => {
-    const seq = ++requestSeqRef.current;
-    let active = true;
+    const targetSig = `${hashP3Params(moduleId, paramMap)}@view=${activeView}`;
+    if (lastAppliedSigRef.current === targetSig) return;
 
-    void executeP3SimulationAsync(moduleId, paramMap, activeView).then(({ result, executionMode: mode }) => {
-      if (!active || seq !== requestSeqRef.current) return;
+    const applyResult = (result: P3SimulationResult, mode: 'worker' | 'cache' | 'sync_fallback') => {
+      lastAppliedSigRef.current = targetSig;
       setSimulation(result);
       setExecutionMode(mode);
       setLiveState((prev) =>
@@ -116,10 +120,27 @@ export function P3PhysicalLabWorkspace({
           previousVisual: prev.sourceId === `P3_${moduleId}` ? prev.visual : undefined,
         })
       );
+    };
+
+    const cached = getCachedP3SimulationSync(moduleId, paramMap, activeView);
+    if (cached) {
+      applyResult(cached, 'cache');
+      return;
+    }
+
+    const seq = ++requestSeqRef.current;
+    let active = true;
+    const rafId = window.requestAnimationFrame(() => {
+      if (!active || seq !== requestSeqRef.current) return;
+      void executeP3SimulationAsync(moduleId, paramMap, activeView).then(({ result, executionMode: mode }) => {
+        if (!active || seq !== requestSeqRef.current) return;
+        applyResult(result, mode);
+      });
     });
 
     return () => {
       active = false;
+      window.cancelAnimationFrame(rafId);
     };
   }, [moduleId, paramMap, activeView]);
 

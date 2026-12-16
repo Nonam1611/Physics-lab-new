@@ -20,6 +20,7 @@ import { EquationsAndConstantsPanel } from '../components/interactionStudio/Equa
 import { ExperimentDetailPanel } from '../components/interactionStudio/ExperimentDetailPanel';
 import { LabWorkspace } from '../components/interactionStudio/lab/LabWorkspace';
 import { P3PhysicalLabWorkspace } from '../components/interactionStudio/p3/P3PhysicalLabWorkspace';
+import { P4ChemicalLabWorkspace } from '../components/interactionStudio/p4/P4ChemicalLabWorkspace';
 import {
   MolecularAndMaterialDataPanel,
   ScientificReferencesPanel,
@@ -29,6 +30,8 @@ import { SCIENTIFIC_EQUATIONS_BY_ID } from '../chemistry/interactionStudio/equat
 import type { P2DemonstratorId } from '../chemistry/interactionStudio/p2/types';
 import { mapP1ExperimentToP3Module } from '../chemistry/interactionStudio/p3/modulesRegistry';
 import type { P3ModuleId } from '../chemistry/interactionStudio/p3/types';
+import { mapP1ExperimentToP4Target } from '../chemistry/interactionStudio/p4/p4ValidationSuite';
+import type { P4ModuleId } from '../chemistry/interactionStudio/p4/types';
 import type {
   EducationLevel,
   HydratedExperimentRecord,
@@ -42,10 +45,11 @@ import type {
   ValidationQualityStatus,
 } from '../chemistry/interactionStudio/types';
 
-type StudioSection =
+export type StudioSection =
   | 'overview'
   | 'lab'
   | 'physical_lab'
+  | 'chemical_lab'
   | 'physical'
   | 'chemical'
   | 'experiments'
@@ -128,8 +132,12 @@ function ValidationGlyph({ status }: { status: ValidationCheckStatus }) {
   );
 }
 
-export function InteractionStudioPage() {
-  const [section, setSection] = useState<StudioSection>('overview');
+interface InteractionStudioPageProps {
+  initialSection?: StudioSection;
+}
+
+export function InteractionStudioPage({ initialSection = 'overview' }: InteractionStudioPageProps) {
+  const [section, setSection] = useState<StudioSection>(initialSection);
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
   const [categories, setCategories] = useState<InteractionCategory[]>([]);
   const [experiments, setExperiments] = useState<ExperimentListItem[]>([]);
@@ -147,6 +155,14 @@ export function InteractionStudioPage() {
     | { kind: 'p1_experiment'; experiment: HydratedExperimentRecord }
   >({ kind: 'demonstrator', id: 'DEMO_A_MOLECULAR' });
   const [p3ModuleTarget, setP3ModuleTarget] = useState<P3ModuleId>('mod_04_electrostatics');
+  const [p4Target, setP4Target] = useState<{ moduleId: P4ModuleId; reactionId: string }>({
+    moduleId: 'mod_02_acid_base',
+    reactionId: 'C-002',
+  });
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
 
   // Filters for Experiment Library
   const [searchQ, setSearchQ] = useState('');
@@ -298,10 +314,16 @@ export function InteractionStudioPage() {
     setSection('physical_lab');
   };
 
+  const launchP4Reaction = (moduleId: P4ModuleId, reactionId: string) => {
+    setP4Target({ moduleId, reactionId });
+    setSection('chemical_lab');
+  };
+
   const navTabs: Array<{ id: StudioSection; label: string; icon: typeof Compass }> = [
     { id: 'overview', label: 'Overview', icon: Compass },
     { id: 'lab', label: 'Lab Workspace (2.5D)', icon: Box },
     { id: 'physical_lab', label: 'Physical Lab (P3)', icon: Activity },
+    { id: 'chemical_lab', label: 'Chemical Lab (P4)', icon: FlaskConical },
     { id: 'physical', label: 'Physical Interaction', icon: Layers },
     { id: 'chemical', label: 'Chemical Interaction', icon: FlaskConical },
     { id: 'experiments', label: 'Experiment Library', icon: ShieldCheck },
@@ -444,6 +466,14 @@ export function InteractionStudioPage() {
                       >
                         <Activity className="h-3.5 w-3.5" />
                         <span>Open Physical Lab (P3)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => launchP4Reaction('mod_02_acid_base', 'C-002')}
+                        className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/25 whitespace-nowrap"
+                      >
+                        <FlaskConical className="h-3.5 w-3.5" />
+                        <span>Mở Chemical Lab (P4)</span>
                       </button>
                     </div>
                   </div>
@@ -643,6 +673,19 @@ export function InteractionStudioPage() {
                                   </button>
                                 ) : null;
                               })()}
+                              {(() => {
+                                const p4Mapped = mapP1ExperimentToP4Target(exp.id);
+                                return p4Mapped ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => launchP4Reaction(p4Mapped.moduleId, p4Mapped.reactionId)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-cyan-400/45 bg-cyan-500/10 px-2 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/20 whitespace-nowrap"
+                                  >
+                                    <FlaskConical className="h-3 w-3" />
+                                    <span>Chemical Lab</span>
+                                  </button>
+                                ) : null;
+                              })()}
                               <button
                                 type="button"
                                 onClick={() => void launchExperimentInLab(exp.id)}
@@ -837,6 +880,7 @@ export function InteractionStudioPage() {
                   onRevalidate={(id) => void handleRevalidate(id)}
                   onLaunchInLab={(exp) => void launchExperimentInLab(exp)}
                   onLaunchInPhysicalLab={(modId) => launchP3Module(modId)}
+                  onLaunchInChemicalLab={(modId, rxnId) => launchP4Reaction(modId, rxnId)}
                   revalidating={revalidating}
                 />
               ) : (
@@ -1021,6 +1065,14 @@ export function InteractionStudioPage() {
             {/* SECTION 2B: P3 PHYSICAL INTERACTION LABORATORY */}
             {section === 'physical_lab' && (
               <P3PhysicalLabWorkspace initialModuleId={p3ModuleTarget} />
+            )}
+
+            {/* SECTION 2C: P4 CHEMICAL INTERACTION LABORATORY */}
+            {section === 'chemical_lab' && (
+              <P4ChemicalLabWorkspace
+                initialModuleId={p4Target.moduleId}
+                initialReactionId={p4Target.reactionId}
+              />
             )}
 
             {/* SECTION 5: SCIENTIFIC EQUATIONS & CONSTANTS */}

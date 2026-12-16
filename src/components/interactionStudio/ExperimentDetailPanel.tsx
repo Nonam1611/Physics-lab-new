@@ -1,6 +1,8 @@
 import { Activity, ArrowLeft, CheckCircle2, AlertTriangle, XCircle, Layers, History, BookOpen, Atom, FlaskConical, Play } from 'lucide-react';
 import { mapP1ExperimentToP3Module } from '../../chemistry/interactionStudio/p3/modulesRegistry';
 import type { P3ModuleId } from '../../chemistry/interactionStudio/p3/types';
+import { mapP1ExperimentToP4Target } from '../../chemistry/interactionStudio/p4/p4ValidationSuite';
+import type { P4ModuleId } from '../../chemistry/interactionStudio/p4/types';
 import type { HydratedExperimentRecord, ValidationCheckStatus } from '../../chemistry/interactionStudio/types';
 
 interface ExperimentDetailPanelProps {
@@ -9,6 +11,7 @@ interface ExperimentDetailPanelProps {
   onRevalidate: (experimentId: string) => void;
   onLaunchInLab?: (experiment: HydratedExperimentRecord) => void;
   onLaunchInPhysicalLab?: (moduleId: P3ModuleId) => void;
+  onLaunchInChemicalLab?: (moduleId: P4ModuleId, reactionId: string) => void;
   revalidating?: boolean;
 }
 
@@ -43,6 +46,7 @@ export function ExperimentDetailPanel({
   onRevalidate,
   onLaunchInLab,
   onLaunchInPhysicalLab,
+  onLaunchInChemicalLab,
   revalidating = false,
 }: ExperimentDetailPanelProps) {
   return (
@@ -157,6 +161,19 @@ export function ExperimentDetailPanel({
                 >
                   <Activity className="h-3.5 w-3.5" />
                   <span>Simulate in Physical Lab (P3)</span>
+                </button>
+              ) : null;
+            })()}
+            {(() => {
+              const p4Target = mapP1ExperimentToP4Target(experiment.id);
+              return p4Target && onLaunchInChemicalLab ? (
+                <button
+                  type="button"
+                  onClick={() => onLaunchInChemicalLab(p4Target.moduleId, p4Target.reactionId)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/60 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-100 transition-colors hover:bg-cyan-500/25 whitespace-nowrap shrink-0"
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  <span>Mở Chemical Lab (P4)</span>
                 </button>
               ) : null;
             })()}

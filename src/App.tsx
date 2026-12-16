@@ -385,7 +385,19 @@ function AppShell() {
     if (route.startsWith('/chemistry/reaction-chamber')) {
       return <ReactionChamberWorkspacePage />;
     }
+    if (route.startsWith('/chemistry/chemical-lab')) {
+      return <InteractionStudioPage initialSection="chemical_lab" />;
+    }
     if (route.startsWith('/chemistry/interaction-studio')) {
+      const qIdx = route.indexOf('?');
+      const params = qIdx >= 0 ? new URLSearchParams(route.slice(qIdx + 1)) : null;
+      const tab = params?.get('tab');
+      if (tab === 'chemical_lab') {
+        return <InteractionStudioPage initialSection="chemical_lab" />;
+      }
+      if (tab === 'physical_lab') {
+        return <InteractionStudioPage initialSection="physical_lab" />;
+      }
       return <InteractionStudioPage />;
     }
     if (route.startsWith('/chemistry?')) {

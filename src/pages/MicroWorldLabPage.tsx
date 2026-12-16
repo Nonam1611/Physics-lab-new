@@ -318,22 +318,49 @@ export function MicroWorldLabPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Playback loop driven by Bottom Transport Bar
+  // Playback loop driven by Bottom Transport Bar (pauses when tab hidden, throttled ~25 FPS for React tree)
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
     let last = performance.now();
+    let accum = 0;
     const tick = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      setTimeline((prev) => {
-        const next = prev + dt * 0.22 * speedMultiplier;
-        return next > 1 ? 0 : next;
-      });
+      accum += dt;
+      if (accum >= 0.04) {
+        const step = accum * 0.22 * speedMultiplier;
+        accum = 0;
+        setTimeline((prev) => {
+          const next = prev + step;
+          return next > 1 ? 0 : next;
+        });
+      }
       rafId = window.requestAnimationFrame(tick);
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+
+    const syncVisibility = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        last = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener('visibilitychange', syncVisibility);
+    syncVisibility();
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [isPlaying, speedMultiplier]);
 
   // Sync 3D Reaction Trajectory frame when in reaction_dynamics_3d
@@ -373,12 +400,23 @@ export function MicroWorldLabPage() {
     [activeElement.z, atomIonCharge]
   );
 
-  // Derived Molecule geometry, bonding & intermolecular plan
+  // Derived Molecule geometry, bonding & intermolecular plan (only evaluated when molecule inspector/3D is active)
+  const needsMolecularAnalysis =
+    centerMode === 'molecule_3d' || centerMode === 'curriculum_workbench';
   const bondingInsight = useMemo(
-    () => classifyMolecularBondingSummary(displayMolecule),
-    [displayMolecule]
+    () =>
+      needsMolecularAnalysis
+        ? classifyMolecularBondingSummary(displayMolecule)
+        : classifyMolecularBondingSummary(activeMolecule),
+    [needsMolecularAnalysis, displayMolecule, activeMolecule]
   );
-  const geometryReport = useMemo(() => analyzeMoleculeGeometry(displayMolecule), [displayMolecule]);
+  const geometryReport = useMemo(
+    () =>
+      needsMolecularAnalysis
+        ? analyzeMoleculeGeometry(displayMolecule)
+        : analyzeMoleculeGeometry(activeMolecule),
+    [needsMolecularAnalysis, displayMolecule, activeMolecule]
+  );
 
   const intermolecularOffset = useMemo(
     () => (activeGroupId === 'intermolecular_3d' ? Number(((0.5 - timeline) * 1.6).toFixed(2)) : 0),
@@ -391,7 +429,7 @@ export function MicroWorldLabPage() {
       arrangement: interArrangement,
       distanceOffset: intermolecularOffset,
     });
-  }, [activeGroupId, interMode, displayMolecule, geometryReport, interArrangement, intermolecularOffset]);
+  }, [activeGroupId, interMode, displayMolecule, interArrangement, intermolecularOffset]);
 
   // Handlers
   const handleSelectGroup = (gid: MicroGroupId) => {

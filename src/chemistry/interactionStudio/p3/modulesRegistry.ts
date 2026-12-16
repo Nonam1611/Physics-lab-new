@@ -11,7 +11,7 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-01',
     title: 'Hydrogen Bonding Geometry & Boundaries',
     categoryName: 'Hydrogen Bonding',
-    p1CategoryId: 'cat_phys_01_hydrogen_bonding',
+    p1CategoryId: 'cat_phys_hydrogen_bonding',
     linkedP1ExperimentIds: ['P-001'],
     priorityTier: 'Priority 1',
     scientificBackground:
@@ -97,8 +97,8 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-02',
     title: 'Intermolecular Forces (LJ 12-6 + Keesom)',
     categoryName: 'Intermolecular Forces',
-    p1CategoryId: 'cat_phys_02_intermolecular_forces',
-    linkedP1ExperimentIds: ['P-002'],
+    p1CategoryId: 'cat_phys_intermolecular_forces',
+    linkedP1ExperimentIds: [],
     priorityTier: 'Priority 2',
     scientificBackground:
       'Balance between short-range Pauli exchange repulsion and medium-range van der Waals attraction (London dispersion and thermally averaged Keesom dipole–dipole terms).',
@@ -159,8 +159,8 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-03',
     title: 'Ion–Dipole Interaction & Hydration Shell',
     categoryName: 'Ion–Dipole Interaction',
-    p1CategoryId: 'cat_phys_03_ion_dipole',
-    linkedP1ExperimentIds: ['P-003'],
+    p1CategoryId: 'cat_phys_ion_dipole',
+    linkedP1ExperimentIds: ['P-002'],
     priorityTier: 'Priority 1',
     scientificBackground:
       'Electrostatic attraction between a discrete atomic cation/anion of charge ze and the permanent dipole moment μ of polar solvent molecules such as H₂O.',
@@ -260,7 +260,7 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-04',
     title: 'Multi-Charge Electrostatics & Potential Field',
     categoryName: 'Electrostatic Interaction',
-    p1CategoryId: 'cat_phys_04_electrostatics',
+    p1CategoryId: 'cat_phys_electrostatic',
     linkedP1ExperimentIds: ['P-004'],
     priorityTier: 'Priority 1',
     scientificBackground:
@@ -366,8 +366,8 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-05',
     title: 'Diffusion & Brownian Motion (Fick + RW)',
     categoryName: 'Molecular Diffusion & Brownian Motion',
-    p1CategoryId: 'cat_phys_05_diffusion',
-    linkedP1ExperimentIds: ['P-005'],
+    p1CategoryId: 'cat_phys_molecular_diffusion',
+    linkedP1ExperimentIds: ['P-003'],
     priorityTier: 'Priority 2',
     scientificBackground:
       'Macroscopic Fickian concentration spreading driven by concentration gradients emerges directly from microscopic Stokes–Einstein Brownian random walks in a thermal fluid.',
@@ -460,8 +460,8 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-06',
     title: 'Thermal Motion & Maxwell–Boltzmann Speeds',
     categoryName: 'Thermal Motion & Phase Transition',
-    p1CategoryId: 'cat_phys_07_thermal_motion',
-    linkedP1ExperimentIds: ['P-006'],
+    p1CategoryId: 'cat_phys_thermal_motion',
+    linkedP1ExperimentIds: ['P-005'],
     priorityTier: 'Priority 3',
     scientificBackground:
       'Thermal energy distributes particle speeds continuously according to the 3D Maxwell–Boltzmann probability density while establishing macroscopic phase stability regimes.',
@@ -522,8 +522,8 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-07',
     title: 'Heat Conduction (1D Fourier PDE)',
     categoryName: 'Heat Transfer',
-    p1CategoryId: 'cat_phys_08_heat_transfer',
-    linkedP1ExperimentIds: ['P-006'],
+    p1CategoryId: 'cat_phys_heat_transfer',
+    linkedP1ExperimentIds: [],
     priorityTier: 'Priority 3',
     scientificBackground:
       'Conductive thermal energy flows down temperature gradients according to Fourier’s law q = −k∇T at a rate governed by material thermal diffusivity α = k/(ρ c_p).',
@@ -622,8 +622,8 @@ export const PHYSICAL_MODULES_CATALOG: readonly P3ModuleMetadata[] = [
     code: 'PHY-08',
     title: 'Surface Adsorption (Langmuir + 10×10 Lattice)',
     categoryName: 'Surface Interaction & Adsorption',
-    p1CategoryId: 'cat_phys_11_adsorption',
-    linkedP1ExperimentIds: [],
+    p1CategoryId: 'cat_phys_adsorption',
+    linkedP1ExperimentIds: ['P-006'],
     priorityTier: 'Priority 3',
     scientificBackground:
       'Equilibrium monolayer coverage of gas or solute molecules onto uniform non-interacting surface binding sites balances adsorption flux with thermally activated desorption.',
@@ -777,15 +777,15 @@ export function mapP1ExperimentToP3Module(experimentId: string): P3ModuleId | nu
     case 'P-001':
       return 'mod_01_hbond';
     case 'P-002':
-      return 'mod_02_imf';
-    case 'P-003':
       return 'mod_03_ion_dipole';
+    case 'P-003':
+      return 'mod_05_diffusion';
     case 'P-004':
       return 'mod_04_electrostatics';
     case 'P-005':
-      return 'mod_05_diffusion';
-    case 'P-006':
       return 'mod_06_thermal';
+    case 'P-006':
+      return 'mod_08_adsorption';
     default:
       return null;
   }

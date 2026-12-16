@@ -28,6 +28,7 @@ import {
   applyFastMolecularDisplayState,
   disposeObject3DResources,
   getModelAdapter,
+  syncMolecularPositionsInPlace,
 } from '../registry/adapterRegistry';
 import type {
   AtomRecord,
@@ -207,7 +208,11 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
               if (!sceneCtrl) return [];
               const collected: AtomRecord[] = [];
               sceneCtrl.modelGroup.traverse((o) => {
-                if (o.userData?.kind === 'atom' && o.userData.atom) {
+                if (o.userData?.kind === 'instanced-atoms' && Array.isArray(o.userData.atomRecords)) {
+                  for (const rec of o.userData.atomRecords) {
+                    if (rec?.atom) collected.push(rec.atom as AtomRecord);
+                  }
+                } else if (o.userData?.kind === 'atom' && o.userData.atom) {
                   collected.push(o.userData.atom as AtomRecord);
                 }
               });
@@ -308,10 +313,22 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
         }
       );
 
+      let lastOverlaySyncMs = 0;
+      let wasCamMoving = false;
       rendererCtrl.setRenderTick((dt) => {
         const keepRunning = camCtrl.step(dt);
         rendererCtrl.renderer.render(sceneCtrl.scene, camCtrl.getActiveCamera());
-        syncProjectedOverlays();
+        const nowMs = performance.now();
+        if (keepRunning) {
+          if (nowMs - lastOverlaySyncMs >= 33) {
+            lastOverlaySyncMs = nowMs;
+            syncProjectedOverlays();
+          }
+        } else if (wasCamMoving) {
+          lastOverlaySyncMs = nowMs;
+          syncProjectedOverlays();
+        }
+        wasCamMoving = keepRunning;
         return keepRunning;
       });
 
@@ -374,7 +391,13 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
       });
     }, [toolMode, autoBondOnDrag, molecule?.bonds]);
 
-    // Structural rebuild key (debounced ~200ms on schema/preset switches, fast ~45ms on interactive edits)
+    // Topology signature (fast in-place coordinate updates when atoms/bonds topology unchanged)
+    const topologySig = useMemo(() => {
+      if (sceneDoc.model_type !== 'molecule_3d' || !molecule) return '';
+      return `${molecule.atoms.map((a) => `${a.id}:${a.element}`).join(',')}|${molecule.bonds.map((b) => `${b.id}:${b.a}-${b.b}:${b.order}`).join(',')}`;
+    }, [sceneDoc.model_type, molecule]);
+
+    // Structural rebuild key (debounced ~140ms on schema/preset switches, instant on same-topology updates)
     const structuralKey = useMemo(() => {
       if (sceneDoc.model_type === 'molecule_3d') {
         const coordSig = molecule
@@ -406,9 +429,28 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
     ]);
 
     const prevStructureIdentityRef = useRef<string>('');
+    const prevTopologySigRef = useRef<string>('');
 
     useEffect(() => {
-      const delayMs = molecule?.id.startsWith('custom_') ? 40 : 200;
+      const sceneCtrlImmediate = sceneCtrlRef.current;
+      const rendererImmediate = rendererCtrlRef.current;
+      if (
+        sceneDoc.model_type === 'molecule_3d' &&
+        molecule &&
+        sceneCtrlImmediate &&
+        rendererImmediate &&
+        prevTopologySigRef.current === topologySig &&
+        topologySig !== '' &&
+        sceneCtrlImmediate.modelGroup.children.length > 0 &&
+        syncMolecularPositionsInPlace(sceneCtrlImmediate.modelGroup, molecule, sceneDoc.configuration)
+      ) {
+        sceneCtrlImmediate.refreshBoundingBox(sceneDoc.environment.boundingBox);
+        rendererImmediate.requestRender();
+        syncProjectedOverlays();
+        return;
+      }
+
+      const delayMs = molecule?.id.startsWith('custom_') ? 25 : 140;
       const timer = window.setTimeout(() => {
         const sceneCtrl = sceneCtrlRef.current;
         const rendererCtrl = rendererCtrlRef.current;
@@ -424,6 +466,7 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
         const validation = adapter.validateInput(cfg);
         if (!validation.valid && sceneDoc.model_type === 'molecule_3d') {
           disposeObject3DResources(sceneCtrl.modelGroup);
+          prevTopologySigRef.current = '';
           const emptyStats: SceneBuildStats = {
             objectCount: 0,
             vertexCount: 0,
@@ -444,6 +487,7 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
           selectedAtomIds: latestRefs.current.selectedAtomIds,
           materialPreset: sceneDoc.material.preset,
         });
+        prevTopologySigRef.current = sceneDoc.model_type === 'molecule_3d' ? topologySig : '';
 
         setStats(nextStats);
         latestRefs.current.onStatsChange?.(nextStats);
@@ -467,10 +511,11 @@ export const MolecularViewport = forwardRef<MolecularViewportHandle, MolecularVi
         }
 
         rendererCtrl.requestRender();
+        syncProjectedOverlays();
       }, delayMs);
 
       return () => window.clearTimeout(timer);
-    }, [structuralKey, molecule, sceneDoc.model_type]);
+    }, [structuralKey, topologySig, molecule, sceneDoc.model_type, syncProjectedOverlays]);
 
     // Instant in-place display mode & visibility updates (NO rebuild!)
     useEffect(() => {

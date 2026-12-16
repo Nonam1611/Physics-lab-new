@@ -399,6 +399,40 @@ export function ChemDashboardPage({ onNavigate }: ChemDashboardPageProps) {
           </div>
         </section>
 
+        {/* P4 – Chemical Interaction Laboratory Launcher */}
+        <section className="mt-4 rounded-2xl border border-emerald-400/35 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-emerald-300">
+                {isEn
+                  ? 'P4 · Chemical Interaction Laboratory · 5 Modules · RK45 & Newton–Raphson'
+                  : 'P4 · Phòng thí nghiệm Tương tác Hóa học · 5 Mô-đun · RK45 & Newton–Raphson'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? 'Chemical Interaction Laboratory (Acid–Base · Redox · Ionic · Kinetics)'
+                  : 'Phòng thí nghiệm Tương tác Hóa học (Axit–Bazơ · Oxi hóa–Khử · Ion · Động học)'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Explore proton transfer, Brønsted pairs, precipitation Qsp/Ksp, Fe/Cu²⁺ redox Nernst potentials, NaCl dissolution, and H₂SO₄-catalyzed esterification kinetics with Web Worker solvers and 2.5D P2 visualization.'
+                  : 'Khám phá chuyển proton, cặp axit–bazơ liên hợp, kết tủa Qsp/Ksp, điện thế Nernst oxi hóa–khử, hòa tan NaCl và động học este hóa xúc tác H₂SO₄ bằng bộ giải tất định RK45 / Newton–Raphson trên Web Worker.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/chemical-lab"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/chemical-lab');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-xs font-semibold text-[#040814] transition-colors hover:bg-emerald-300 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Open Chemical Lab P4' : 'Mở Phòng TN Hóa học P4'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
         {/* Saved 3D Models (when user has saved scenes) */}
         {savedModels.length > 0 && (
           <section className="mt-10">

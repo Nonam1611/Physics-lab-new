@@ -1162,44 +1162,59 @@ function solveModule04Electrostatics(
   const rows = 28;
   const sizeX = 9.0;
   const sizeZ = 9.0;
-  const gridValues: number[] = [];
+  const nNodes = nodes.length;
+  const nodeXm = new Float64Array(nNodes);
+  const nodeZm = new Float64Array(nNodes);
+  const nodeKq = new Float64Array(nNodes);
+  for (let i = 0; i < nNodes; i++) {
+    nodeXm[i] = nodes[i].position[0] * SCENE_TO_M;
+    nodeZm[i] = nodes[i].position[2] * SCENE_TO_M;
+    nodeKq[i] = kEff * (nodes[i].chargeMicroC * 1e-6);
+  }
+
+  const gridValues = new Array<number>(rows * cols);
   let maxAbsV = 1;
+  let gIdx = 0;
   for (let r = 0; r < rows; r++) {
-    const zW = -sizeZ * 0.5 + ((r + 0.5) / rows) * sizeZ;
+    const zM = (-sizeZ * 0.5 + ((r + 0.5) / rows) * sizeZ) * SCENE_TO_M;
     for (let c = 0; c < cols; c++) {
-      const xW = -sizeX * 0.5 + ((c + 0.5) / cols) * sizeX;
+      const xM = (-sizeX * 0.5 + ((c + 0.5) / cols) * sizeX) * SCENE_TO_M;
       let vSum = 0;
-      for (const nd of nodes) {
-        const dxM = (xW - nd.position[0]) * SCENE_TO_M;
-        const dzM = (zW - nd.position[2]) * SCENE_TO_M;
-        const distM = Math.max(MIN_R, Math.hypot(dxM, dzM));
-        vSum += (kEff * (nd.chargeMicroC * 1e-6)) / distM;
+      for (let k = 0; k < nNodes; k++) {
+        const dxM = xM - nodeXm[k];
+        const dzM = zM - nodeZm[k];
+        const rawDist = Math.sqrt(dxM * dxM + dzM * dzM);
+        const distM = rawDist > MIN_R ? rawDist : MIN_R;
+        vSum += nodeKq[k] / distM;
       }
-      gridValues.push(vSum);
-      if (Math.abs(vSum) > maxAbsV) maxAbsV = Math.abs(vSum);
+      gridValues[gIdx++] = vSum;
+      const absV = vSum >= 0 ? vSum : -vSum;
+      if (absV > maxAbsV) maxAbsV = absV;
     }
   }
 
   // 1D cross-section along z = 0 for V(x) [kV] and |E(x)| [kV/m]
   const vProfilePts: P3ChartPoint[] = [];
   const eProfilePts: P3ChartPoint[] = [];
+  const minR2 = MIN_R * MIN_R;
   for (let ix = -45; ix <= 45; ix += 1.5) {
     const xM = ix * 0.01;
     let v = 0;
     let ex = 0;
     let ez = 0;
-    for (const nd of nodes) {
-      const dx = xM - nd.position[0] * SCENE_TO_M;
-      const dz = 0 - nd.position[2] * SCENE_TO_M;
-      const r2 = Math.max(MIN_R * MIN_R, dx * dx + dz * dz);
+    for (let k = 0; k < nNodes; k++) {
+      const dx = xM - nodeXm[k];
+      const dz = -nodeZm[k];
+      const d2 = dx * dx + dz * dz;
+      const r2 = d2 > minR2 ? d2 : minR2;
       const r = Math.sqrt(r2);
-      const q = nd.chargeMicroC * 1e-6;
-      v += (kEff * q) / r;
-      const coef = (kEff * q) / (r2 * r);
+      const kq = nodeKq[k];
+      v += kq / r;
+      const coef = kq / (r2 * r);
       ex += coef * dx;
       ez += coef * dz;
     }
-    const eMagKVm = Math.min(2500, Math.hypot(ex, ez) / 1000);
+    const eMagKVm = Math.min(2500, Math.sqrt(ex * ex + ez * ez) / 1000);
     vProfilePts.push({ x: Number(xM.toFixed(3)), y: Number((v / 1000).toFixed(2)) });
     eProfilePts.push({ x: Number(xM.toFixed(3)), y: Number(eMagKVm.toFixed(2)) });
   }
@@ -1400,7 +1415,7 @@ function solveModule05Diffusion(
   }
   for (let i = 0; i < M; i++) conc[i] /= sumC * dx; // normalized 1D PDF [m^-1]
 
-  const nextConc = new Float64Array(M);
+  let nextConc = new Float64Array(M);
   for (let s = 0; s < subSteps; s++) {
     // Interior
     for (let i = 1; i < M - 1; i++) {
@@ -1409,7 +1424,9 @@ function solveModule05Diffusion(
     // Zero-flux Neumann boundaries (c[-1] = c[1] => dc/dx = 0)
     nextConc[0] = conc[0] + fo * (2 * conc[1] - 2 * conc[0]);
     nextConc[M - 1] = conc[M - 1] + fo * (2 * conc[M - 2] - 2 * conc[M - 1]);
-    conc.set(nextConc);
+    const swap = conc;
+    conc = nextConc;
+    nextConc = swap;
   }
   let massConservedIntegral = 0;
   for (let i = 0; i < M; i++) massConservedIntegral += conc[i] * dx;
@@ -1502,15 +1519,20 @@ function solveModule05Diffusion(
   const msdFinalUm2 = msdSeriesRW[msdSeriesRW.length - 1].y;
   const msdTheoryFinalUm2 = 6 * D * elapsedSec * 1e12;
 
-  const positions: Array<[number, number, number]> = [];
-  const speedsNormalized: number[] = [];
+  const positions = new Array<[number, number, number]>(nParticles);
+  const speedsNormalized = new Array<number>(nParticles);
+  const normDenom = Math.sqrt(6 * D * elapsedSec) * 1.8 + 1e-12;
   for (let p = 0; p < nParticles; p++) {
-    positions.push([
+    positions[p] = [
       px[p] * mToWorld,
       0.25 + py[p] * mToWorld * 0.65,
       pz[p] * mToWorld,
-    ]);
-    speedsNormalized.push(Math.min(1, Math.hypot(ux[p], uy[p], uz[p]) / (Math.sqrt(6 * D * elapsedSec) * 1.8 + 1e-12)));
+    ];
+    const uxv = ux[p];
+    const uyv = uy[p];
+    const uzv = uz[p];
+    const normSpd = Math.sqrt(uxv * uxv + uyv * uyv + uzv * uzv) / normDenom;
+    speedsNormalized[p] = normSpd < 1 ? normSpd : 1;
   }
 
   const charts: P3ChartSpec[] = [
@@ -1884,8 +1906,8 @@ function solveModule07HeatTransfer(
   const dt = elapsedSec / subSteps;
   const fo = (alpha * dt) / (dx * dx);
 
-  const temp = new Float64Array(M);
-  const nextTemp = new Float64Array(M);
+  let temp = new Float64Array(M);
+  let nextTemp = new Float64Array(M);
   const tMidInit = 0.5 * (tLeft + tRight);
   const amp = Math.abs(tLeft - tRight) + 20;
 
@@ -1921,7 +1943,9 @@ function solveModule07HeatTransfer(
       nextTemp[0] = temp[0] + fo * (2 * temp[1] - 2 * temp[0]);
       nextTemp[M - 1] = temp[M - 1] + fo * (2 * temp[M - 2] - 2 * temp[M - 1]);
     }
-    temp.set(nextTemp);
+    const swapT = temp;
+    temp = nextTemp;
+    nextTemp = swapT;
     if (s % sampleStride === 0 || s === subSteps) {
       midHistPts.push({
         x: Number((s * dt).toFixed(2)),
