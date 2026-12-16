@@ -303,15 +303,14 @@ export function runReactionChamberAcceptanceTests(
     missingSrcCheck.summary
   );
 
-  const unknownMechOk = db.reactions
-    .filter((r) => r.reaction_code.startsWith('SEED-'))
-    .every((r) => r.mechanism_availability === 'NOT_PROVIDED');
+  const seedReactions = db.reactions.filter((r) => r.reaction_code.startsWith('SEED-'));
+  const unknownMechOk = seedReactions.every((r) => r.mechanism_availability === 'NOT_PROVIDED');
   add(
     'VAL-06',
     'SCIENTIFIC VALIDATION',
     'Explicitly mark unavailable mechanisms as NOT_PROVIDED without fabrication',
     unknownMechOk,
-    'All 7 seed reactions report mechanism_availability = NOT_PROVIDED.'
+    `All ${seedReactions.length} seed reactions report mechanism_availability = NOT_PROVIDED.`
   );
 
   // =========================================================================

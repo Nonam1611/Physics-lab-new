@@ -311,7 +311,7 @@ export function validateReactionAuthoringPackage(
 
   const hasColorlessNote = pkg.observations.some((o) => o.is_colorless_or_invisible);
   const hasKnownColoredSpecies = pkg.participants.some((p) =>
-    /^(Cu\^2\+|Fe\^2\+|Fe\^3\+|MnO4\^-|Cr2O7\^2-|CrO4\^2-|Cu|AgCl)$/i.test(p.formula)
+    /^(Cu\^2\+|Fe\^2\+|Fe\^3\+|MnO4\^-|Cr2O7\^2-|CrO4\^2-|Cu|AgCl|Cu\(OH\)2|Cl2|Br2)$/i.test(p.formula)
   );
   if (
     hasColorlessNote &&

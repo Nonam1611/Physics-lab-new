@@ -53,7 +53,7 @@ export function runPart02SimulationTests(
     'P2-01',
     'P1 INTEGRATION',
     'Load and validate all Part 01 reactions for 2.5D simulation',
-    allCompiled && compiledAll.length >= 7,
+    allCompiled && compiledAll.length >= 13,
     `Compiled ${compiledAll.filter((x) => x.sim?.completeness.ready).length}/${db.reactions.length} P1 reactions.`
   );
 
@@ -153,19 +153,21 @@ export function runPart02SimulationTests(
       : `${chargeFailures} charge balance violation(s) detected.`
   );
 
-  // T06: Represent bond formation and bond breaking
+  // T06: Represent bond formation, breaking, order increase, and order decrease
   const carbonateSim = compiledAll.find((x) => x.rxn.id === 'rxn_04_carbonate')?.sim;
+  const brominationSim = compiledAll.find((x) => x.rxn.id === 'rxn_13_ethene_bromine_addition')?.sim;
   const hasBreakingAndForming = Boolean(
     simAcid?.bonds.some((b) => b.change_state === 'BREAKING') &&
       simAcid?.bonds.some((b) => b.change_state === 'FORMING') &&
-      carbonateSim?.bonds.some((b) => b.change_state === 'ORDER_INCREASE')
+      carbonateSim?.bonds.some((b) => b.change_state === 'ORDER_INCREASE') &&
+      brominationSim?.bonds.some((b) => b.change_state === 'ORDER_DECREASE')
   );
   add(
     'P2-06',
     'TRANSFORMATION & VISUALS',
-    'Represent bond breaking, forming, and bond-order increases',
+    'Represent bond breaking, forming, and bond-order increases/decreases',
     hasBreakingAndForming,
-    'Verified H–Cl cleavage, O–H dative formation, and C–O single-to-double bond order increase.'
+    'Verified H–Cl cleavage, O–H formation, C–O order increase, and C=C to C–C bond-order decrease.'
   );
 
   // T07: Electron transfer & proton transfer representation
@@ -207,12 +209,19 @@ export function runPart02SimulationTests(
     : null;
   const precipSim = compiledAll.find((x) => x.rxn.id === 'rxn_03_precipitation')?.sim;
   const precipFinal = precipSim ? evaluateSimulationFrame(precipSim, 1.0, 0, 'none') : null;
+  const cuoh2Sim = compiledAll.find((x) => x.rxn.id === 'rxn_09_copper_hydroxide_precip')?.sim;
+  const cuoh2Final = cuoh2Sim ? evaluateSimulationFrame(cuoh2Sim, 1.0, 0, 'none') : null;
+  const bromStart = brominationSim ? evaluateSimulationFrame(brominationSim, 0.0, 0, 'none') : null;
+  const bromEnd = brominationSim ? evaluateSimulationFrame(brominationSim, 1.0, 0, 'none') : null;
   const redoxStart = redoxSim ? evaluateSimulationFrame(redoxSim, 0.0, 0, 'none') : null;
   const redoxEnd = redoxSim ? evaluateSimulationFrame(redoxSim, 1.0, 0, 'none') : null;
   const colorAccuracyOk = Boolean(
     acidFinal?.physical_effects.is_colorless === true &&
       acidWithIndicator?.physical_effects.is_colorless === false &&
       (precipFinal?.physical_effects.precipitate_intensity ?? 0) >= 0.8 &&
+      cuoh2Final?.physical_effects.precipitate_color_label?.toLowerCase().includes('blue') &&
+      bromStart?.physical_effects.is_colorless === false &&
+      bromEnd?.physical_effects.is_colorless === true &&
       redoxStart &&
       redoxEnd &&
       redoxStart.physical_effects.solution_color_name !== redoxEnd.physical_effects.solution_color_name
@@ -222,7 +231,7 @@ export function runPart02SimulationTests(
     'TRANSFORMATION & VISUALS',
     'Maintain physical observation accuracy & natural colorless solution fidelity',
     colorAccuracyOk,
-    'HCl(aq) stays colorless without indicator; Methyl Orange turns red; AgCl forms white precipitate; Fe+Cu2+ transitions blue→pale green.'
+    'HCl stays colorless without indicator; AgCl white & Cu(OH)2 sky-blue precipitates verified; Br2+C2H4 decolorizes; Fe+Cu2+ transitions blue→pale green.'
   );
 
   // T10: Timeline scrubbing, step transition & reset consistency

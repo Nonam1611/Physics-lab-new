@@ -100,6 +100,8 @@ export interface PhysicalStageEffects {
   gas_formula?: string;
   precipitate_intensity: number; // 0..1
   precipitate_formula?: string;
+  precipitate_rgba?: [number, number, number, number];
+  precipitate_color_label?: string;
   metal_deposit_intensity: number; // 0..1
   metal_deposit_formula?: string;
   exothermic_intensity: number; // 0..1

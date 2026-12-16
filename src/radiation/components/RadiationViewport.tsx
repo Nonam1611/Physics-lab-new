@@ -171,7 +171,10 @@ export function RadiationViewport({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(container.clientWidth || 640, container.clientHeight || 420);
+    renderer.setSize(container.clientWidth || 640, container.clientHeight || 420, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -330,16 +333,27 @@ export function RadiationViewport({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    const onResize = () => {
-      if (!container || disposed) return;
-      const w = container.clientWidth || 640;
-      const h = container.clientHeight || 420;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      requestRender();
-    };
-    const ro = new ResizeObserver(onResize);
+    let resizeRafId = 0;
+    let lastObsW = 0;
+    let lastObsH = 0;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry || !container || disposed) return;
+      const w = Math.max(Math.round(entry.contentRect.width || container.clientWidth), 240);
+      const h = Math.max(Math.round(entry.contentRect.height || container.clientHeight), 240);
+      if (w === lastObsW && h === lastObsH) return;
+      lastObsW = w;
+      lastObsH = h;
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (disposed) return;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+        requestRender();
+      });
+    });
     ro.observe(container);
 
     sceneRef.current = {
@@ -376,6 +390,7 @@ export function RadiationViewport({
       disposed = true;
       window.clearTimeout(frameId);
       cancelAnimationFrame(frameId);
+      cancelAnimationFrame(resizeRafId);
       ro.disconnect();
       controls.removeEventListener('change', onControlChange);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);

@@ -51,10 +51,11 @@ export function runPart03AuthoringTests(): {
     }
   };
 
-  // 1. Seed 7 P1 reactions as PUBLISHED v1.0.0
-  runCase('P3-01', '7 existing Part 01 reactions seed as PUBLISHED v1.0.0 & pass validation', () => {
+  // 1. Seed all curated P1 reactions as PUBLISHED v1.0.0
+  runCase('P3-01', 'All curated Part 01 reactions seed as PUBLISHED v1.0.0 & pass validation', () => {
     const seeded = seedInitialAuthoringStateFromP1(p1Db);
-    assert.equal(seeded.packages.length, 7);
+    assert.equal(seeded.packages.length, p1Db.reactions.length);
+    assert.ok(seeded.packages.length >= 13);
     for (const pkg of seeded.packages) {
       assert.equal(pkg.workflow_status, 'PUBLISHED');
       assert.equal(pkg.version, '1.0.0');
@@ -65,7 +66,7 @@ export function runPart03AuthoringTests(): {
       const frame = evaluateSimulationFrame(sim, 0.5, 1.0, 'none');
       assert.ok(frame.atoms.length > 0);
     }
-    return 'All 7 P1 seed reactions published at v1.0.0 and verified in Part 02.';
+    return `All ${seeded.packages.length} P1 seed reactions published at v1.0.0 and verified in Part 02.`;
   });
 
   // 2. Anti-duplication Species Identity Conflict Check

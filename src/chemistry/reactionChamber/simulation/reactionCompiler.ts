@@ -2009,6 +2009,1256 @@ function compileSeed07Esterification(hydrated: HydratedReactionRecord): Compiled
   };
 }
 
+function compileSeed08AmmoniaBase(hydrated: HydratedReactionRecord): CompiledReactionSimulation {
+  // NH3 + H2O <=> NH4+ + OH- (7 atoms conserved: N, O, 5H; net charge 0 -> +1 + (-1) = 0)
+  const atoms: SimAtomNode[] = [
+    makeAtom({ uid: 'nh_n', element: 'N', label: 'N', speciesId: 'sp_nh3_aq', moleculeUid: 'mol_nh3', initCharge: 0, finalCharge: 1, lpInit: 1, lpFinal: 0, oxInit: -3, oxFinal: -3 }),
+    makeAtom({ uid: 'nh_h1', element: 'H', label: 'H', speciesId: 'sp_nh3_aq', moleculeUid: 'mol_nh3', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'nh_h2', element: 'H', label: 'H', speciesId: 'sp_nh3_aq', moleculeUid: 'mol_nh3', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'nh_h3', element: 'H', label: 'H', speciesId: 'sp_nh3_aq', moleculeUid: 'mol_nh3', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'w8_o', element: 'O', label: 'O', speciesId: 'sp_h2o_l', moleculeUid: 'mol_w8', initCharge: 0, finalCharge: -1, lpInit: 2, lpFinal: 3, oxInit: -2, oxFinal: -2 }),
+    makeAtom({ uid: 'w8_h1', element: 'H', label: 'H', speciesId: 'sp_h2o_l', moleculeUid: 'mol_w8', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'w8_hp', element: 'H', label: 'H*', speciesId: 'sp_h2o_l', moleculeUid: 'mol_w8', oxInit: 1, oxFinal: 1 }),
+  ];
+
+  const bonds: SimBondEdge[] = [
+    { bond_uid: 'b8_nh1', atom_uid_a: 'nh_n', atom_uid_b: 'nh_h1', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b8_nh2', atom_uid_a: 'nh_n', atom_uid_b: 'nh_h2', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b8_nh3', atom_uid_a: 'nh_n', atom_uid_b: 'nh_h3', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b8_oh1', atom_uid_a: 'w8_o', atom_uid_b: 'w8_h1', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b8_oh_break', atom_uid_a: 'w8_o', atom_uid_b: 'w8_hp', initial_order: 1, final_order: 0, change_state: 'BREAKING' },
+    { bond_uid: 'b8_nh_form', atom_uid_a: 'nh_n', atom_uid_b: 'w8_hp', initial_order: 0, final_order: 1, change_state: 'FORMING', is_dative: true },
+  ];
+  attachPartialCharges(atoms, bonds);
+
+  const molecules: SimMoleculeGroup[] = [
+    { group_uid: 'mol_nh3', species_id: 'sp_nh3_aq', species_name: 'Ammonia', formula: 'NH₃(aq)', role: 'Reactant', phase: 'aq', formal_charge: 0, atom_uids: ['nh_n', 'nh_h1', 'nh_h2', 'nh_h3'], coordinate_method: 'REFERENCE_3D_PROJECTION', coordinate_note: 'Trigonal pyramidal geometry from ChemLab verified preset (nh3).', active_phase: 'reactants', equation_term_key: 'NH3' },
+    { group_uid: 'mol_w8', species_id: 'sp_h2o_l', species_name: 'Water', formula: 'H₂O(l)', role: 'Reactant', phase: 'l', formal_charge: 0, atom_uids: ['w8_o', 'w8_h1', 'w8_hp'], coordinate_method: 'REFERENCE_3D_PROJECTION', coordinate_note: 'Projected from ChemLab verified 3D water preset.', active_phase: 'reactants', equation_term_key: 'H2O' },
+    { group_uid: 'mol_nh4', species_id: 'sp_nh4_plus_aq', species_name: 'Ammonium ion', formula: 'NH₄⁺(aq)', role: 'Product', phase: 'aq', formal_charge: 1, atom_uids: ['nh_n', 'nh_h1', 'nh_h2', 'nh_h3', 'w8_hp'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Tetrahedral cation derived from ChEBI:28938.', active_phase: 'products', equation_term_key: 'NH4+' },
+    { group_uid: 'mol_oh8', species_id: 'sp_oh_minus_aq', species_name: 'Hydroxide ion', formula: 'OH⁻(aq)', role: 'Product', phase: 'aq', formal_charge: -1, atom_uids: ['w8_o', 'w8_h1'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Hydroxide anion from ChEBI:16234.', active_phase: 'products', equation_term_key: 'OH-' },
+  ];
+
+  const p1: Record<string, Vec3> = {
+    nh_n: { x: -116, y: 0, z: 8 },
+    nh_h1: { x: -152, y: -32, z: 14 },
+    nh_h2: { x: -152, y: 32, z: -4 },
+    nh_h3: { x: -116, y: 38, z: 16 },
+    w8_o: { x: 112, y: 0, z: -8 },
+    w8_h1: { x: 148, y: 30, z: -14 },
+    w8_hp: { x: 74, y: -12, z: -4 },
+  };
+  const p2: Record<string, Vec3> = {
+    nh_n: { x: -64, y: 0, z: 6 },
+    nh_h1: { x: -102, y: -32, z: 12 },
+    nh_h2: { x: -102, y: 32, z: -4 },
+    nh_h3: { x: -66, y: 38, z: 14 },
+    w8_o: { x: 58, y: 0, z: -6 },
+    w8_h1: { x: 94, y: 28, z: -12 },
+    w8_hp: { x: 14, y: -6, z: -2 },
+  };
+  const p3: Record<string, Vec3> = {
+    nh_n: { x: -64, y: 0, z: 6 },
+    nh_h1: { x: -102, y: -32, z: 12 },
+    nh_h2: { x: -102, y: 32, z: -4 },
+    nh_h3: { x: -66, y: 38, z: 14 },
+    w8_o: { x: 66, y: 0, z: -6 },
+    w8_h1: { x: 102, y: 28, z: -12 },
+    w8_hp: { x: -18, y: -4, z: 4 },
+  };
+  const p4: Record<string, Vec3> = {
+    nh_n: { x: -104, y: 0, z: 8 },
+    nh_h1: { x: -142, y: -32, z: 14 },
+    nh_h2: { x: -142, y: 32, z: -6 },
+    nh_h3: { x: -104, y: 38, z: 16 },
+    w8_hp: { x: -62, y: -6, z: 8 },
+    w8_o: { x: 104, y: 4, z: -8 },
+    w8_h1: { x: 140, y: 26, z: -14 },
+  };
+
+  const stages: SimStageDefinition[] = [
+    {
+      stage_index: 0,
+      stage_code: 'STATE 01',
+      title: 'Aqueous Ammonia & Water',
+      subtitle: 'NH₃(aq) nitrogen lone pair faces H₂O(l)',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0,
+      t_end: 0.2,
+      description: 'Neutral NH₃ with one nitrogen lone pair and polar H₂O molecules exist initially in colorless aqueous solution.',
+      highlighted_reactant_species_ids: ['sp_nh3_aq', 'sp_h2o_l'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['NH3', 'H2O'],
+      atom_positions_start: p1,
+      atom_positions_end: p1,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {}),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['7 conserved atoms (1 N, 1 O, 5 H), net charge = 0.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless aqueous NH₃ solution', is_colorless: true, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.3, solvent_behavior: 'dispersed', implied_ph: 7.0 },
+    },
+    {
+      stage_index: 1,
+      stage_code: 'STATE 02',
+      title: 'Hydrogen-Bond Alignment',
+      subtitle: 'N lone pair aligns toward H*–OH',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.2,
+      t_end: 0.4,
+      description: 'The basic nitrogen lone pair of NH₃ forms a stabilizing hydrogen bond with an O–H* proton of water.',
+      highlighted_reactant_species_ids: ['sp_nh3_aq', 'sp_h2o_l'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['NH3', 'H2O'],
+      atom_positions_start: p1,
+      atom_positions_end: p2,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b8_nh_form: { vs: false, ve: true, os: 0, oe: 0, hl: 'FORMING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Brønsted base lone-pair approach toward water proton H*.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless hydrogen-bonded encounter', is_colorless: true, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.2, solvent_behavior: 'solvation_shell', implied_ph: 9.0 },
+    },
+    {
+      stage_index: 2,
+      stage_code: 'STATE 03',
+      title: 'Proton Abstraction & Dative N–H* Bond',
+      subtitle: 'H₂O → NH₃ proton transfer forming NH₄⁺ + OH⁻',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.4,
+      t_end: 0.62,
+      description: 'O–H* breaks heterolytically while the nitrogen lone pair forms a dative N–H* covalent bond, raising solution pH.',
+      highlighted_reactant_species_ids: ['sp_nh3_aq', 'sp_h2o_l'],
+      highlighted_product_species_ids: ['sp_nh4_plus_aq', 'sp_oh_minus_aq'],
+      highlighted_equation_terms: ['NH3', 'H2O', 'NH4+', 'OH-'],
+      atom_positions_start: p2,
+      atom_positions_end: p3,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b8_oh_break: { vs: true, ve: false, os: 1, oe: 0, hl: 'BREAKING' },
+        b8_nh_form: { vs: true, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+      }),
+      proton_transfers: [
+        { id: 'pt_nh3', proton_atom_uid: 'w8_hp', from_atom_uid: 'w8_o', to_atom_uid: 'nh_n', label: 'H⁺ transfer (H₂O → NH₃)' },
+      ],
+      electron_transfers: [],
+      chemical_events: ['Dative N–H* bond formed; N charge 0 → +1, O charge 0 → −1.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless alkaline solution (pH rising)', is_colorless: true, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.4, solvent_behavior: 'hydrating_ions', implied_ph: 10.6 },
+    },
+    {
+      stage_index: 3,
+      stage_code: 'STATE 04',
+      title: 'Ammonium & Hydroxide Solvation',
+      subtitle: 'Tetrahedral NH₄⁺(aq) + OH⁻(aq) conjugate pair',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0.62,
+      t_end: 0.8,
+      description: 'Conjugate acid NH₄⁺(+1) and OH⁻(−1) hydrate independently. Phenolphthalein indicator turns magenta-pink at pH ~11.1.',
+      highlighted_reactant_species_ids: [],
+      highlighted_product_species_ids: ['sp_nh4_plus_aq', 'sp_oh_minus_aq'],
+      highlighted_equation_terms: ['NH4+', 'OH-'],
+      atom_positions_start: p3,
+      atom_positions_end: p4,
+      atom_charges_start: mapCharges(atoms, {}, true),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}, true),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b8_oh_break: { vs: false, ve: false, os: 0, oe: 0, hl: 'UNCHANGED' },
+        b8_nh_form: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Alkaline OH⁻(aq) produced; net charge = +1 + (−1) = 0.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless alkaline solution (pH ~11.1; pink with phenolphthalein)', is_colorless: true, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.5, solvent_behavior: 'hydrating_ions', implied_ph: 11.1 },
+    },
+    {
+      stage_index: 4,
+      stage_code: 'STATE 05',
+      title: 'Reversible Base Equilibrium (Kb = 1.78×10⁻⁵)',
+      subtitle: 'Dynamic proton exchange NH₃ + H₂O ⇌ NH₄⁺ + OH⁻',
+      representation_status: 'APPROXIMATE',
+      is_conceptual: true,
+      t_start: 0.8,
+      t_end: 1.0,
+      description: 'Because NH₃ is a weak base (pKb = 4.75), equilibrium predominantly favors molecular NH₃ while continuously exchanging protons.',
+      highlighted_reactant_species_ids: ['sp_nh3_aq', 'sp_h2o_l'],
+      highlighted_product_species_ids: ['sp_nh4_plus_aq', 'sp_oh_minus_aq'],
+      highlighted_equation_terms: ['NH3', 'H2O', 'NH4+', 'OH-'],
+      atom_positions_start: p4,
+      atom_positions_end: p2,
+      atom_charges_start: mapCharges(atoms, {}, true),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}, true),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b8_oh_break: { vs: false, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+        b8_nh_form: { vs: true, ve: false, os: 1, oe: 0, hl: 'BREAKING' },
+      }),
+      proton_transfers: [
+        { id: 'pt_nh3_rev', proton_atom_uid: 'w8_hp', from_atom_uid: 'nh_n', to_atom_uid: 'w8_o', label: '⇌ Reverse H⁺ exchange' },
+      ],
+      electron_transfers: [],
+      chemical_events: ['Dynamic reversible equilibrium Kb = 1.78×10⁻⁵ at 298.15 K.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless equilibrium solution (pH ~11.1)', is_colorless: true, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.4, solvent_behavior: 'hydrating_ions', reversible_oscillation: true, implied_ph: 11.1 },
+    },
+  ];
+
+  const primaryEq = hydrated.equations[0] ?? null;
+  return {
+    reaction_id: hydrated.reaction.id,
+    reaction: hydrated.reaction,
+    hydrated,
+    primary_equation: primaryEq,
+    completeness: {
+      ready: true,
+      validation_status: hydrated.reaction.validation_status,
+      has_reactants: true,
+      has_products: true,
+      has_equation: Boolean(primaryEq),
+      has_structures_or_species: true,
+      has_observations: true,
+      has_conditions: true,
+      mechanism_available: false,
+      warnings: ['Conceptual weak-base equilibrium oscillation; mechanism_availability = NOT_PROVIDED in Part 01.'],
+      errors: [],
+    },
+    atoms,
+    bonds,
+    molecules,
+    stages,
+    conservation: computeConservationAudit(atoms, hydrated),
+    has_verified_mechanism: false,
+    overall_representation_status: 'ILLUSTRATIVE',
+    sequence_note: 'Conceptual 5-stage reversible weak-base protonation with dynamic equilibrium & pH indicator compatibility.',
+  };
+}
+
+function compileSeed09CopperHydroxidePrecip(hydrated: HydratedReactionRecord): CompiledReactionSimulation {
+  // Cu^2+ + 2 OH- -> Cu(OH)2(s) (5 atoms conserved: 1 Cu, 2 O, 2 H; net charge +2 + (-1) + (-1) = 0)
+  const atoms: SimAtomNode[] = [
+    makeAtom({ uid: 'cu9_cu', element: 'Cu', label: 'Cu', speciesId: 'sp_cu_2plus_aq', moleculeUid: 'mol_cu2_9', initCharge: 2, finalCharge: 0, oxInit: 2, oxFinal: 2 }),
+    makeAtom({ uid: 'oh9_o1', element: 'O', label: 'O₁', speciesId: 'sp_oh_minus_aq', moleculeUid: 'mol_oh9_1', initCharge: -1, finalCharge: 0, lpInit: 3, lpFinal: 2, oxInit: -2, oxFinal: -2 }),
+    makeAtom({ uid: 'oh9_h1', element: 'H', label: 'H₁', speciesId: 'sp_oh_minus_aq', moleculeUid: 'mol_oh9_1', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'oh9_o2', element: 'O', label: 'O₂', speciesId: 'sp_oh_minus_aq', moleculeUid: 'mol_oh9_2', initCharge: -1, finalCharge: 0, lpInit: 3, lpFinal: 2, oxInit: -2, oxFinal: -2 }),
+    makeAtom({ uid: 'oh9_h2', element: 'H', label: 'H₂', speciesId: 'sp_oh_minus_aq', moleculeUid: 'mol_oh9_2', oxInit: 1, oxFinal: 1 }),
+  ];
+
+  const bonds: SimBondEdge[] = [
+    { bond_uid: 'b9_oh1', atom_uid_a: 'oh9_o1', atom_uid_b: 'oh9_h1', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b9_oh2', atom_uid_a: 'oh9_o2', atom_uid_b: 'oh9_h2', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b9_cu_o1', atom_uid_a: 'cu9_cu', atom_uid_b: 'oh9_o1', initial_order: 0, final_order: 1, change_state: 'FORMING', is_dative: true },
+    { bond_uid: 'b9_cu_o2', atom_uid_a: 'cu9_cu', atom_uid_b: 'oh9_o2', initial_order: 0, final_order: 1, change_state: 'FORMING', is_dative: true },
+  ];
+  attachPartialCharges(atoms, bonds);
+
+  const molecules: SimMoleculeGroup[] = [
+    { group_uid: 'mol_cu2_9', species_id: 'sp_cu_2plus_aq', species_name: 'Copper(2+) ion', formula: 'Cu²⁺(aq)', role: 'Reactant', phase: 'aq', formal_charge: 2, atom_uids: ['cu9_cu'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Hydrated divalent copper cation (ChEBI:29036).', active_phase: 'reactants', equation_term_key: 'Cu^2+' },
+    { group_uid: 'mol_oh9_1', species_id: 'sp_oh_minus_aq', species_name: 'Hydroxide ion 1', formula: 'OH⁻(aq)', role: 'Reactant', phase: 'aq', formal_charge: -1, atom_uids: ['oh9_o1', 'oh9_h1'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Hydroxide anion 1 (ChEBI:16234).', active_phase: 'reactants', equation_term_key: 'OH-' },
+    { group_uid: 'mol_oh9_2', species_id: 'sp_oh_minus_aq', species_name: 'Hydroxide ion 2', formula: 'OH⁻(aq)', role: 'Reactant', phase: 'aq', formal_charge: -1, atom_uids: ['oh9_o2', 'oh9_h2'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Hydroxide anion 2 (ChEBI:16234).', active_phase: 'reactants', equation_term_key: 'OH-' },
+    { group_uid: 'mol_cuoh2', species_id: 'sp_cuoh2_s', species_name: 'Copper(II) hydroxide', formula: 'Cu(OH)₂(s)', role: 'Product', phase: 's', formal_charge: 0, atom_uids: ['cu9_cu', 'oh9_o1', 'oh9_h1', 'oh9_o2', 'oh9_h2'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Insoluble sky-blue Cu(OH)₂ precipitate unit.', active_phase: 'products', equation_term_key: 'Cu(OH)2' },
+  ];
+
+  const p1: Record<string, Vec3> = {
+    cu9_cu: { x: 0, y: -36, z: 0 },
+    oh9_o1: { x: -125, y: 18, z: 10 },
+    oh9_h1: { x: -162, y: 18, z: 14 },
+    oh9_o2: { x: 125, y: 18, z: -10 },
+    oh9_h2: { x: 162, y: 18, z: -14 },
+  };
+  const p2: Record<string, Vec3> = {
+    cu9_cu: { x: 0, y: -8, z: 0 },
+    oh9_o1: { x: -64, y: 6, z: 6 },
+    oh9_h1: { x: -100, y: 16, z: 10 },
+    oh9_o2: { x: 64, y: 6, z: -6 },
+    oh9_h2: { x: 100, y: 16, z: -10 },
+  };
+  const p3: Record<string, Vec3> = {
+    cu9_cu: { x: 0, y: 24, z: 0 },
+    oh9_o1: { x: -48, y: 24, z: 6 },
+    oh9_h1: { x: -82, y: 38, z: 10 },
+    oh9_o2: { x: 48, y: 24, z: -6 },
+    oh9_h2: { x: 82, y: 38, z: -10 },
+  };
+  const p4: Record<string, Vec3> = {
+    cu9_cu: { x: 0, y: 74, z: 0 },
+    oh9_o1: { x: -48, y: 74, z: 6 },
+    oh9_h1: { x: -82, y: 88, z: 10 },
+    oh9_o2: { x: 48, y: 74, z: -6 },
+    oh9_h2: { x: 82, y: 88, z: -10 },
+  };
+
+  const stages: SimStageDefinition[] = [
+    {
+      stage_index: 0,
+      stage_code: 'STATE 01',
+      title: 'Sky-Blue Cu²⁺(aq) & Hydroxide Ions',
+      subtitle: 'Solvated Cu²⁺(+2) and 2 OH⁻(−1) before precipitation',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0,
+      t_end: 0.25,
+      description: 'Characteristic sky-blue [Cu(H₂O)₆]²⁺(aq) cations and colorless OH⁻(aq) anions are initially dispersed in aqueous medium.',
+      highlighted_reactant_species_ids: ['sp_cu_2plus_aq', 'sp_oh_minus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Cu^2+', 'OH-'],
+      atom_positions_start: p1,
+      atom_positions_end: p1,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {}),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['5 conserved atoms (1 Cu, 2 O, 2 H); net charge +2 + 2(−1) = 0.'],
+      physical_effects: { solution_rgba: [56, 189, 248, 0.28], solution_color_name: 'Sky-blue [Cu(H₂O)₆]²⁺(aq)', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, precipitate_formula: 'Cu(OH)₂(s)', precipitate_rgba: [56, 189, 248, 0.85], precipitate_color_label: 'Sky-blue', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.4, solvent_behavior: 'hydrating_ions', implied_ph: 11.8 },
+    },
+    {
+      stage_index: 1,
+      stage_code: 'STATE 02',
+      title: 'Electrostatic Ion Pairing',
+      subtitle: 'Two OH⁻ anions coordinate toward Cu²⁺',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.25,
+      t_end: 0.52,
+      description: 'Opposite electrostatic charges drive two hydroxide anions symmetrically toward the Cu²⁺ center.',
+      highlighted_reactant_species_ids: ['sp_cu_2plus_aq', 'sp_oh_minus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Cu^2+', 'OH-'],
+      atom_positions_start: p1,
+      atom_positions_end: p2,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b9_cu_o1: { vs: false, ve: true, os: 0, oe: 0, hl: 'FORMING' },
+        b9_cu_o2: { vs: false, ve: true, os: 0, oe: 0, hl: 'FORMING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Rapid electrostatic coordination with Ksp = 2.2×10⁻²⁰ exceeded.'],
+      physical_effects: { solution_rgba: [56, 189, 248, 0.22], solution_color_name: 'Sky-blue mixing zone', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0.2, precipitate_formula: 'Cu(OH)₂(s)', precipitate_rgba: [56, 189, 248, 0.85], precipitate_color_label: 'Sky-blue', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.1, solvent_behavior: 'solvation_shell', implied_ph: 9.8 },
+    },
+    {
+      stage_index: 2,
+      stage_code: 'STATE 03',
+      title: 'Sky-Blue Cu(OH)₂ Nucleation',
+      subtitle: 'Dative Cu–O coordination; charges neutralize (+2/−2 → 0)',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.52,
+      t_end: 0.78,
+      description: 'Two OH⁻ anions bind to Cu²⁺ (Cu stays +2 oxidation state) producing neutral insoluble sky-blue Cu(OH)₂ flocks.',
+      highlighted_reactant_species_ids: ['sp_cu_2plus_aq', 'sp_oh_minus_aq'],
+      highlighted_product_species_ids: ['sp_cuoh2_s'],
+      highlighted_equation_terms: ['Cu^2+', 'OH-', 'Cu(OH)2'],
+      atom_positions_start: p2,
+      atom_positions_end: p3,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b9_cu_o1: { vs: true, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+        b9_cu_o2: { vs: true, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Gelatinous sky-blue Cu(OH)₂ nucleates; no redox change (Cu +2).'],
+      physical_effects: { solution_rgba: [125, 211, 252, 0.14], solution_color_name: 'Gelatinous sky-blue Cu(OH)₂ suspension', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0.65, precipitate_formula: 'Cu(OH)₂(s)', precipitate_rgba: [56, 189, 248, 0.85], precipitate_color_label: 'Sky-blue', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0, solvent_behavior: 'none', implied_ph: 8.2 },
+    },
+    {
+      stage_index: 3,
+      stage_code: 'STATE 04',
+      title: 'Settled Sky-Blue Cu(OH)₂(s) Precipitate',
+      subtitle: 'Supernatant decolorizes as Cu²⁺ precipitates completely',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0.78,
+      t_end: 1.0,
+      description: 'Flocculent sky-blue Cu(OH)₂(s) settles at the bottom of the reaction chamber while supernatant Cu²⁺ concentration drops to trace Ksp levels.',
+      highlighted_reactant_species_ids: [],
+      highlighted_product_species_ids: ['sp_cuoh2_s'],
+      highlighted_equation_terms: ['Cu(OH)2'],
+      atom_positions_start: p3,
+      atom_positions_end: p4,
+      atom_charges_start: mapCharges(atoms, {}, true),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}, true),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b9_cu_o1: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+        b9_cu_o2: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Sky-blue Cu(OH)₂(s) settled; net charge = 0.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.08], solution_color_name: 'Pale supernatant + sky-blue Cu(OH)₂(s) precipitate', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 1.0, precipitate_formula: 'Cu(OH)₂(s)', precipitate_rgba: [56, 189, 248, 0.85], precipitate_color_label: 'Sky-blue', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0, solvent_behavior: 'none', implied_ph: 7.4 },
+    },
+  ];
+
+  const primaryEq = hydrated.equations[0] ?? null;
+  return {
+    reaction_id: hydrated.reaction.id,
+    reaction: hydrated.reaction,
+    hydrated,
+    primary_equation: primaryEq,
+    completeness: {
+      ready: true,
+      validation_status: hydrated.reaction.validation_status,
+      has_reactants: true,
+      has_products: true,
+      has_equation: Boolean(primaryEq),
+      has_structures_or_species: true,
+      has_observations: true,
+      has_conditions: true,
+      mechanism_available: false,
+      warnings: ['Precipitation nucleation is conceptual; stoichiometry & Ksp are verified reference values.'],
+      errors: [],
+    },
+    atoms,
+    bonds,
+    molecules,
+    stages,
+    conservation: computeConservationAudit(atoms, hydrated),
+    has_verified_mechanism: false,
+    overall_representation_status: 'ILLUSTRATIVE',
+    sequence_note: 'Conceptual 4-stage colored hydroxide precipitation rendering sky-blue Cu(OH)₂(s).',
+  };
+}
+
+function compileSeed10BariumSulfatePrecip(hydrated: HydratedReactionRecord): CompiledReactionSimulation {
+  // Ba^2+ + SO4^2- -> BaSO4(s) (6 conserved atoms: 1 Ba, 1 S, 4 O; net charge +2 + (-2) = 0)
+  const atoms: SimAtomNode[] = [
+    makeAtom({ uid: 'ba10_ba', element: 'Ba', label: 'Ba', speciesId: 'sp_ba_2plus_aq', moleculeUid: 'mol_ba10', initCharge: 2, finalCharge: 0, oxInit: 2, oxFinal: 2 }),
+    makeAtom({ uid: 's10_s', element: 'S', label: 'S', speciesId: 'sp_so4_2minus_aq', moleculeUid: 'mol_so4_10', oxInit: 6, oxFinal: 6 }),
+    makeAtom({ uid: 's10_o1', element: 'O', label: 'O=', speciesId: 'sp_so4_2minus_aq', moleculeUid: 'mol_so4_10', lpInit: 2, lpFinal: 2, oxInit: -2, oxFinal: -2 }),
+    makeAtom({ uid: 's10_o2', element: 'O', label: 'O=', speciesId: 'sp_so4_2minus_aq', moleculeUid: 'mol_so4_10', lpInit: 2, lpFinal: 2, oxInit: -2, oxFinal: -2 }),
+    makeAtom({ uid: 's10_o3', element: 'O', label: 'O⁻', speciesId: 'sp_so4_2minus_aq', moleculeUid: 'mol_so4_10', initCharge: -1, finalCharge: 0, lpInit: 3, lpFinal: 3, oxInit: -2, oxFinal: -2 }),
+    makeAtom({ uid: 's10_o4', element: 'O', label: 'O⁻', speciesId: 'sp_so4_2minus_aq', moleculeUid: 'mol_so4_10', initCharge: -1, finalCharge: 0, lpInit: 3, lpFinal: 3, oxInit: -2, oxFinal: -2 }),
+  ];
+
+  const bonds: SimBondEdge[] = [
+    { bond_uid: 'b10_so1', atom_uid_a: 's10_s', atom_uid_b: 's10_o1', initial_order: 2, final_order: 2, change_state: 'UNCHANGED' },
+    { bond_uid: 'b10_so2', atom_uid_a: 's10_s', atom_uid_b: 's10_o2', initial_order: 2, final_order: 2, change_state: 'UNCHANGED' },
+    { bond_uid: 'b10_so3', atom_uid_a: 's10_s', atom_uid_b: 's10_o3', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b10_so4', atom_uid_a: 's10_s', atom_uid_b: 's10_o4', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b10_ba_o3', atom_uid_a: 'ba10_ba', atom_uid_b: 's10_o3', initial_order: 0, final_order: 1, change_state: 'IONIC_ASSOCIATION' },
+    { bond_uid: 'b10_ba_o4', atom_uid_a: 'ba10_ba', atom_uid_b: 's10_o4', initial_order: 0, final_order: 1, change_state: 'IONIC_ASSOCIATION' },
+  ];
+  attachPartialCharges(atoms, bonds);
+
+  const molecules: SimMoleculeGroup[] = [
+    { group_uid: 'mol_ba10', species_id: 'sp_ba_2plus_aq', species_name: 'Barium(2+) ion', formula: 'Ba²⁺(aq)', role: 'Reactant', phase: 'aq', formal_charge: 2, atom_uids: ['ba10_ba'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Divalent Ba²⁺ cation (ChEBI:32594).', active_phase: 'reactants', equation_term_key: 'Ba^2+' },
+    { group_uid: 'mol_so4_10', species_id: 'sp_so4_2minus_aq', species_name: 'Sulfate ion', formula: 'SO₄²⁻(aq)', role: 'Reactant', phase: 'aq', formal_charge: -2, atom_uids: ['s10_s', 's10_o1', 's10_o2', 's10_o3', 's10_o4'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Tetrahedral SO₄²⁻ topology (ChEBI:16189).', active_phase: 'reactants', equation_term_key: 'SO4^2-' },
+    { group_uid: 'mol_baso4', species_id: 'sp_baso4_s', species_name: 'Barium sulfate', formula: 'BaSO₄(s)', role: 'Product', phase: 's', formal_charge: 0, atom_uids: ['ba10_ba', 's10_s', 's10_o1', 's10_o2', 's10_o3', 's10_o4'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Representative ionic crystal pair for solid BaSO₄(s).', active_phase: 'products', equation_term_key: 'BaSO4' },
+  ];
+
+  const p1: Record<string, Vec3> = {
+    ba10_ba: { x: -120, y: 0, z: 8 },
+    s10_s: { x: 105, y: 0, z: -6 },
+    s10_o1: { x: 144, y: -32, z: -14 },
+    s10_o2: { x: 144, y: 32, z: 4 },
+    s10_o3: { x: 66, y: -26, z: 4 },
+    s10_o4: { x: 66, y: 26, z: -12 },
+  };
+  const p2: Record<string, Vec3> = {
+    ba10_ba: { x: -58, y: 0, z: 4 },
+    s10_s: { x: 46, y: 0, z: -4 },
+    s10_o1: { x: 86, y: -32, z: -12 },
+    s10_o2: { x: 86, y: 32, z: 4 },
+    s10_o3: { x: 8, y: -26, z: 4 },
+    s10_o4: { x: 8, y: 26, z: -12 },
+  };
+  const p3: Record<string, Vec3> = {
+    ba10_ba: { x: -46, y: 24, z: 2 },
+    s10_s: { x: 40, y: 24, z: -2 },
+    s10_o1: { x: 80, y: -8, z: -10 },
+    s10_o2: { x: 80, y: 56, z: 6 },
+    s10_o3: { x: 2, y: -2, z: 6 },
+    s10_o4: { x: 2, y: 50, z: -10 },
+  };
+  const p4: Record<string, Vec3> = {
+    ba10_ba: { x: -46, y: 68, z: 2 },
+    s10_s: { x: 40, y: 68, z: -2 },
+    s10_o1: { x: 80, y: 36, z: -10 },
+    s10_o2: { x: 80, y: 100, z: 6 },
+    s10_o3: { x: 2, y: 42, z: 6 },
+    s10_o4: { x: 2, y: 94, z: -10 },
+  };
+
+  const stages: SimStageDefinition[] = [
+    {
+      stage_index: 0,
+      stage_code: 'STATE 01',
+      title: 'Colorless Ba²⁺(aq) & Sulfate Ion Mixture',
+      subtitle: 'Hydrated Ba²⁺(+2) and tetrahedral SO₄²⁻(−2)',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0,
+      t_end: 0.25,
+      description: 'Colorless aqueous Ba²⁺(+2) and SO₄²⁻(−2) ions remain hydrated prior to ionic lattice association.',
+      highlighted_reactant_species_ids: ['sp_ba_2plus_aq', 'sp_so4_2minus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Ba^2+', 'SO4^2-'],
+      atom_positions_start: p1,
+      atom_positions_end: p1,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {}),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['6 conserved atoms (1 Ba, 1 S, 4 O), net charge +2 + (−2) = 0.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless aqueous ions', is_colorless: true, gas_bubbles_intensity: 0, precipitate_intensity: 0, precipitate_formula: 'BaSO₄(s)', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.4, solvent_behavior: 'hydrating_ions' },
+    },
+    {
+      stage_index: 1,
+      stage_code: 'STATE 02',
+      title: 'Divalent Electrostatic Attraction',
+      subtitle: 'High +2/−2 lattice energy drives rapid ion pairing',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.25,
+      t_end: 0.52,
+      description: 'Doubly charged Ba²⁺ and SO₄²⁻ ions attract strongly, shedding hydration shells as they pair.',
+      highlighted_reactant_species_ids: ['sp_ba_2plus_aq', 'sp_so4_2minus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Ba^2+', 'SO4^2-'],
+      atom_positions_start: p1,
+      atom_positions_end: p2,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b10_ba_o3: { vs: false, ve: true, os: 0, oe: 1, hl: 'IONIC_ASSOCIATION' },
+        b10_ba_o4: { vs: false, ve: true, os: 0, oe: 1, hl: 'IONIC_ASSOCIATION' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Exceeding Ksp = 1.08×10⁻¹⁰ triggers immediate nucleation.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.05], solution_color_name: 'Faint white turbidity', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0.35, precipitate_formula: 'BaSO₄(s)', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.1, solvent_behavior: 'solvation_shell' },
+    },
+    {
+      stage_index: 2,
+      stage_code: 'STATE 03',
+      title: 'BaSO₄ Crystal Lattice Nucleation',
+      subtitle: 'Acid-insoluble sulfate lattice assembly',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.52,
+      t_end: 0.78,
+      description: 'Ba²⁺ associates with the anionic sulfate oxygens (S stays +6, Ba stays +2), nucleating dense white BaSO₄(s).',
+      highlighted_reactant_species_ids: ['sp_ba_2plus_aq', 'sp_so4_2minus_aq'],
+      highlighted_product_species_ids: ['sp_baso4_s'],
+      highlighted_equation_terms: ['Ba^2+', 'SO4^2-', 'BaSO4'],
+      atom_positions_start: p2,
+      atom_positions_end: p3,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b10_ba_o3: { vs: true, ve: true, os: 1, oe: 1, hl: 'IONIC_ASSOCIATION' },
+        b10_ba_o4: { vs: true, ve: true, os: 1, oe: 1, hl: 'IONIC_ASSOCIATION' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Non-redox ionic association (Ba +2, S +6, O −2).'],
+      physical_effects: { solution_rgba: [226, 232, 240, 0.08], solution_color_name: 'Cloudy white BaSO₄(s) suspension', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0.75, precipitate_formula: 'BaSO₄(s)', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0, solvent_behavior: 'none' },
+    },
+    {
+      stage_index: 3,
+      stage_code: 'STATE 04',
+      title: 'Dense White BaSO₄(s) Settling',
+      subtitle: 'Insoluble in dilute HCl / HNO₃',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0.78,
+      t_end: 1.0,
+      description: 'Heavy white BaSO₄(s) crystals settle rapidly to the bottom of the beaker.',
+      highlighted_reactant_species_ids: [],
+      highlighted_product_species_ids: ['sp_baso4_s'],
+      highlighted_equation_terms: ['BaSO4'],
+      atom_positions_start: p3,
+      atom_positions_end: p4,
+      atom_charges_start: mapCharges(atoms, {}, true),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}, true),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b10_ba_o3: { vs: true, ve: true, os: 1, oe: 1, hl: 'IONIC_ASSOCIATION' },
+        b10_ba_o4: { vs: true, ve: true, os: 1, oe: 1, hl: 'IONIC_ASSOCIATION' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['White crystalline BaSO₄(s) formed; net charge = 0.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.05], solution_color_name: 'Clear solution + dense white BaSO₄(s) crystals', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 1.0, precipitate_formula: 'BaSO₄(s)', metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0, solvent_behavior: 'none' },
+    },
+  ];
+
+  const primaryEq = hydrated.equations[0] ?? null;
+  return {
+    reaction_id: hydrated.reaction.id,
+    reaction: hydrated.reaction,
+    hydrated,
+    primary_equation: primaryEq,
+    completeness: {
+      ready: true,
+      validation_status: hydrated.reaction.validation_status,
+      has_reactants: true,
+      has_products: true,
+      has_equation: Boolean(primaryEq),
+      has_structures_or_species: true,
+      has_observations: true,
+      has_conditions: true,
+      mechanism_available: false,
+      warnings: ['Crystal nucleation sequence is illustrative; Ksp and stoichiometry are reference values.'],
+      errors: [],
+    },
+    atoms,
+    bonds,
+    molecules,
+    stages,
+    conservation: computeConservationAudit(atoms, hydrated),
+    has_verified_mechanism: false,
+    overall_representation_status: 'ILLUSTRATIVE',
+    sequence_note: 'Conceptual 4-stage analytical sulfate precipitation producing white BaSO₄(s).',
+  };
+}
+
+function compileSeed11ZnAcidGas(hydrated: HydratedReactionRecord): CompiledReactionSimulation {
+  // Zn(s) + 2 H+ -> Zn^2+ + H2(g) (5 atoms: 1 reactive Zn + 2 spectator lattice Zn + 2 H; net charge +2)
+  const atoms: SimAtomNode[] = [
+    makeAtom({ uid: 'zn_lat1', element: 'Zn', label: 'Zn(s)', speciesId: 'sp_zn_s', moleculeUid: 'mol_zn_lat', initCharge: 0, finalCharge: 0, oxInit: 0, oxFinal: 0, roleTag: 'lattice' }),
+    makeAtom({ uid: 'zn_act', element: 'Zn', label: 'Zn*', speciesId: 'sp_zn_s', moleculeUid: 'mol_zn_lat', initCharge: 0, finalCharge: 2, oxInit: 0, oxFinal: 2 }),
+    makeAtom({ uid: 'zn_lat2', element: 'Zn', label: 'Zn(s)', speciesId: 'sp_zn_s', moleculeUid: 'mol_zn_lat', initCharge: 0, finalCharge: 0, oxInit: 0, oxFinal: 0, roleTag: 'lattice' }),
+    makeAtom({ uid: 'h11_a', element: 'H', label: 'H₁', speciesId: 'sp_h_plus_aq', moleculeUid: 'mol_h11_1', initCharge: 1, finalCharge: 0, oxInit: 1, oxFinal: 0 }),
+    makeAtom({ uid: 'h11_b', element: 'H', label: 'H₂', speciesId: 'sp_h_plus_aq', moleculeUid: 'mol_h11_2', initCharge: 1, finalCharge: 0, oxInit: 1, oxFinal: 0 }),
+  ];
+
+  const bonds: SimBondEdge[] = [
+    { bond_uid: 'b11_zn_1', atom_uid_a: 'zn_lat1', atom_uid_b: 'zn_act', initial_order: 1, final_order: 0, change_state: 'BREAKING' },
+    { bond_uid: 'b11_zn_2', atom_uid_a: 'zn_act', atom_uid_b: 'zn_lat2', initial_order: 1, final_order: 0, change_state: 'BREAKING' },
+    { bond_uid: 'b11_zn_lat', atom_uid_a: 'zn_lat1', atom_uid_b: 'zn_lat2', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b11_hh', atom_uid_a: 'h11_a', atom_uid_b: 'h11_b', initial_order: 0, final_order: 1, change_state: 'FORMING' },
+  ];
+  attachPartialCharges(atoms, bonds);
+
+  const molecules: SimMoleculeGroup[] = [
+    { group_uid: 'mol_zn_lat', species_id: 'sp_zn_s', species_name: 'Zinc metal lattice', formula: 'Zn(s)', role: 'Reactant', phase: 's', formal_charge: 0, atom_uids: ['zn_lat1', 'zn_act', 'zn_lat2'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Conceptual metallic zinc surface cluster.', active_phase: 'reactants', equation_term_key: 'Zn' },
+    { group_uid: 'mol_h11_1', species_id: 'sp_h_plus_aq', species_name: 'Hydrogen ion 1', formula: 'H⁺(aq)', role: 'Reactant', phase: 'aq', formal_charge: 1, atom_uids: ['h11_a'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Aqueous proton 1 (ChEBI:15378).', active_phase: 'reactants', equation_term_key: 'H+' },
+    { group_uid: 'mol_h11_2', species_id: 'sp_h_plus_aq', species_name: 'Hydrogen ion 2', formula: 'H⁺(aq)', role: 'Reactant', phase: 'aq', formal_charge: 1, atom_uids: ['h11_b'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Aqueous proton 2 (ChEBI:15378).', active_phase: 'reactants', equation_term_key: 'H+' },
+    { group_uid: 'mol_zn2', species_id: 'sp_zn_2plus_aq', species_name: 'Zinc(2+) ion', formula: 'Zn²⁺(aq)', role: 'Product', phase: 'aq', formal_charge: 2, atom_uids: ['zn_act'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Colorless dissolved Zn²⁺(aq) ion (ChEBI:29105).', active_phase: 'products', equation_term_key: 'Zn^2+' },
+    { group_uid: 'mol_h2_11', species_id: 'sp_h2_g', species_name: 'Hydrogen gas', formula: 'H₂(g)', role: 'Product', phase: 'g', formal_charge: 0, atom_uids: ['h11_a', 'h11_b'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Diatomic H₂ topology (ChEBI:18276).', active_phase: 'products', equation_term_key: 'H2' },
+  ];
+
+  const p1: Record<string, Vec3> = {
+    zn_lat1: { x: -136, y: 78, z: -12 },
+    zn_act: { x: -84, y: 70, z: 0 },
+    zn_lat2: { x: -32, y: 78, z: 12 },
+    h11_a: { x: 105, y: -32, z: 6 },
+    h11_b: { x: 145, y: 12, z: -6 },
+  };
+  const p2: Record<string, Vec3> = {
+    zn_lat1: { x: -126, y: 74, z: -12 },
+    zn_act: { x: -74, y: 64, z: 0 },
+    zn_lat2: { x: -22, y: 74, z: 12 },
+    h11_a: { x: -32, y: 20, z: 4 },
+    h11_b: { x: -8, y: 20, z: -4 },
+  };
+  const p3: Record<string, Vec3> = {
+    zn_lat1: { x: -126, y: 74, z: -12 },
+    zn_act: { x: -74, y: 28, z: 4 },
+    zn_lat2: { x: -22, y: 74, z: 12 },
+    h11_a: { x: 56, y: -12, z: 6 },
+    h11_b: { x: 96, y: -12, z: -4 },
+  };
+  const p4: Record<string, Vec3> = {
+    zn_lat1: { x: -126, y: 74, z: -12 },
+    zn_act: { x: -78, y: -18, z: 8 },
+    zn_lat2: { x: -22, y: 74, z: 12 },
+    h11_a: { x: 64, y: -88, z: 8 },
+    h11_b: { x: 102, y: -88, z: -4 },
+  };
+
+  const stages: SimStageDefinition[] = [
+    {
+      stage_index: 0,
+      stage_code: 'STATE 01',
+      title: 'Metallic Zn(s) & Dilute Acid (2 H⁺)',
+      subtitle: 'E°(Zn²⁺/Zn) = −0.76 V < E°(2H⁺/H₂) = 0.00 V',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0,
+      t_end: 0.18,
+      description: 'Solid metallic zinc (oxidation state 0) is immersed in an acidic colorless solution containing hydrated H⁺(+1) ions.',
+      highlighted_reactant_species_ids: ['sp_zn_s', 'sp_h_plus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Zn', 'H+'],
+      atom_positions_start: p1,
+      atom_positions_end: p1,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {}),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Zn(0) + 2 H⁺(+1); conserved net charge = +2.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless acidic solution + metallic Zn(s)', is_colorless: true, gas_bubbles_intensity: 0, gas_formula: 'H₂(g)', precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0, solvent_behavior: 'hydrating_ions', implied_ph: 1.2 },
+    },
+    {
+      stage_index: 1,
+      stage_code: 'STATE 02',
+      title: 'Proton Collision & 2e⁻ Transfer at Zn Surface',
+      subtitle: 'Zn(0) → Zn²⁺(+2) + 2e⁻; 2H⁺(+1) + 2e⁻ → 2H•',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.18,
+      t_end: 0.45,
+      description: 'Two aqueous protons collide with a surface Zn* atom and accept 2 electrons directly from metallic zinc.',
+      highlighted_reactant_species_ids: ['sp_zn_s', 'sp_h_plus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Zn', 'H+'],
+      atom_positions_start: p1,
+      atom_positions_end: p2,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b11_zn_1: { vs: true, ve: true, os: 1, oe: 1, hl: 'BREAKING' },
+        b11_zn_2: { vs: true, ve: true, os: 1, oe: 1, hl: 'BREAKING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [
+        { id: 'et_zn_h1', from_atom_uid: 'zn_act', to_atom_uid: 'h11_a', electron_count: 1, label: '1e⁻' },
+        { id: 'et_zn_h2', from_atom_uid: 'zn_act', to_atom_uid: 'h11_b', electron_count: 1, label: '1e⁻' },
+      ],
+      chemical_events: ['Interfacial 2e⁻ transfer: ΔE° = +0.76 V.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless reacting acid interface', is_colorless: true, gas_bubbles_intensity: 0.25, gas_formula: 'H₂(g)', precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.3, dissolution_intensity: 0.3, solvent_behavior: 'solvation_shell', implied_ph: 1.8 },
+    },
+    {
+      stage_index: 2,
+      stage_code: 'STATE 03',
+      title: 'Zn²⁺ Dissolution & H–H Bond Formation',
+      subtitle: 'Oxidized Zn²⁺ detaches while H–H covalent bond forms',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.45,
+      t_end: 0.72,
+      description: 'Oxidized Zn²⁺ dissolves into the colorless solution while the two reduced hydrogen atoms pair into a neutral H₂ molecule.',
+      highlighted_reactant_species_ids: ['sp_zn_s', 'sp_h_plus_aq'],
+      highlighted_product_species_ids: ['sp_zn_2plus_aq', 'sp_h2_g'],
+      highlighted_equation_terms: ['Zn', 'H+', 'Zn^2+', 'H2'],
+      atom_positions_start: p2,
+      atom_positions_end: p3,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b11_zn_1: { vs: true, ve: false, os: 1, oe: 0, hl: 'BREAKING' },
+        b11_zn_2: { vs: true, ve: false, os: 1, oe: 0, hl: 'BREAKING' },
+        b11_hh: { vs: false, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Zn oxidized 0 → +2; H reduced +1 → 0 forming H₂(g).'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless Zn²⁺(aq) with rising H₂(g) bubbles', is_colorless: true, gas_bubbles_intensity: 0.75, gas_formula: 'H₂(g)', precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.65, dissolution_intensity: 0.75, solvent_behavior: 'hydrating_ions', implied_ph: 3.1 },
+    },
+    {
+      stage_index: 3,
+      stage_code: 'STATE 04',
+      title: 'Vigorous H₂(g) Gas Evolution & Exothermic Heat',
+      subtitle: 'Colorless Zn²⁺(aq) solution + escaping H₂(g) bubbles',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0.72,
+      t_end: 1.0,
+      description: 'Colorless H₂(g) gas escapes upward continuously while Zn(s) dissolves into colorless hydrated Zn²⁺(aq) with noticeable warming.',
+      highlighted_reactant_species_ids: [],
+      highlighted_product_species_ids: ['sp_zn_2plus_aq', 'sp_h2_g'],
+      highlighted_equation_terms: ['Zn^2+', 'H2'],
+      atom_positions_start: p3,
+      atom_positions_end: p4,
+      atom_charges_start: mapCharges(atoms, {}, true),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}, true),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b11_zn_1: { vs: false, ve: false, os: 0, oe: 0, hl: 'UNCHANGED' },
+        b11_zn_2: { vs: false, ve: false, os: 0, oe: 0, hl: 'UNCHANGED' },
+        b11_hh: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Redox complete: Zn²⁺(aq) + H₂(g); conserved net charge = +2.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless Zn²⁺(aq) + vigorous H₂(g) gas evolution', is_colorless: true, gas_bubbles_intensity: 1.0, gas_formula: 'H₂(g)', precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.75, dissolution_intensity: 1.0, solvent_behavior: 'hydrating_ions', implied_ph: 4.8 },
+    },
+  ];
+
+  const primaryEq = hydrated.equations[0] ?? null;
+  return {
+    reaction_id: hydrated.reaction.id,
+    reaction: hydrated.reaction,
+    hydrated,
+    primary_equation: primaryEq,
+    completeness: {
+      ready: true,
+      validation_status: hydrated.reaction.validation_status,
+      has_reactants: true,
+      has_products: true,
+      has_equation: Boolean(primaryEq),
+      has_structures_or_species: true,
+      has_observations: true,
+      has_conditions: true,
+      mechanism_available: false,
+      warnings: ['Metal–acid electron-transfer steps are conceptual; ΔE° and stoichiometry are reference values.'],
+      errors: [],
+    },
+    atoms,
+    bonds,
+    molecules,
+    stages,
+    conservation: computeConservationAudit(atoms, hydrated),
+    has_verified_mechanism: false,
+    overall_representation_status: 'ILLUSTRATIVE',
+    sequence_note: 'Conceptual 4-stage metal–acid redox displacement with 2e⁻ transfer & H₂(g) gas evolution.',
+  };
+}
+
+function compileSeed12HalogenRedox(hydrated: HydratedReactionRecord): CompiledReactionSimulation {
+  // Cl2 + 2 Br- -> 2 Cl- + Br2 (4 conserved atoms: 2 Cl, 2 Br; net charge -2 -> -2)
+  const atoms: SimAtomNode[] = [
+    makeAtom({ uid: 'cl12_1', element: 'Cl', label: 'Cl₁', speciesId: 'sp_cl2_aq', moleculeUid: 'mol_cl2_12', initCharge: 0, finalCharge: -1, lpInit: 3, lpFinal: 4, oxInit: 0, oxFinal: -1 }),
+    makeAtom({ uid: 'cl12_2', element: 'Cl', label: 'Cl₂', speciesId: 'sp_cl2_aq', moleculeUid: 'mol_cl2_12', initCharge: 0, finalCharge: -1, lpInit: 3, lpFinal: 4, oxInit: 0, oxFinal: -1 }),
+    makeAtom({ uid: 'br12_1', element: 'Br', label: 'Br₁', speciesId: 'sp_br_minus_aq', moleculeUid: 'mol_br_1', initCharge: -1, finalCharge: 0, lpInit: 4, lpFinal: 3, oxInit: -1, oxFinal: 0 }),
+    makeAtom({ uid: 'br12_2', element: 'Br', label: 'Br₂', speciesId: 'sp_br_minus_aq', moleculeUid: 'mol_br_2', initCharge: -1, finalCharge: 0, lpInit: 4, lpFinal: 3, oxInit: -1, oxFinal: 0 }),
+  ];
+
+  const bonds: SimBondEdge[] = [
+    { bond_uid: 'b12_clcl', atom_uid_a: 'cl12_1', atom_uid_b: 'cl12_2', initial_order: 1, final_order: 0, change_state: 'BREAKING' },
+    { bond_uid: 'b12_brbr', atom_uid_a: 'br12_1', atom_uid_b: 'br12_2', initial_order: 0, final_order: 1, change_state: 'FORMING' },
+  ];
+  attachPartialCharges(atoms, bonds);
+
+  const molecules: SimMoleculeGroup[] = [
+    { group_uid: 'mol_cl2_12', species_id: 'sp_cl2_aq', species_name: 'Chlorine', formula: 'Cl₂(aq)', role: 'Reactant', phase: 'aq', formal_charge: 0, atom_uids: ['cl12_1', 'cl12_2'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Diatomic Cl₂ topology (ChEBI:29311).', active_phase: 'reactants', equation_term_key: 'Cl2' },
+    { group_uid: 'mol_br_1', species_id: 'sp_br_minus_aq', species_name: 'Bromide ion 1', formula: 'Br⁻(aq)', role: 'Reactant', phase: 'aq', formal_charge: -1, atom_uids: ['br12_1'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Monoatomic halide anion (ChEBI:15858).', active_phase: 'reactants', equation_term_key: 'Br-' },
+    { group_uid: 'mol_br_2', species_id: 'sp_br_minus_aq', species_name: 'Bromide ion 2', formula: 'Br⁻(aq)', role: 'Reactant', phase: 'aq', formal_charge: -1, atom_uids: ['br12_2'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Monoatomic halide anion (ChEBI:15858).', active_phase: 'reactants', equation_term_key: 'Br-' },
+    { group_uid: 'mol_cl12_p1', species_id: 'sp_cl_minus_aq', species_name: 'Chloride ion 1', formula: 'Cl⁻(aq)', role: 'Product', phase: 'aq', formal_charge: -1, atom_uids: ['cl12_1'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Reduced Cl⁻ anion (ChEBI:17996).', active_phase: 'products', equation_term_key: 'Cl-' },
+    { group_uid: 'mol_cl12_p2', species_id: 'sp_cl_minus_aq', species_name: 'Chloride ion 2', formula: 'Cl⁻(aq)', role: 'Product', phase: 'aq', formal_charge: -1, atom_uids: ['cl12_2'], coordinate_method: 'CONCEPTUAL_ION_OR_LATTICE', coordinate_note: 'Reduced Cl⁻ anion (ChEBI:17996).', active_phase: 'products', equation_term_key: 'Cl-' },
+    { group_uid: 'mol_br2_p', species_id: 'sp_br2_aq', species_name: 'Bromine', formula: 'Br₂(aq)', role: 'Product', phase: 'aq', formal_charge: 0, atom_uids: ['br12_1', 'br12_2'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Diatomic Br₂ topology (ChEBI:29229).', active_phase: 'products', equation_term_key: 'Br2' },
+  ];
+
+  const p1: Record<string, Vec3> = {
+    cl12_1: { x: -120, y: -24, z: 6 },
+    cl12_2: { x: -120, y: 24, z: -6 },
+    br12_1: { x: 112, y: -44, z: 8 },
+    br12_2: { x: 112, y: 44, z: -8 },
+  };
+  const p2: Record<string, Vec3> = {
+    cl12_1: { x: -56, y: -26, z: 6 },
+    cl12_2: { x: -56, y: 26, z: -6 },
+    br12_1: { x: 56, y: -32, z: 6 },
+    br12_2: { x: 56, y: 32, z: -6 },
+  };
+  const p3: Record<string, Vec3> = {
+    cl12_1: { x: -96, y: -50, z: 10 },
+    cl12_2: { x: -96, y: 50, z: -10 },
+    br12_1: { x: 76, y: -24, z: 6 },
+    br12_2: { x: 76, y: 24, z: -6 },
+  };
+  const p4: Record<string, Vec3> = {
+    cl12_1: { x: -135, y: -62, z: 14 },
+    cl12_2: { x: -135, y: 62, z: -14 },
+    br12_1: { x: 105, y: -26, z: 6 },
+    br12_2: { x: 105, y: 26, z: -6 },
+  };
+
+  const stages: SimStageDefinition[] = [
+    {
+      stage_index: 0,
+      stage_code: 'STATE 01',
+      title: 'Aqueous Chlorine & Bromide Mixture',
+      subtitle: 'Pale yellow-green Cl₂(aq) + colorless 2 Br⁻(aq)',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0,
+      t_end: 0.2,
+      description: 'Strong oxidizer Cl₂(0) and colorless Br⁻(−1) anions are suspended in aqueous solution (ΔE° = +0.29 V).',
+      highlighted_reactant_species_ids: ['sp_cl2_aq', 'sp_br_minus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Cl2', 'Br-'],
+      atom_positions_start: p1,
+      atom_positions_end: p1,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {}),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['4 conserved atoms (2 Cl, 2 Br); net charge = −2.'],
+      physical_effects: { solution_rgba: [217, 249, 157, 0.14], solution_color_name: 'Pale yellow-green Cl₂(aq)', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.3, solvent_behavior: 'hydrating_ions' },
+    },
+    {
+      stage_index: 1,
+      stage_code: 'STATE 02',
+      title: 'Halogen Encounter & 2e⁻ Electron Transfer',
+      subtitle: '2 Br⁻(−1) transfer 2e⁻ to Cl₂(0)',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.2,
+      t_end: 0.45,
+      description: 'Two bromide ions donate 1 electron each to Cl₂. Cl(0) reduces toward −1 while Br(−1) oxidizes toward 0.',
+      highlighted_reactant_species_ids: ['sp_cl2_aq', 'sp_br_minus_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['Cl2', 'Br-'],
+      atom_positions_start: p1,
+      atom_positions_end: p2,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b12_clcl: { vs: true, ve: true, os: 1, oe: 1, hl: 'BREAKING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [
+        { id: 'et_br_cl1', from_atom_uid: 'br12_1', to_atom_uid: 'cl12_1', electron_count: 1, label: '1e⁻' },
+        { id: 'et_br_cl2', from_atom_uid: 'br12_2', to_atom_uid: 'cl12_2', electron_count: 1, label: '1e⁻' },
+      ],
+      chemical_events: ['2e⁻ redox transfer: Cl₂ stronger oxidizer than Br₂.'],
+      physical_effects: { solution_rgba: [245, 158, 11, 0.18], solution_color_name: 'Pale amber transition', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.2, dissolution_intensity: 0.2, solvent_behavior: 'solvation_shell' },
+    },
+    {
+      stage_index: 2,
+      stage_code: 'STATE 03',
+      title: 'Cl–Cl Cleavage & Br–Br Bond Formation',
+      subtitle: 'Oxidation state shifts: Cl(0 → −1), Br(−1 → 0)',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.45,
+      t_end: 0.72,
+      description: 'The Cl–Cl bond breaks yielding two hydrated Cl⁻(−1) anions while the two oxidized Br atoms covalently pair into Br₂(aq).',
+      highlighted_reactant_species_ids: ['sp_cl2_aq', 'sp_br_minus_aq'],
+      highlighted_product_species_ids: ['sp_cl_minus_aq', 'sp_br2_aq'],
+      highlighted_equation_terms: ['Cl2', 'Br-', 'Cl-', 'Br2'],
+      atom_positions_start: p2,
+      atom_positions_end: p3,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b12_clcl: { vs: true, ve: false, os: 1, oe: 0, hl: 'BREAKING' },
+        b12_brbr: { vs: false, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Cl₂ reduced to 2 Cl⁻; 2 Br⁻ oxidized to Br₂.'],
+      physical_effects: { solution_rgba: [217, 119, 6, 0.28], solution_color_name: 'Developing orange-brown Br₂(aq)', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.2, dissolution_intensity: 0.2, solvent_behavior: 'hydrating_ions' },
+    },
+    {
+      stage_index: 3,
+      stage_code: 'STATE 04',
+      title: 'Amber Orange-Brown Br₂(aq) & 2 Cl⁻(aq)',
+      subtitle: 'Halogen displacement complete (ΔE° = +0.29 V)',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0.72,
+      t_end: 1.0,
+      description: 'The aqueous medium turns rich amber orange-brown due to dissolved Br₂(aq) alongside colorless Cl⁻(aq) ions.',
+      highlighted_reactant_species_ids: [],
+      highlighted_product_species_ids: ['sp_cl_minus_aq', 'sp_br2_aq'],
+      highlighted_equation_terms: ['Cl-', 'Br2'],
+      atom_positions_start: p3,
+      atom_positions_end: p4,
+      atom_charges_start: mapCharges(atoms, {}, true),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}, true),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b12_clcl: { vs: false, ve: false, os: 0, oe: 0, hl: 'UNCHANGED' },
+        b12_brbr: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['2 Cl⁻(aq) + Br₂(aq) formed; net charge strictly −2.'],
+      physical_effects: { solution_rgba: [217, 119, 6, 0.34], solution_color_name: 'Amber orange-brown Br₂(aq)', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.2, solvent_behavior: 'hydrating_ions' },
+    },
+  ];
+
+  const primaryEq = hydrated.equations[0] ?? null;
+  return {
+    reaction_id: hydrated.reaction.id,
+    reaction: hydrated.reaction,
+    hydrated,
+    primary_equation: primaryEq,
+    completeness: {
+      ready: true,
+      validation_status: hydrated.reaction.validation_status,
+      has_reactants: true,
+      has_products: true,
+      has_equation: Boolean(primaryEq),
+      has_structures_or_species: true,
+      has_observations: true,
+      has_conditions: true,
+      mechanism_available: false,
+      warnings: ['Electron transfer trajectory is conceptual; halogen reduction potentials are reference data.'],
+      errors: [],
+    },
+    atoms,
+    bonds,
+    molecules,
+    stages,
+    conservation: computeConservationAudit(atoms, hydrated),
+    has_verified_mechanism: false,
+    overall_representation_status: 'ILLUSTRATIVE',
+    sequence_note: 'Conceptual 4-stage halogen displacement showing Cl₂ → 2 Cl⁻ / 2 Br⁻ → Br₂ & amber Br₂(aq) color shift.',
+  };
+}
+
+function compileSeed13EtheneBromination(hydrated: HydratedReactionRecord): CompiledReactionSimulation {
+  // C2H4 + Br2 -> C2H4Br2 (8 conserved atoms: 2 C, 4 H, 2 Br; net charge 0 -> 0)
+  const atoms: SimAtomNode[] = [
+    makeAtom({ uid: 'et13_c1', element: 'C', label: 'C₁', speciesId: 'sp_c2h4_g', moleculeUid: 'mol_c2h4', oxInit: -2, oxFinal: -1 }),
+    makeAtom({ uid: 'et13_c2', element: 'C', label: 'C₂', speciesId: 'sp_c2h4_g', moleculeUid: 'mol_c2h4', oxInit: -2, oxFinal: -1 }),
+    makeAtom({ uid: 'et13_h1', element: 'H', label: 'H', speciesId: 'sp_c2h4_g', moleculeUid: 'mol_c2h4', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'et13_h2', element: 'H', label: 'H', speciesId: 'sp_c2h4_g', moleculeUid: 'mol_c2h4', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'et13_h3', element: 'H', label: 'H', speciesId: 'sp_c2h4_g', moleculeUid: 'mol_c2h4', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'et13_h4', element: 'H', label: 'H', speciesId: 'sp_c2h4_g', moleculeUid: 'mol_c2h4', oxInit: 1, oxFinal: 1 }),
+    makeAtom({ uid: 'br13_1', element: 'Br', label: 'Br₁', speciesId: 'sp_br2_aq', moleculeUid: 'mol_br2_13', lpInit: 3, lpFinal: 3, oxInit: 0, oxFinal: -1 }),
+    makeAtom({ uid: 'br13_2', element: 'Br', label: 'Br₂', speciesId: 'sp_br2_aq', moleculeUid: 'mol_br2_13', lpInit: 3, lpFinal: 3, oxInit: 0, oxFinal: -1 }),
+  ];
+
+  const bonds: SimBondEdge[] = [
+    { bond_uid: 'b13_cc', atom_uid_a: 'et13_c1', atom_uid_b: 'et13_c2', initial_order: 2, final_order: 1, change_state: 'ORDER_DECREASE' },
+    { bond_uid: 'b13_ch1', atom_uid_a: 'et13_c1', atom_uid_b: 'et13_h1', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b13_ch2', atom_uid_a: 'et13_c1', atom_uid_b: 'et13_h2', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b13_ch3', atom_uid_a: 'et13_c2', atom_uid_b: 'et13_h3', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b13_ch4', atom_uid_a: 'et13_c2', atom_uid_b: 'et13_h4', initial_order: 1, final_order: 1, change_state: 'UNCHANGED' },
+    { bond_uid: 'b13_brbr', atom_uid_a: 'br13_1', atom_uid_b: 'br13_2', initial_order: 1, final_order: 0, change_state: 'BREAKING' },
+    { bond_uid: 'b13_cbr1', atom_uid_a: 'et13_c1', atom_uid_b: 'br13_1', initial_order: 0, final_order: 1, change_state: 'FORMING' },
+    { bond_uid: 'b13_cbr2', atom_uid_a: 'et13_c2', atom_uid_b: 'br13_2', initial_order: 0, final_order: 1, change_state: 'FORMING' },
+  ];
+  attachPartialCharges(atoms, bonds);
+
+  const molecules: SimMoleculeGroup[] = [
+    { group_uid: 'mol_c2h4', species_id: 'sp_c2h4_g', species_name: 'Ethene', formula: 'C₂H₄(g)', role: 'Reactant', phase: 'g', formal_charge: 0, atom_uids: ['et13_c1', 'et13_c2', 'et13_h1', 'et13_h2', 'et13_h3', 'et13_h4'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Planar sp² alkene topology (PubChem CID 6325).', active_phase: 'reactants', equation_term_key: 'C2H4' },
+    { group_uid: 'mol_br2_13', species_id: 'sp_br2_aq', species_name: 'Bromine water', formula: 'Br₂(aq)', role: 'Reactant', phase: 'aq', formal_charge: 0, atom_uids: ['br13_1', 'br13_2'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Diatomic Br₂ topology (ChEBI:29229).', active_phase: 'reactants', equation_term_key: 'Br2' },
+    { group_uid: 'mol_c2h4br2', species_id: 'sp_c2h4br2_l', species_name: '1,2-Dibromoethane', formula: 'C₂H₄Br₂(l)', role: 'Product', phase: 'l', formal_charge: 0, atom_uids: ['et13_c1', 'et13_c2', 'et13_h1', 'et13_h2', 'et13_h3', 'et13_h4', 'br13_1', 'br13_2'], coordinate_method: 'COMPUTED_2D_TOPOLOGY', coordinate_note: 'Vicinal dibromoalkane topology (PubChem CID 7839).', active_phase: 'products', equation_term_key: 'C2H4Br2' },
+  ];
+
+  const p1: Record<string, Vec3> = {
+    et13_c1: { x: -102, y: 12, z: 4 },
+    et13_c2: { x: -42, y: 12, z: 4 },
+    et13_h1: { x: -132, y: -20, z: 12 },
+    et13_h2: { x: -132, y: 44, z: -4 },
+    et13_h3: { x: -12, y: -20, z: 12 },
+    et13_h4: { x: -12, y: 44, z: -4 },
+    br13_1: { x: 88, y: -24, z: -8 },
+    br13_2: { x: 148, y: -24, z: 8 },
+  };
+  const p2: Record<string, Vec3> = {
+    et13_c1: { x: -42, y: 22, z: 4 },
+    et13_c2: { x: 18, y: 22, z: 4 },
+    et13_h1: { x: -72, y: -6, z: 12 },
+    et13_h2: { x: -72, y: 54, z: -6 },
+    et13_h3: { x: 48, y: -6, z: 12 },
+    et13_h4: { x: 48, y: 54, z: -6 },
+    br13_1: { x: -42, y: -38, z: -6 },
+    br13_2: { x: 18, y: -38, z: 6 },
+  };
+  const p3: Record<string, Vec3> = {
+    et13_c1: { x: -34, y: 14, z: 4 },
+    et13_c2: { x: 34, y: 14, z: 4 },
+    et13_h1: { x: -64, y: -14, z: 16 },
+    et13_h2: { x: -64, y: 48, z: -10 },
+    et13_h3: { x: 64, y: -14, z: 16 },
+    et13_h4: { x: 64, y: 48, z: -10 },
+    br13_1: { x: -38, y: -46, z: -8 },
+    br13_2: { x: 38, y: 74, z: 10 },
+  };
+  const p4: Record<string, Vec3> = {
+    et13_c1: { x: -36, y: 6, z: 4 },
+    et13_c2: { x: 36, y: 6, z: 4 },
+    et13_h1: { x: -68, y: -22, z: 18 },
+    et13_h2: { x: -68, y: 42, z: -12 },
+    et13_h3: { x: 68, y: -22, z: 18 },
+    et13_h4: { x: 68, y: 42, z: -12 },
+    br13_1: { x: -42, y: -56, z: -12 },
+    br13_2: { x: 42, y: 68, z: 12 },
+  };
+
+  const stages: SimStageDefinition[] = [
+    {
+      stage_index: 0,
+      stage_code: 'STATE 01',
+      title: 'Planar Ethene (C=C) & Orange-Brown Br₂(aq)',
+      subtitle: 'Unsaturated sp² alkene reacts with aqueous bromine water',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0,
+      t_end: 0.2,
+      description: 'Planar ethene (C=C double bond) enters orange-brown aqueous bromine water (Br₂).',
+      highlighted_reactant_species_ids: ['sp_c2h4_g', 'sp_br2_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['C2H4', 'Br2'],
+      atom_positions_start: p1,
+      atom_positions_end: p1,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {}),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['8 conserved atoms (2 C, 4 H, 2 Br); net charge = 0.'],
+      physical_effects: { solution_rgba: [217, 119, 6, 0.34], solution_color_name: 'Orange-brown Br₂(aq)', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0, dissolution_intensity: 0.2, solvent_behavior: 'dispersed' },
+    },
+    {
+      stage_index: 1,
+      stage_code: 'STATE 02',
+      title: 'π-Bond Approach & Br₂ Polarization',
+      subtitle: 'Br–Br aligns across the electron-rich C=C π bond',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.2,
+      t_end: 0.45,
+      description: 'The electron-rich C=C π bond polarizes the approaching Br₂ molecule prior to addition.',
+      highlighted_reactant_species_ids: ['sp_c2h4_g', 'sp_br2_aq'],
+      highlighted_product_species_ids: [],
+      highlighted_equation_terms: ['C2H4', 'Br2'],
+      atom_positions_start: p1,
+      atom_positions_end: p2,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b13_brbr: { vs: true, ve: true, os: 1, oe: 1, hl: 'BREAKING' },
+        b13_cbr1: { vs: false, ve: true, os: 0, oe: 0, hl: 'FORMING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['Alkene C=C π-electron interaction with Br–Br.'],
+      physical_effects: { solution_rgba: [245, 158, 11, 0.24], solution_color_name: 'Fading amber Br₂(aq)', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.25, dissolution_intensity: 0.1, solvent_behavior: 'none' },
+    },
+    {
+      stage_index: 2,
+      stage_code: 'STATE 03',
+      title: 'C=C Bond-Order Decrease (2 → 1) & C–Br Addition',
+      subtitle: 'Br–Br cleaves; twin C–Br σ-bonds form across C–C',
+      representation_status: 'ILLUSTRATIVE',
+      is_conceptual: true,
+      t_start: 0.45,
+      t_end: 0.74,
+      description: 'Conceptual overall addition: C=C reduces to C–C single bond, Br–Br breaks, and Br₁/Br₂ bond to adjacent carbons.',
+      highlighted_reactant_species_ids: ['sp_c2h4_g', 'sp_br2_aq'],
+      highlighted_product_species_ids: ['sp_c2h4br2_l'],
+      highlighted_equation_terms: ['C2H4', 'Br2', 'C2H4Br2'],
+      atom_positions_start: p2,
+      atom_positions_end: p3,
+      atom_charges_start: mapCharges(atoms, {}),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b13_cc: { vs: true, ve: true, os: 2, oe: 1, hl: 'ORDER_DECREASE' },
+        b13_brbr: { vs: true, ve: false, os: 1, oe: 0, hl: 'BREAKING' },
+        b13_cbr1: { vs: true, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+        b13_cbr2: { vs: false, ve: true, os: 0, oe: 1, hl: 'FORMING' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['C=C double bond order decreases 2 → 1; two C–Br σ-bonds form.'],
+      physical_effects: { solution_rgba: [251, 191, 36, 0.12], solution_color_name: 'Rapidly decolorizing solution', is_colorless: false, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.55, dissolution_intensity: 0, solvent_behavior: 'none' },
+    },
+    {
+      stage_index: 3,
+      stage_code: 'STATE 04',
+      title: 'Colorless 1,2-Dibromoethane Product',
+      subtitle: 'Bromine water completely decolorized · Saturated C₂H₄Br₂(l)',
+      representation_status: 'REFERENCE',
+      is_conceptual: true,
+      t_start: 0.74,
+      t_end: 1.0,
+      description: 'Orange-brown Br₂(aq) is completely decolorized as saturated 1,2-dibromoethane (C₂H₄Br₂) forms.',
+      highlighted_reactant_species_ids: [],
+      highlighted_product_species_ids: ['sp_c2h4br2_l'],
+      highlighted_equation_terms: ['C2H4Br2'],
+      atom_positions_start: p3,
+      atom_positions_end: p4,
+      atom_charges_start: mapCharges(atoms, {}, true),
+      atom_charges_end: mapCharges(atoms, {}, true),
+      atom_lone_pairs_start: mapLonePairs(atoms, {}, true),
+      atom_lone_pairs_end: mapLonePairs(atoms, {}, true),
+      bond_states: buildLinearStageBondMap(bonds, {
+        b13_cc: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+        b13_brbr: { vs: false, ve: false, os: 0, oe: 0, hl: 'UNCHANGED' },
+        b13_cbr1: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+        b13_cbr2: { vs: true, ve: true, os: 1, oe: 1, hl: 'UNCHANGED' },
+      }),
+      proton_transfers: [],
+      electron_transfers: [],
+      chemical_events: ['1,2-Dibromoethane C₂H₄Br₂(l) formed; bromine water decolorized.'],
+      physical_effects: { solution_rgba: [186, 230, 253, 0.04], solution_color_name: 'Colorless mixture (Br₂ decolorized)', is_colorless: true, gas_bubbles_intensity: 0, precipitate_intensity: 0, metal_deposit_intensity: 0, exothermic_intensity: 0.35, dissolution_intensity: 0, solvent_behavior: 'none' },
+    },
+  ];
+
+  const primaryEq = hydrated.equations[0] ?? null;
+  return {
+    reaction_id: hydrated.reaction.id,
+    reaction: hydrated.reaction,
+    hydrated,
+    primary_equation: primaryEq,
+    completeness: {
+      ready: true,
+      validation_status: hydrated.reaction.validation_status,
+      has_reactants: true,
+      has_products: true,
+      has_equation: Boolean(primaryEq),
+      has_structures_or_species: true,
+      has_observations: true,
+      has_conditions: true,
+      mechanism_available: false,
+      warnings: ['Cyclic bromonium intermediate is omitted because Part 01 mechanism_availability = NOT_PROVIDED; overall C=C → C–C + 2 C–Br addition is shown.'],
+      errors: [],
+    },
+    atoms,
+    bonds,
+    molecules,
+    stages,
+    conservation: computeConservationAudit(atoms, hydrated),
+    has_verified_mechanism: false,
+    overall_representation_status: 'ILLUSTRATIVE',
+    sequence_note: 'Conceptual 4-stage alkene electrophilic addition showing C=C bond order decrease (2→1) and Br₂ decolorization.',
+  };
+}
+
 // ============================================================================
 // GENERIC DATA-DRIVEN FALLBACK COMPILER FOR ANY IMPORTED / NEW P1 REACTION
 // ============================================================================
@@ -2295,6 +3545,12 @@ const SEED_REACTION_IDS = new Set([
   'rxn_05_redox',
   'rxn_06_neutralization',
   'rxn_07_esterification',
+  'rxn_08_ammonia_base_eq',
+  'rxn_09_copper_hydroxide_precip',
+  'rxn_10_barium_sulfate_precip',
+  'rxn_11_zn_acid_h2_gas',
+  'rxn_12_halogen_displacement',
+  'rxn_13_ethene_bromine_addition',
 ]);
 
 export function compileReactionSimulation(
@@ -2330,6 +3586,18 @@ export function compileReactionSimulation(
       return compileSeed06Neutralization(hydrated);
     case 'rxn_07_esterification':
       return compileSeed07Esterification(hydrated);
+    case 'rxn_08_ammonia_base_eq':
+      return compileSeed08AmmoniaBase(hydrated);
+    case 'rxn_09_copper_hydroxide_precip':
+      return compileSeed09CopperHydroxidePrecip(hydrated);
+    case 'rxn_10_barium_sulfate_precip':
+      return compileSeed10BariumSulfatePrecip(hydrated);
+    case 'rxn_11_zn_acid_h2_gas':
+      return compileSeed11ZnAcidGas(hydrated);
+    case 'rxn_12_halogen_displacement':
+      return compileSeed12HalogenRedox(hydrated);
+    case 'rxn_13_ethene_bromine_addition':
+      return compileSeed13EtheneBromination(hydrated);
     default:
       return publishedPackage
         ? compileAuthoringPackageToSimulation(db, publishedPackage)

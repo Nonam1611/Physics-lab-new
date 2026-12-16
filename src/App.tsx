@@ -139,6 +139,11 @@ const ReactionChamberWorkspacePage = lazyWithRetry(() =>
     default: m.ReactionChamberWorkspacePage,
   }))
 );
+const InteractionStudioPage = lazyWithRetry(() =>
+  import('./pages/InteractionStudioPage').then((m) => ({
+    default: m.InteractionStudioPage,
+  }))
+);
 const BiologyLabPage = lazyWithRetry(() =>
   import('./pages/BiologyLabPage').then((m) => ({ default: m.BiologyLabPage }))
 );
@@ -379,6 +384,9 @@ function AppShell() {
     }
     if (route.startsWith('/chemistry/reaction-chamber')) {
       return <ReactionChamberWorkspacePage />;
+    }
+    if (route.startsWith('/chemistry/interaction-studio')) {
+      return <InteractionStudioPage />;
     }
     if (route.startsWith('/chemistry?')) {
       return <ChemistryStudioPage />;

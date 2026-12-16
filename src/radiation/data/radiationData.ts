@@ -1,4 +1,4 @@
-import { ELEMENT_BY_Z } from '../../chemistry/atomicData';
+import { ELEMENT_BY_Z } from '../../chemistry/atomicData.ts';
 import type {
   InteractionMechanismFoundation,
   MaterialData,

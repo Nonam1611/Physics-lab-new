@@ -89,6 +89,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               { path: '/chemistry/radiation', label: t('nav.chem.radiation') },
               { path: '/chemistry/radiation/quarks', label: t('nav.chem.quarks') },
               { path: '/chemistry/reaction-chamber', label: t('nav.chem.reactionChamber') },
+              { path: '/chemistry/interaction-studio', label: t('nav.chem.interactionStudio') },
             ],
           },
           {
@@ -145,31 +146,34 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
   const isRadiationRoute =
     currentPath.startsWith('/chemistry/radiation') && !isQuarksRoute;
   const isReactionChamberRoute = currentPath.startsWith('/chemistry/reaction-chamber');
+  const isInteractionStudioRoute = currentPath.startsWith('/chemistry/interaction-studio');
 
   const ctaPath = isBioLab
     ? currentPath === '/biology/genome'
       ? '/biology/gene'
       : '/biology/genome'
     : isChemLab
-      ? isReactionChamberRoute
+      ? isInteractionStudioRoute
         ? '/chemistry/molecules'
-        : isQuarksRoute
-          ? '/chemistry/reaction-chamber'
-          : isRadiationRoute
-            ? '/chemistry/radiation/quarks'
-            : isNuclearRoute
-              ? '/chemistry/radiation'
-              : isMicroWorldRoute
-                ? '/chemistry/nuclear'
-                : isCompoundsRoute
-                  ? '/chemistry/microworld'
-                  : isOrbitalsRoute
-                    ? '/chemistry/compounds'
-                    : isAtomsRoute
-                      ? '/chemistry/orbitals'
-                      : isMoleculesRoute
-                        ? '/chemistry/atoms'
-                        : '/chemistry/molecules'
+        : isReactionChamberRoute
+          ? '/chemistry/interaction-studio'
+          : isQuarksRoute
+            ? '/chemistry/reaction-chamber'
+            : isRadiationRoute
+              ? '/chemistry/radiation/quarks'
+              : isNuclearRoute
+                ? '/chemistry/radiation'
+                : isMicroWorldRoute
+                  ? '/chemistry/nuclear'
+                  : isCompoundsRoute
+                    ? '/chemistry/microworld'
+                    : isOrbitalsRoute
+                      ? '/chemistry/compounds'
+                      : isAtomsRoute
+                        ? '/chemistry/orbitals'
+                        : isMoleculesRoute
+                          ? '/chemistry/atoms'
+                          : '/chemistry/molecules'
       : currentPath.startsWith('/cfd')
         ? '/validation/cfd'
         : currentPath.startsWith('/nbody')
@@ -183,25 +187,27 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
       ? t('nav.bio.gene')
       : t('cta.biology')
     : isChemLab
-      ? isReactionChamberRoute
+      ? isInteractionStudioRoute
         ? t('cta.chemMolecules')
-        : isQuarksRoute
-          ? t('cta.chemReactionChamber')
-          : isRadiationRoute
-            ? t('cta.chemQuarks')
-            : isNuclearRoute
-              ? t('cta.chemRadiation')
-              : isMicroWorldRoute
-                ? t('cta.chemNuclear')
-                : isCompoundsRoute
-                  ? t('cta.chemMicroWorld')
-                  : isOrbitalsRoute
-                    ? t('cta.chemCompounds')
-                    : isAtomsRoute
-                      ? t('cta.chemOrbitals')
-                      : isMoleculesRoute
-                        ? t('cta.chemAtoms')
-                        : t('cta.chemMolecules')
+        : isReactionChamberRoute
+          ? t('cta.chemInteractionStudio')
+          : isQuarksRoute
+            ? t('cta.chemReactionChamber')
+            : isRadiationRoute
+              ? t('cta.chemQuarks')
+              : isNuclearRoute
+                ? t('cta.chemRadiation')
+                : isMicroWorldRoute
+                  ? t('cta.chemNuclear')
+                  : isCompoundsRoute
+                    ? t('cta.chemMicroWorld')
+                    : isOrbitalsRoute
+                      ? t('cta.chemCompounds')
+                      : isAtomsRoute
+                        ? t('cta.chemOrbitals')
+                        : isMoleculesRoute
+                          ? t('cta.chemAtoms')
+                          : t('cta.chemMolecules')
       : currentPath.startsWith('/cfd')
         ? t('cfd.openValidation')
         : currentPath.startsWith('/nbody')

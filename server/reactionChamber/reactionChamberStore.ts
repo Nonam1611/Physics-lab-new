@@ -74,6 +74,7 @@ export class ReactionChamberStore {
   constructor(filePath = DB_PATH) {
     this.filePath = filePath;
     this.db = this.loadOrSeed();
+    this.syncMissingSeedRecords();
   }
 
   private loadOrSeed(): ReactionChamberDatabase {
@@ -101,6 +102,39 @@ export class ReactionChamberStore {
     const seeded = createInitialReactionChamberDatabase();
     this.persistData(seeded);
     return seeded;
+  }
+
+  private syncMissingSeedRecords(): void {
+    const seed = createInitialReactionChamberDatabase();
+    let addedCount = 0;
+
+    const mergeByKey = <T, K extends keyof T>(target: T[], incoming: T[], key: K) => {
+      const seen = new Set(target.map((item) => item[key]));
+      for (const item of incoming) {
+        if (!seen.has(item[key])) {
+          target.push(item);
+          seen.add(item[key]);
+          addedCount++;
+        }
+      }
+    };
+
+    mergeByKey(this.db.data_sources, seed.data_sources, 'source_id');
+    mergeByKey(this.db.compounds, seed.compounds, 'id');
+    mergeByKey(this.db.structures, seed.structures, 'id');
+    mergeByKey(this.db.species, seed.species, 'id');
+    mergeByKey(this.db.reactions, seed.reactions, 'id');
+    mergeByKey(this.db.participants, seed.participants, 'id');
+    mergeByKey(this.db.equations, seed.equations, 'id');
+    mergeByKey(this.db.conditions, seed.conditions, 'id');
+    mergeByKey(this.db.physical_observations, seed.physical_observations, 'id');
+    mergeByKey(this.db.chemical_observations, seed.chemical_observations, 'id');
+    mergeByKey(this.db.scientific_properties, seed.scientific_properties, 'id');
+
+    if (addedCount > 0) {
+      this.db.dataset_version = seed.dataset_version;
+      this.revalidateAll();
+    }
   }
 
   private persistData(target: ReactionChamberDatabase = this.db): void {

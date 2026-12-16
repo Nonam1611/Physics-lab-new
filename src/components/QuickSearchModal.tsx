@@ -195,6 +195,17 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
           : 'Mô phỏng tương tác 2.5D, CSDL Phần 01 và Xưởng Biên soạn & Kiểm định Phản ứng Phần 03',
         path: '/chemistry/reaction-chamber',
       },
+      {
+        id: 'tool-chemistry-interaction-studio',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Chemistry Lab · Interaction Studio P1 (24 Categories & 12 Experiments)'
+          : 'Chemistry Lab · Interaction Studio P1 (24 Danh mục & 12 Thí nghiệm)',
+        subtitle: lang === 'en'
+          ? 'Physical & Chemical Interaction Library, CODATA constants, equations, provenance & P2–P5 readiness'
+          : 'Thư viện tương tác Vật lý – Hóa học, hằng số CODATA, phương trình, truy xuất nguồn & chuẩn bị P2–P5',
+        path: '/chemistry/interaction-studio',
+      },
       ...ALL_CURRICULUM_TOPICS.map((topic) => ({
         id: `tool-chem-${topic.id}`,
         kind: 'tool' as const,

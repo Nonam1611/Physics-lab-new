@@ -30,6 +30,14 @@ import {
 import { AuthoringAuthManager } from './server/reactionChamber/authoringAuth.ts';
 import { ReactionAuthoringStore } from './server/reactionChamber/authoringStore.ts';
 import { ReactionChamberStore } from './server/reactionChamber/reactionChamberStore.ts';
+import { InteractionStudioStore } from './server/interactionStudio/interactionStudioStore.ts';
+import {
+  getReferenceIntegrationStatuses,
+  lookupExternalScientificReference,
+} from './server/interactionStudio/referenceAdapters.ts';
+import { SCIENTIFIC_CONSTANTS_REGISTRY } from './src/chemistry/interactionStudio/constantsRegistry.ts';
+import { SCIENTIFIC_EQUATIONS_REGISTRY } from './src/chemistry/interactionStudio/equationsRegistry.ts';
+import type { ReferenceSourceType } from './src/chemistry/interactionStudio/types.ts';
 
 async function startServer() {
   const app = express();
@@ -43,6 +51,7 @@ async function startServer() {
   const reactionChamberStore = new ReactionChamberStore();
   const authoringAuth = new AuthoringAuthManager();
   const authoringStore = new ReactionAuthoringStore(reactionChamberStore);
+  const interactionStudioStore = new InteractionStudioStore(reactionChamberStore);
 
   const publicLimiterBuckets = new Map<string, { count: number; resetAt: number }>();
   const checkPublicRateLimit = (
@@ -1243,6 +1252,123 @@ async function startServer() {
       res.status(201).json({ package: out.pkg });
     }
   );
+
+  // ChemLab P1 – Interaction Studio Scientific Foundation & Library API
+  app.get('/api/chem/interaction-studio/overview', (_req, res) => {
+    res.json(interactionStudioStore.getOverviewSummary());
+  });
+
+  app.get('/api/chem/interaction-studio/categories', (req, res) => {
+    const domainParam = typeof req.query.domain === 'string' ? req.query.domain.toUpperCase() : '';
+    const domain = domainParam === 'PHYSICAL' || domainParam === 'CHEMICAL' ? domainParam : undefined;
+    res.json({
+      categories: interactionStudioStore.getCategories(domain),
+    });
+  });
+
+  app.post(
+    '/api/chem/interaction-studio/categories',
+    authoringAuth.requireRole(['EDITOR', 'ADMIN']),
+    (req, res) => {
+      const body = req.body;
+      if (!body || typeof body.id !== 'string' || typeof body.name !== 'string') {
+        res.status(400).json({ error: 'Valid InteractionCategory payload with id and name is required.' });
+        return;
+      }
+      const out = interactionStudioStore.registerCustomCategory(body);
+      if (!out.ok) {
+        res.status(409).json({ error: out.error });
+        return;
+      }
+      res.status(201).json({ category: out.category });
+    }
+  );
+
+  app.get('/api/chem/interaction-studio/experiments', (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const domain = typeof req.query.domain === 'string' ? (req.query.domain as any) : 'ALL';
+    const category = typeof req.query.category === 'string' ? req.query.category : 'ALL';
+    const educationLevel = typeof req.query.educationLevel === 'string' ? (req.query.educationLevel as any) : 'ALL';
+    const mechanism = typeof req.query.mechanism === 'string' ? req.query.mechanism : undefined;
+    const modelType = typeof req.query.modelType === 'string' ? (req.query.modelType as any) : 'ALL';
+    const validationStatus =
+      typeof req.query.validationStatus === 'string' ? (req.query.validationStatus as any) : 'ALL';
+    const accuracyLevel =
+      typeof req.query.accuracyLevel === 'string' ? (req.query.accuracyLevel as any) : 'ALL';
+    const page = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+    const pageSize = typeof req.query.pageSize === 'string' ? Number(req.query.pageSize) : 24;
+
+    res.json(
+      interactionStudioStore.queryExperiments({
+        q,
+        domain,
+        category,
+        educationLevel,
+        mechanism,
+        modelType,
+        validationStatus,
+        accuracyLevel,
+        page,
+        pageSize,
+      })
+    );
+  });
+
+  app.get('/api/chem/interaction-studio/experiments/:id', (req, res) => {
+    const hydrated = interactionStudioStore.getHydratedExperimentByIdOrSlug(req.params.id);
+    if (!hydrated) {
+      res.status(404).json({ error: `Experiment "${req.params.id}" not found.` });
+      return;
+    }
+    res.json({ experiment: hydrated });
+  });
+
+  app.get('/api/chem/interaction-studio/equations', (req, res) => {
+    const group = typeof req.query.group === 'string' ? req.query.group : '';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const items = SCIENTIFIC_EQUATIONS_REGISTRY.filter((eq) => {
+      if (group && group !== 'ALL' && eq.group !== group) return false;
+      if (!q) return true;
+      return (
+        eq.name.toLowerCase().includes(q) ||
+        eq.subtopic.toLowerCase().includes(q) ||
+        eq.description.toLowerCase().includes(q) ||
+        eq.formattedExpression.toLowerCase().includes(q)
+      );
+    });
+    res.json({ equations: items });
+  });
+
+  app.get('/api/chem/interaction-studio/constants', (_req, res) => {
+    res.json({ constants: SCIENTIFIC_CONSTANTS_REGISTRY });
+  });
+
+  app.get('/api/chem/interaction-studio/entities', (_req, res) => {
+    res.json(interactionStudioStore.getEntitiesSummary());
+  });
+
+  app.get('/api/chem/interaction-studio/references', (_req, res) => {
+    res.json({
+      references: getReferenceIntegrationStatuses(),
+    });
+  });
+
+  app.get(
+    '/api/chem/interaction-studio/references/lookup',
+    rateLimitMiddleware('interaction_ref_lookup', 30, 60_000),
+    async (req, res) => {
+      const source = (typeof req.query.source === 'string' ? req.query.source : 'iupac') as ReferenceSourceType;
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const result = await lookupExternalScientificReference(source, q);
+      res.status(result.integrationStatus === 'UNAVAILABLE_IN_RUNTIME' ? 501 : 200).json(result);
+    }
+  );
+
+  app.post('/api/chem/interaction-studio/validate', rateLimitMiddleware('interaction_validate', 20, 60_000), (req, res) => {
+    const experimentId = typeof req.body?.experimentId === 'string' ? req.body.experimentId : undefined;
+    const out = interactionStudioStore.runValidation(experimentId);
+    res.json(out);
+  });
 
   // Biology Lab – Protein Lab Adapters (RCSB PDB, AlphaFold DB, UniProt)
   app.get('/api/bio/protein/search', rateLimitMiddleware('bio_proxy', 45, 60_000), async (req, res) => {

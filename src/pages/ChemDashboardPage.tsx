@@ -365,6 +365,40 @@ export function ChemDashboardPage({ onNavigate }: ChemDashboardPageProps) {
           </div>
         </section>
 
+        {/* Interaction Studio · P1 Scientific Foundation & Interaction Library */}
+        <section className="mt-4 rounded-2xl border border-cyan-400/35 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-cyan-300">
+                {isEn
+                  ? 'Interaction Studio · P1 Foundation · 24 Categories · 12 Experiments'
+                  : 'Interaction Studio · Nền tảng Khoa học P1 · 24 Danh mục · 12 Thí nghiệm'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? 'Scientific Foundation & Physical/Chemical Interaction Library'
+                  : 'Thư viện Tương tác Vật lý – Hóa học & Nền tảng Tri thức P1'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Browse 12 Physical + 12 Chemical interaction categories, versioned P-001..P-006 & C-001..C-006 experiments, CODATA 2022 constants, reusable equations, and source provenance (PubChem, ChEBI, NIST, IUPAC Gold Book).'
+                  : 'Khám phá 12 nhóm tương tác Vật lý + 12 nhóm Hóa học, các hồ sơ thí nghiệm P-001..P-006 & C-001..C-006 có phiên bản, hằng số CODATA 2022, phương trình chuẩn hóa và nguồn tham chiếu khoa học.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/interaction-studio"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/interaction-studio');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 text-xs font-semibold text-[#040814] transition-colors hover:bg-cyan-300 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Open Interaction Studio' : 'Mở Interaction Studio'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
         {/* Saved 3D Models (when user has saved scenes) */}
         {savedModels.length > 0 && (
           <section className="mt-10">

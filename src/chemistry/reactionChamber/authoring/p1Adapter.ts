@@ -40,6 +40,54 @@ function inferBulkColorFromReaction(reactionId: string): ReactionAuthoringPackag
       },
     };
   }
+  if (reactionId === 'rxn_09_copper_hydroxide_precip') {
+    return {
+      element_color_standard: 'CPK_STANDARD',
+      species_highlight_palette: 'ROLE_AND_CHARGE',
+      bulk_solution_color: {
+        initial_name: 'Sky-blue [Cu(H2O)6]2+(aq)',
+        final_name: 'Pale aqueous supernatant + sky-blue Cu(OH)2(s) precipitate',
+        initial_rgba: [56, 189, 248, 0.28],
+        final_rgba: [186, 230, 253, 0.08],
+        is_colorless_initial: false,
+        is_colorless_final: false,
+        evidence_source: 'src_curriculum_chem11_12',
+        indicator_supported: false,
+      },
+    };
+  }
+  if (reactionId === 'rxn_12_halogen_displacement') {
+    return {
+      element_color_standard: 'CPK_STANDARD',
+      species_highlight_palette: 'ROLE_AND_CHARGE',
+      bulk_solution_color: {
+        initial_name: 'Pale yellow-green Cl2(aq)',
+        final_name: 'Amber orange-brown Br2(aq)',
+        initial_rgba: [217, 249, 157, 0.14],
+        final_rgba: [217, 119, 6, 0.34],
+        is_colorless_initial: false,
+        is_colorless_final: false,
+        evidence_source: 'src_curriculum_chem11_12',
+        indicator_supported: false,
+      },
+    };
+  }
+  if (reactionId === 'rxn_13_ethene_bromine_addition') {
+    return {
+      element_color_standard: 'CPK_STANDARD',
+      species_highlight_palette: 'ROLE_AND_CHARGE',
+      bulk_solution_color: {
+        initial_name: 'Orange-brown Br2(aq)',
+        final_name: 'Colorless bromoalkane / aqueous mixture',
+        initial_rgba: [217, 119, 6, 0.34],
+        final_rgba: [186, 230, 253, 0.04],
+        is_colorless_initial: false,
+        is_colorless_final: true,
+        evidence_source: 'src_curriculum_chem11_12',
+        indicator_supported: false,
+      },
+    };
+  }
   return {
     element_color_standard: 'CPK_STANDARD',
     species_highlight_palette: 'ROLE_AND_CHARGE',

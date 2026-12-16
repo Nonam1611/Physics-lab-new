@@ -152,20 +152,36 @@ export function ReactionViewport25D({
     setVisualOffsets({});
   }, [simulation.reaction_id]);
 
-  // Measure viewport cleanly
+  // Measure viewport cleanly (deferred to rAF to prevent ResizeObserver loop errors)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const update = () => {
+    let rafId = 0;
+    let lastW = 0;
+    let lastH = 0;
+    const applyMeasure = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 80 && rect.height > 80) {
-        setSize({ width: Math.round(rect.width), height: Math.round(rect.height) });
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w > 80 && h > 80 && (w !== lastW || h !== lastH)) {
+        lastW = w;
+        lastH = h;
+        setSize({ width: w, height: h });
       }
     };
-    update();
-    const ro = new ResizeObserver(update);
+    applyMeasure();
+    const ro = new ResizeObserver(() => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        applyMeasure();
+      });
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, []);
 
   // Build projected atom & molecule coordinates shared identically between Canvas 2D and SVG Overlay
@@ -360,9 +376,10 @@ export function ReactionViewport25D({
         }
       }
 
-      // White AgCl(s) precipitate settling particles
+      // Settling precipitate crystal particles (defaults to white AgCl, supports colored precipitates such as sky-blue Cu(OH)2)
       const precip = frame.physical_effects.precipitate_intensity;
       if (precip > 0.05) {
+        const pr = frame.physical_effects.precipitate_rgba ?? [248, 250, 252, 0.85];
         const count = Math.round(28 * precip);
         for (let i = 0; i < count; i++) {
           const px = size.width * 0.5 + Math.sin(i * 2.37) * 115 + Math.cos(clockSec + i) * 4;
@@ -371,7 +388,7 @@ export function ReactionViewport25D({
           ctx.save();
           ctx.translate(px, py);
           ctx.rotate(i * 0.7);
-          ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+          ctx.fillStyle = `rgba(${pr[0]}, ${pr[1]}, ${pr[2]}, ${pr[3]})`;
           ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
           ctx.lineWidth = 0.8;
           ctx.fillRect(-4, -4, 8, 8);
@@ -1052,7 +1069,7 @@ export function ReactionViewport25D({
         )}
         {frame.physical_effects.precipitate_intensity > 0.15 && (
           <span className="text-slate-100">
-            ↓ White precipitate: {frame.physical_effects.precipitate_formula ?? 'Solid'} ({Math.round(frame.physical_effects.precipitate_intensity * 100)}%)
+            ↓ {frame.physical_effects.precipitate_color_label ?? 'White'} precipitate: {frame.physical_effects.precipitate_formula ?? 'Solid'} ({Math.round(frame.physical_effects.precipitate_intensity * 100)}%)
           </span>
         )}
         {frame.physical_effects.metal_deposit_intensity > 0.15 && (

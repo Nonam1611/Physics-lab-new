@@ -379,13 +379,25 @@ export function Protein3DViewport({
     const onControlChange = () => requestRender();
     controls.addEventListener('change', onControlChange);
 
-    const ro = new ResizeObserver(() => {
-      const w = Math.max(container.clientWidth, 280);
-      const h = Math.max(container.clientHeight, 260);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-      requestRender();
+    let resizeRafId = 0;
+    let lastObsW = 0;
+    let lastObsH = 0;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      const w = Math.max(Math.round(entry.contentRect.width), 280);
+      const h = Math.max(Math.round(entry.contentRect.height), 260);
+      if (w === lastObsW && h === lastObsH) return;
+      lastObsW = w;
+      lastObsH = h;
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+        requestRender();
+      });
     });
     ro.observe(container);
 
@@ -620,6 +632,7 @@ export function Protein3DViewport({
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
       timers.forEach((id) => window.clearTimeout(id));
       ro.disconnect();
       controls.removeEventListener('change', onControlChange);

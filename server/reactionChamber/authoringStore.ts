@@ -43,6 +43,7 @@ export class ReactionAuthoringStore {
     this.p1Store = p1Store;
     this.filePath = filePath;
     this.state = this.loadOrSeed();
+    this.syncMissingSeedPackages();
   }
 
   private filePath: string;
@@ -72,6 +73,32 @@ export class ReactionAuthoringStore {
     const seeded = seedInitialAuthoringStateFromP1(this.p1Store.getDatabase());
     this.persist(seeded);
     return seeded;
+  }
+
+  private syncMissingSeedPackages(): void {
+    const p1Db = this.p1Store.getDatabase();
+    const existingRxnIds = new Set(this.state.packages.map((p) => p.reaction_id));
+    let added = 0;
+
+    for (const rxn of p1Db.reactions) {
+      if (!rxn.reaction_code.startsWith('SEED-') || existingRxnIds.has(rxn.id)) {
+        continue;
+      }
+      const pkg = buildPackageFromP1Reaction(p1Db, rxn.id, {
+        version: '1.0.0',
+        workflow_status: 'PUBLISHED',
+        actor: 'system-seed',
+      });
+      if (!pkg) continue;
+      this.state.packages.push(pkg);
+      this.saveSnapshot(pkg, 'system-seed', `Synced curated seed reaction ${rxn.reaction_code} v1.0.0.`);
+      existingRxnIds.add(rxn.id);
+      added++;
+    }
+
+    if (added > 0) {
+      this.persist();
+    }
   }
 
   private persist(target: AuthoringDatabaseState = this.state): void {
