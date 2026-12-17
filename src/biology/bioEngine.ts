@@ -267,10 +267,16 @@ export function translateRnaOrf(codingRegionRna5to3: string, startIndexOffset = 
 export function computeGeneState(
   organismId: OrganismId,
   geneId: string,
-  mutation?: SequenceMutation | null
+  mutation?: SequenceMutation | null,
+  customGenes?: GeneDefinition[]
 ): ComputedGeneState {
-  const organism = ORGANISM_PROFILES[organismId] ?? ORGANISM_PROFILES.ecoli;
-  const gene = organism.genes.find((g) => g.id === geneId) ?? organism.genes[0];
+  const customMatch = customGenes?.find((g) => g.id === geneId) ?? null;
+  const organism = customMatch
+    ? customMatch.acidKind === 'RNA'
+      ? ORGANISM_PROFILES.enveloped_ssrna
+      : ORGANISM_PROFILES.ecoli
+    : (ORGANISM_PROFILES[organismId] ?? ORGANISM_PROFILES.ecoli);
+  const gene = customMatch ?? organism.genes.find((g) => g.id === geneId) ?? organism.genes[0];
   const wildTypeSequence5to3 = gene.sequence5to3;
   const effectiveSequence5to3 = applySequenceMutation(
     wildTypeSequence5to3,

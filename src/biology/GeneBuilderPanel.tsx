@@ -9,6 +9,8 @@ interface GeneBuilderPanelProps {
   selectedNtIndex: number;
   onSelectNtIndex: (idx: number) => void;
   onJumpToProcess: (tab: 'transcription' | 'translation') => void;
+  onOpenComposer?: () => void;
+  onOpenGeneticEngineering?: () => void;
 }
 
 export function GeneBuilderPanel({
@@ -18,6 +20,8 @@ export function GeneBuilderPanel({
   selectedNtIndex,
   onSelectNtIndex,
   onJumpToProcess,
+  onOpenComposer,
+  onOpenGeneticEngineering,
 }: GeneBuilderPanelProps) {
   const { lang } = useI18n();
   const isEn = lang === 'en';
@@ -75,6 +79,40 @@ export function GeneBuilderPanel({
 
   return (
     <div className="space-y-4">
+      {(onOpenComposer || onOpenGeneticEngineering) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/25 bg-[#0A1224] px-3.5 py-2.5 text-xs">
+          <span className="font-mono text-[11px] text-slate-300">
+            {geneState.gene.id.startsWith('custom_') || geneState.gene.id.startsWith('crispr_')
+              ? isEn
+                ? 'Active Custom / CRISPR Construct'
+                : 'Đang mở Gene Tùy chỉnh / Biến thể CRISPR'
+              : isEn
+                ? 'Molecular Engineering Tools'
+                : 'Công cụ Kỹ thuật Di truyền'}
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {onOpenComposer && (
+              <button
+                type="button"
+                onClick={onOpenComposer}
+                className="rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] text-cyan-200 hover:bg-cyan-500/25"
+              >
+                + {isEn ? 'Custom DNA/FASTA' : 'Nhập chuỗi tùy ý'}
+              </button>
+            )}
+            {onOpenGeneticEngineering && (
+              <button
+                type="button"
+                onClick={onOpenGeneticEngineering}
+                className="rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-1 font-mono text-[11px] text-emerald-200 hover:bg-emerald-500/25"
+              >
+                {isEn ? 'CRISPR / PCR / Gel →' : 'CRISPR / PCR / Điện di →'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Mode A: 9-Step Structural Gene Construction */}
       <div className="rounded-xl border border-emerald-500/25 bg-[#0A1224] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

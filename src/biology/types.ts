@@ -27,6 +27,9 @@ export type BiologyWorkspaceTab =
   | 'replication'
   | 'transcription'
   | 'translation'
+  | 'genetic_engineering'
+  | 'genetics'
+  | 'neuro_virology'
   | 'protein_lab'
   | 'integrated'
   | 'validation';
@@ -603,4 +606,407 @@ export interface EukaryoticValidationCheck {
   expectedSummary: string;
   observedSummary: string;
 }
+
+// ============================================================
+// P1 MOLECULAR ENGINEERING & CUSTOM GENE COMPILER TYPES
+// ============================================================
+
+export type CustomGeneSourceKind = 'user_input' | 'crispr_edited';
+
+export interface CustomGeneRecord {
+  id: string;
+  symbol: string;
+  nameVi: string;
+  nameEn: string;
+  sourceKind: CustomGeneSourceKind;
+  parentGeneId?: string;
+  editNoteVi?: string;
+  editNoteEn?: string;
+  createdAt: string;
+  gene: GeneDefinition;
+}
+
+export interface DetectedOrfSpan {
+  frame: 1 | 2 | 3;
+  startIdx: number; // 0-based inclusive
+  stopIdx: number; // 0-based inclusive start of stop codon (or last triplet start)
+  endIdx: number; // 0-based inclusive end of ORF
+  hasValidStop: boolean;
+  lengthNt: number;
+  aminoAcidCount: number;
+}
+
+export type RestrictionEnzymeId = 'EcoRI' | 'BamHI' | 'HindIII' | 'PstI' | 'SalI' | 'NotI';
+
+export interface RestrictionCutSite {
+  enzymeId: RestrictionEnzymeId;
+  recognitionSeq: string;
+  overhangNote: string;
+  matchStartIdx: number; // 0-based start of motif
+  cutTopIdx: number; // cleavage index on 5'->3' strand (number of bp before cut)
+}
+
+export interface DigestedFragment {
+  index: number;
+  startBp: number; // 0-based
+  endBp: number; // exclusive
+  lengthBp: number;
+  leftEndLabel: string;
+  rightEndLabel: string;
+  sequencePreview: string;
+}
+
+export interface PamTargetSite {
+  id: string;
+  strand: '+' | '-';
+  pamStartIdx: number; // 0-based start of 3-nt PAM in 5'->3' coding coordinates
+  pamSeq: string;
+  spacerStartIdx: number; // 0-based start of 20-nt spacer window
+  spacer20: string; // 5'->3' spacer matching sgRNA (T->U in sgRNA)
+  cutIndex: number; // DSB position (bp from 5' start)
+  gcPercent: number;
+}
+
+export interface SequenceCompilationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  fastaHeader: string | null;
+  acidKind: NucleicAcidKind;
+  normalizedSeq5to3: string;
+  gcPercent: number;
+  tmCelsius: number;
+  molecularWeightDa: number;
+  detectedOrf: DetectedOrfSpan | null;
+  allOrfs: DetectedOrfSpan[];
+  restrictionSites: RestrictionCutSite[];
+  pamSites: PamTargetSite[];
+  geneDefinition: GeneDefinition | null;
+}
+
+export type CrisprRepairMode = 'nhej_del' | 'nhej_ins' | 'hdr_knockin';
+
+export interface CrisprSimulationResult {
+  valid: boolean;
+  error?: string;
+  targetGeneSymbol: string;
+  pamSite: PamTargetSite | null;
+  gRNA20: string;
+  mismatchCount: number;
+  mismatchedPositions: number[]; // 0..19 inside spacer
+  cleavageEfficiencyPct: number;
+  repairMode: CrisprRepairMode;
+  indelBases: string;
+  sequenceBefore: string;
+  sequenceAfter: string;
+  proteinBefore: string;
+  proteinAfter: string;
+  impactKind: 'knockout_frameshift' | 'premature_stop' | 'inframe_edit' | 'hdr_knockin' | 'no_cleavage';
+  impactSummaryVi: string;
+  impactSummaryEn: string;
+  editedRecord: CustomGeneRecord | null;
+}
+
+export interface PcrCycleRow {
+  cycle: number;
+  totalDuplexCopies: number;
+  intermediateStrands: number;
+  exactAmpliconCopies: number;
+  targetFractionPct: number;
+}
+
+export interface PcrSimulationResult {
+  valid: boolean;
+  error?: string;
+  forwardPrimer: string;
+  reversePrimer: string;
+  tmForwardC: number;
+  tmReverseC: number;
+  recommendedTaC: number;
+  annealingEfficiencyPct: number;
+  nonSpecificRisk: boolean;
+  ampliconStartBp: number;
+  ampliconEndBp: number;
+  ampliconLengthBp: number;
+  ampliconSeq: string;
+  cycles: number;
+  cycleRows: PcrCycleRow[];
+}
+
+export interface GelBandSpec {
+  id: string;
+  lengthBp: number;
+  relativeMigration: number; // 0..1 (top well to bottom anode)
+  relativeIntensity: number; // 0.25..1.0
+  label: string;
+  sequencePreview?: string;
+}
+
+export interface GelLaneSpec {
+  id: string;
+  label: string;
+  sourceKind: 'ladder' | 'uncut' | 'digest' | 'pcr' | 'crispr';
+  bands: GelBandSpec[];
+}
+
+export interface SavedEngineeringRun {
+  id: string;
+  title: string;
+  kind: 'crispr' | 'pcr' | 'gel';
+  geneSymbol: string;
+  summaryVi: string;
+  summaryEn: string;
+  createdAt: string;
+  lanes?: GelLaneSpec[];
+}
+
+// ============================================================
+// P2 GENETICS, MEIOSIS, PEDIGREE & POPULATION TYPES
+// ============================================================
+
+export type CrossMode = 'monohybrid' | 'dihybrid' | 'sex_linked' | 'abo_blood';
+
+export type DominanceMode = 'complete' | 'incomplete' | 'codominance';
+
+export type LinkagePhase = 'cis' | 'trans';
+
+export interface GameteFreq {
+  gamete: string;
+  probability: number; // 0..1
+  isRecombinant?: boolean;
+}
+
+export interface PunnettCell {
+  rowIdx: number;
+  colIdx: number;
+  paternalGamete: string;
+  maternalGamete: string;
+  genotype: string;
+  phenotypeVi: string;
+  phenotypeEn: string;
+  phenotypeKey: string;
+  probability: number;
+  color: string;
+  sex?: 'M' | 'F';
+}
+
+export interface CrossRatioEntry {
+  key: string;
+  labelVi: string;
+  labelEn: string;
+  probability: number; // 0..1
+  percent: number; // 0..100
+  ratioOutOf16: number;
+  color: string;
+}
+
+export interface CrossSimulationResult {
+  mode: CrossMode;
+  paternalGenotype: string;
+  maternalGenotype: string;
+  paternalGametes: GameteFreq[];
+  maternalGametes: GameteFreq[];
+  cells: PunnettCell[];
+  phenotypeRatios: CrossRatioEntry[];
+  genotypeRatios: CrossRatioEntry[];
+  recombinationFreqPct: number;
+}
+
+export interface ChiSquareTrialResult {
+  sampleSize: number;
+  degreesOfFreedom: number;
+  chiSquareValue: number;
+  criticalValueP05: number;
+  fitsExpectedModel: boolean;
+  rows: Array<{
+    key: string;
+    labelVi: string;
+    labelEn: string;
+    observed: number;
+    expected: number;
+    chiContrib: number;
+  }>;
+}
+
+export type InheritanceModeId = 'AD' | 'AR' | 'XLD' | 'XLR' | 'Mitochondrial';
+
+export type PedigreeIndividualStatus = 'normal' | 'affected' | 'carrier';
+
+export interface PedigreeIndividual {
+  id: string;
+  label: string;
+  generation: 1 | 2 | 3;
+  sex: 'M' | 'F';
+  status: PedigreeIndividualStatus;
+  fatherId?: string;
+  motherId?: string;
+  spouseId?: string;
+}
+
+export interface PedigreePreset {
+  id: string;
+  titleVi: string;
+  titleEn: string;
+  conditionVi: string;
+  conditionEn: string;
+  expectedMode: InheritanceModeId;
+  members: PedigreeIndividual[];
+}
+
+export interface PedigreeModeEvaluation {
+  mode: InheritanceModeId;
+  nameVi: string;
+  nameEn: string;
+  compatible: boolean;
+  likelihoodScore: number; // 0..100
+  reasonsVi: string[];
+  reasonsEn: string[];
+}
+
+export interface PedigreeAnalysisResult {
+  evaluations: PedigreeModeEvaluation[];
+  bestModes: InheritanceModeId[];
+  affectedMales: number;
+  affectedFemales: number;
+  totalMembers: number;
+  recurrenceRiskSummaryVi: string;
+  recurrenceRiskSummaryEn: string;
+}
+
+export interface HardyWeinbergParams {
+  initialP: number; // 0.01..0.99
+  populationSizeN: number; // 20..5000
+  fitnessAA: number; // 0..1.2
+  fitnessAa: number; // 0..1.2
+  fitnessaa: number; // 0..1.2
+  mutationAtoA: number; // 0..0.05
+  migrationRate: number; // 0..0.2
+  migrantP: number; // 0..1
+  generations: number; // 10..60
+  enableDrift: boolean;
+  seed: number;
+}
+
+export interface HardyWeinbergGenerationRow {
+  generation: number;
+  pDet: number;
+  qDet: number;
+  pDrift: number;
+  qDrift: number;
+  freqAA: number;
+  freqAa: number;
+  freqaa: number;
+  expectedHeterozygosity: number;
+}
+
+export interface SavedGeneticsRun {
+  id: string;
+  title: string;
+  kind: 'cross' | 'pedigree' | 'population';
+  summaryVi: string;
+  summaryEn: string;
+  createdAt: string;
+}
+
+// ============================================================
+// P3 VIROLOGY LIFE CYCLE & NEUROPHYSIOLOGY (HODGKIN-HUXLEY) TYPES
+// ============================================================
+
+export type VirusCycleMode = 'phage_lytic' | 'phage_lysogenic' | 'enveloped_ssrna';
+
+export interface VirusKineticsParams {
+  cycleMode: VirusCycleMode;
+  moi: number; // Multiplicity of infection (0.1 .. 10)
+  burstSize: number; // Progeny virions per productively infected cell (40 .. 300)
+  eclipseMinutes: number; // 8 .. 24 min
+  latentMinutes: number; // 18 .. 45 min
+  uvInduction: boolean; // Triggers prophage excision in lysogenic cycle
+  antiviralInhibitionPct: number; // 0 .. 90% inhibition of replication/protease
+}
+
+export interface VirusStageInfo {
+  index: number;
+  id: string;
+  titleVi: string;
+  titleEn: string;
+  detailVi: string;
+  detailEn: string;
+  startProgress: number;
+  endProgress: number;
+}
+
+export interface VirusKineticsRow {
+  timeMin: number;
+  intracellularVirions: number;
+  extracellularPFU: number;
+  viableHostPct: number;
+  lysogenicHostPct: number;
+  stageId: string;
+}
+
+export interface VirusSimulationResult {
+  params: VirusKineticsParams;
+  stages: VirusStageInfo[];
+  timeline: VirusKineticsRow[];
+  effectiveBurstSize: number;
+  peakExtracellularPFU: number;
+  hostSurvivalAt90MinPct: number;
+  reproductionFactorR0: number;
+}
+
+export type ChannelBlockerType = 'none' | 'ttx' | 'tea' | 'lidocaine';
+
+export type ActionPotentialPhase =
+  | 'resting'
+  | 'depolarization'
+  | 'overshoot'
+  | 'repolarization'
+  | 'hyperpolarization'
+  | 'subthreshold'
+  | 'blocked';
+
+export interface ActionPotentialParams {
+  stimulusUaCm2: number; // 0 .. 40 uA/cm^2
+  myelinated: boolean;
+  axonDiameterUm: number; // 2 .. 20 um
+  extracellularPotassiumMm: number; // 2.5 .. 12.0 mM (normal ~4.0 mM)
+  blocker: ChannelBlockerType;
+}
+
+export interface ActionPotentialSample {
+  timeMs: number;
+  voltageMv: number;
+  gNa: number; // mS/cm^2
+  gK: number; // mS/cm^2
+  mGate: number;
+  hGate: number;
+  nGate: number;
+  phase: ActionPotentialPhase;
+}
+
+export interface ActionPotentialResult {
+  params: ActionPotentialParams;
+  samples: ActionPotentialSample[];
+  restingPotentialMv: number;
+  thresholdMv: number;
+  peakMv: number;
+  minUndershootMv: number;
+  durationMs: number;
+  fired: boolean;
+  conductionVelocityMs: number;
+  nernstPotassiumMv: number;
+  synapticVesicleReleasePct: number;
+  summaryVi: string;
+  summaryEn: string;
+}
+
+export interface SavedNeuroVirologyRun {
+  id: string;
+  title: string;
+  kind: 'virus' | 'neuron';
+  summaryVi: string;
+  summaryEn: string;
+  createdAt: string;
+}
+
 

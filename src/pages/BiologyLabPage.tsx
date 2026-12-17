@@ -34,6 +34,12 @@ import { GeneBuilderPanel } from '../biology/GeneBuilderPanel';
 import { GenomeMapPanel } from '../biology/GenomeMapPanel';
 import type { MolecularDisplayMode } from '../biology/GenomeMolecule3DViewport';
 import type { ProcessSceneMode } from '../biology/Process3DViewport';
+import { CustomGeneComposerModal } from '../biology/CustomGeneComposerModal';
+import {
+  deleteCustomGeneRecord,
+  loadCustomGeneRecords,
+  saveCustomGeneRecord,
+} from '../biology/customGeneStore';
 
 const MacroBio3DViewport = lazy(() =>
   import('../biology/MacroBio3DViewport').then((m) => ({ default: m.MacroBio3DViewport }))
@@ -71,6 +77,21 @@ const ProteinLabWorkspace = lazy(() =>
     default: m.ProteinLabWorkspace,
   }))
 );
+const GeneticEngineeringWorkspace = lazy(() =>
+  import('../biology/GeneticEngineeringWorkspace').then((m) => ({
+    default: m.GeneticEngineeringWorkspace,
+  }))
+);
+const GeneticsWorkspace = lazy(() =>
+  import('../biology/GeneticsWorkspace').then((m) => ({
+    default: m.GeneticsWorkspace,
+  }))
+);
+const NeuroVirologyWorkspace = lazy(() =>
+  import('../biology/NeuroVirologyWorkspace').then((m) => ({
+    default: m.NeuroVirologyWorkspace,
+  }))
+);
 
 function ViewportChunkFallback({ label = '3D' }: { label?: string }) {
   return (
@@ -97,6 +118,7 @@ import type {
   CellularActivityId,
   CellularActivityParams,
   ChromatinDrillLevel,
+  CustomGeneRecord,
   ExplorationLevel,
   GramComparisonMode,
   GramStainType,
@@ -214,6 +236,10 @@ export function BiologyLabPage({
   const [selectedCodonIndex, setSelectedCodonIndex] = useState<number | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [requestedProteinId, setRequestedProteinId] = useState<string | null>(null);
+  const [customGenes, setCustomGenes] = useState<CustomGeneRecord[]>(() =>
+    loadCustomGeneRecords()
+  );
+  const [composerOpen, setComposerOpen] = useState<boolean>(false);
 
   // Sync external route prop changes cleanly
   useEffect(() => {
@@ -227,9 +253,13 @@ export function BiologyLabPage({
   };
 
   const organism = ORGANISM_PROFILES[organismId];
+  const customGeneDefs = useMemo(
+    () => customGenes.map((rec) => rec.gene),
+    [customGenes]
+  );
   const geneState = useMemo(
-    () => computeGeneState(organismId, geneId, mutation),
-    [organismId, geneId, mutation]
+    () => computeGeneState(organismId, geneId, mutation, customGeneDefs),
+    [organismId, geneId, mutation, customGeneDefs]
   );
 
   const validationResults = useMemo(
@@ -434,9 +464,17 @@ export function BiologyLabPage({
 
   const handleSelectGene = (nextGeneId: string) => {
     setGeneId(nextGeneId);
-    const targetGene = organism.genes.find((g) => g.id === nextGeneId) ?? organism.genes[0];
+    const allBuiltIn = Object.values(ORGANISM_PROFILES).flatMap((o) => o.genes);
+    const targetGene =
+      customGeneDefs.find((g) => g.id === nextGeneId) ??
+      allBuiltIn.find((g) => g.id === nextGeneId) ??
+      organism.genes[0];
+    if (targetGene.organismId !== organismId) {
+      setOrganismId(targetGene.organismId);
+      setSpecimenId(targetGene.organismId);
+    }
     const startReg = targetGene.regions.find((r) => r.role === 'start_codon');
-    const focus = startReg ? startReg.startIdx : 22;
+    const focus = startReg ? startReg.startIdx : Math.min(22, Math.max(0, targetGene.sequence5to3.length - 1));
     setSelectedNtIndex(focus);
     setWindowStartIdx(Math.max(0, focus - 4));
     setSelectedCodonIndex(null);
@@ -445,6 +483,30 @@ export function BiologyLabPage({
       index: Math.min(targetGene.sequence5to3.length - 1, focus + 3),
       base: targetGene.acidKind === 'RNA' ? 'U' : 'G',
     });
+  };
+
+  const handleActivateCustomRecord = (
+    record: CustomGeneRecord,
+    targetTab?: BiologyWorkspaceTab
+  ) => {
+    const nextList = saveCustomGeneRecord(record);
+    setCustomGenes(nextList);
+    setOrganismId(record.gene.organismId);
+    setSpecimenId(record.gene.organismId);
+    setGeneId(record.gene.id);
+    const startReg = record.gene.regions.find((r) => r.role === 'start_codon');
+    const focus = startReg ? startReg.startIdx : 0;
+    setSelectedNtIndex(focus);
+    setWindowStartIdx(Math.max(0, focus - 4));
+    setSelectedCodonIndex(null);
+    setMutation({
+      type: 'none',
+      index: Math.min(record.gene.sequence5to3.length - 1, focus + 3),
+      base: record.gene.acidKind === 'RNA' ? 'U' : 'G',
+    });
+    if (targetTab) {
+      switchTab(targetTab);
+    }
   };
 
   // Continuous playback timeline loop for Replication / Transcription / Translation / Cellular Activities
@@ -522,9 +584,12 @@ export function BiologyLabPage({
     { id: 'replication', labelVi: '5. Nhân đôi DNA', labelEn: '5. Replication' },
     { id: 'transcription', labelVi: '6. Phiên mã', labelEn: '6. Transcription' },
     { id: 'translation', labelVi: '7. Dịch mã', labelEn: '7. Translation' },
-    { id: 'protein_lab', labelVi: '8. Protein Lab 3D', labelEn: '8. Protein Lab 3D' },
-    { id: 'integrated', labelVi: '9. Tích hợp & Đột biến', labelEn: '9. Integrated & Export' },
-    { id: 'validation', labelVi: '10. Kiểm định P9', labelEn: '10. Validation' },
+    { id: 'genetic_engineering', labelVi: '8. Kỹ thuật Di truyền 3D', labelEn: '8. Genetic Engineering 3D' },
+    { id: 'genetics', labelVi: '9. Di truyền & Phả hệ', labelEn: '9. Genetics & Pedigree' },
+    { id: 'neuro_virology', labelVi: '10. Virus & Điện thế Neuron', labelEn: '10. Virus & Action Potential' },
+    { id: 'protein_lab', labelVi: '11. Protein Lab 3D', labelEn: '11. Protein Lab 3D' },
+    { id: 'integrated', labelVi: '12. Tích hợp & Đột biến', labelEn: '12. Integrated & Export' },
+    { id: 'validation', labelVi: '13. Kiểm định P9', labelEn: '13. Validation' },
   ];
 
   const processMode: ProcessSceneMode =
@@ -605,11 +670,22 @@ export function BiologyLabPage({
               onChange={(e) => handleSelectGene(e.target.value)}
               className="rounded-lg border border-emerald-500/35 bg-[#0A1224] px-3 py-1.5 font-mono text-xs text-emerald-200 focus:border-emerald-400 focus:outline-none"
             >
-              {organism.genes.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.symbol} ({g.category === 'functional_rna' ? 'ncRNA' : 'ORF'})
-                </option>
-              ))}
+              <optgroup label={isEn ? 'Reference Organism Genes' : 'Gene tham chiếu'}>
+                {organism.genes.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.symbol} ({g.category === 'functional_rna' ? 'ncRNA' : 'ORF'})
+                  </option>
+                ))}
+              </optgroup>
+              {customGenes.length > 0 && (
+                <optgroup label={isEn ? 'Custom & CRISPR Genes' : 'Gene tùy chỉnh & CRISPR'}>
+                  {customGenes.map((rec) => (
+                    <option key={rec.gene.id} value={rec.gene.id}>
+                      {rec.symbol} ({rec.gene.acidKind})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
         </div>
@@ -1710,8 +1786,17 @@ export function BiologyLabPage({
                   <GenomeMapPanel
                     organism={organism}
                     geneState={geneState}
+                    customGenes={customGenes}
                     selectedNtIndex={selectedNtIndex}
                     onSelectGene={handleSelectGene}
+                    onDeleteCustomGene={(id) => {
+                      const next = deleteCustomGeneRecord(id);
+                      setCustomGenes(next);
+                      if (geneId === id) {
+                        setGeneId(organism.genes[0].id);
+                      }
+                    }}
+                    onOpenComposer={() => setComposerOpen(true)}
                     onSelectNtIndex={(idx) => {
                       setSelectedNtIndex(idx);
                       setWindowStartIdx(Math.max(0, Math.min(geneState.codingStrand5to3.length - 18, idx - 4)));
@@ -1754,6 +1839,8 @@ export function BiologyLabPage({
                     setProcessProgress(0.15);
                     switchTab(target);
                   }}
+                  onOpenComposer={() => setComposerOpen(true)}
+                  onOpenGeneticEngineering={() => switchTab('genetic_engineering')}
                 />
               )}
             </div>
@@ -1971,6 +2058,32 @@ export function BiologyLabPage({
           </Suspense>
         )}
 
+        {activeTab === 'genetic_engineering' && (
+          <Suspense fallback={<ViewportChunkFallback label="Genetic Engineering 3D" />}>
+            <GeneticEngineeringWorkspace
+              activeGeneState={geneState}
+              customGenes={customGenes}
+              onOpenComposer={() => setComposerOpen(true)}
+              onSaveAndActivateCustomGene={(record, targetTab) =>
+                handleActivateCustomRecord(record, targetTab)
+              }
+              onSelectGeneId={handleSelectGene}
+            />
+          </Suspense>
+        )}
+
+        {activeTab === 'genetics' && (
+          <Suspense fallback={<ViewportChunkFallback label="Genetics & Pedigree" />}>
+            <GeneticsWorkspace />
+          </Suspense>
+        )}
+
+        {activeTab === 'neuro_virology' && (
+          <Suspense fallback={<ViewportChunkFallback label="Virus & Action Potential" />}>
+            <NeuroVirologyWorkspace />
+          </Suspense>
+        )}
+
         {(activeTab === 'integrated' || activeTab === 'validation') && (
           <div className="mt-4">
             <Suspense fallback={<ViewportChunkFallback label="Validation" />}>
@@ -1991,6 +2104,18 @@ export function BiologyLabPage({
           </div>
         )}
       </div>
+
+      <CustomGeneComposerModal
+        open={composerOpen}
+        onClose={() => setComposerOpen(false)}
+        onSaved={(record, nextList) => {
+          setCustomGenes(nextList);
+          handleActivateCustomRecord(
+            record,
+            activeTab === 'cells_viruses' ? 'gene_builder' : undefined
+          );
+        }}
+      />
     </div>
   );
 }

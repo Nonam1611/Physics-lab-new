@@ -421,13 +421,19 @@ function AppShell() {
                   ? 'transcription'
                   : sub === 'translation'
                     ? 'translation'
-                    : sub === 'protein'
-                      ? 'protein_lab'
-                      : sub === 'integrated'
-                        ? 'integrated'
-                        : sub === 'validation'
-                          ? 'validation'
-                          : 'cells_viruses';
+                    : sub === 'engineering'
+                      ? 'genetic_engineering'
+                      : sub === 'genetics'
+                        ? 'genetics'
+                        : sub === 'neuro-virology' || sub === 'neuro_virology'
+                          ? 'neuro_virology'
+                          : sub === 'protein'
+                            ? 'protein_lab'
+                            : sub === 'integrated'
+                              ? 'integrated'
+                              : sub === 'validation'
+                                ? 'validation'
+                                : 'cells_viruses';
       return (
         <BiologyLabPage
           initialTab={initialTab}
@@ -441,9 +447,15 @@ function AppShell() {
                     ? '/biology/genome'
                     : tab === 'gene_builder'
                       ? '/biology/gene'
-                      : tab === 'protein_lab'
-                        ? '/biology/protein'
-                        : `/biology/${tab}`;
+                      : tab === 'genetic_engineering'
+                        ? '/biology/engineering'
+                        : tab === 'genetics'
+                          ? '/biology/genetics'
+                          : tab === 'neuro_virology'
+                            ? '/biology/neuro-virology'
+                            : tab === 'protein_lab'
+                              ? '/biology/protein'
+                              : `/biology/${tab}`;
             if (route !== tabPath) {
               window.location.hash = `#${tabPath}`;
               setRoute(tabPath);

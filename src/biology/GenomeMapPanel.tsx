@@ -1,11 +1,15 @@
+import { Plus, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
-import type { ComputedGeneState, OrganismProfile } from './types';
+import type { ComputedGeneState, CustomGeneRecord, OrganismProfile } from './types';
 
 interface GenomeMapPanelProps {
   organism: OrganismProfile;
   geneState: ComputedGeneState;
+  customGenes?: CustomGeneRecord[];
   selectedNtIndex: number;
   onSelectGene: (geneId: string) => void;
+  onDeleteCustomGene?: (id: string) => void;
+  onOpenComposer?: () => void;
   onSelectNtIndex: (idx: number) => void;
   onFocus3DRange: (startIdx: number) => void;
 }
@@ -13,8 +17,11 @@ interface GenomeMapPanelProps {
 export function GenomeMapPanel({
   organism,
   geneState,
+  customGenes = [],
   selectedNtIndex,
   onSelectGene,
+  onDeleteCustomGene,
+  onOpenComposer,
   onSelectNtIndex,
   onFocus3DRange,
 }: GenomeMapPanelProps) {
@@ -33,9 +40,21 @@ export function GenomeMapPanel({
             {organism.genomeSizeLabel} · {organism.genomeTopology}
           </p>
         </div>
-        <span className="font-mono text-[11px] tabular-nums text-emerald-300">
-          {organism.genes.length} {isEn ? 'annotated loci' : 'vùng gene'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[11px] tabular-nums text-emerald-300">
+            {organism.genes.length + customGenes.length} {isEn ? 'loci' : 'vùng gene'}
+          </span>
+          {onOpenComposer && (
+            <button
+              type="button"
+              onClick={onOpenComposer}
+              className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] text-cyan-200 hover:bg-cyan-500/25"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{isEn ? 'Import DNA/FASTA' : 'Nhập Gene tùy ý'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Circular vs Linear Genome Diagram */}
@@ -246,6 +265,70 @@ export function GenomeMapPanel({
             );
           })}
         </div>
+      </div>
+
+      {/* Saved Custom & CRISPR-Edited Constructs */}
+      <div className="rounded-xl border border-cyan-500/20 bg-[#0A1224] p-3.5">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-cyan-200">
+            {isEn ? 'Custom & CRISPR-Edited Constructs' : 'Thư viện Gene Tùy chỉnh & Biến thể CRISPR'}
+          </span>
+          <span className="font-mono text-[11px] tabular-nums text-slate-400">
+            {customGenes.length}
+          </span>
+        </div>
+
+        {customGenes.length === 0 ? (
+          <p className="mt-2 text-[11px] text-slate-400">
+            {isEn
+              ? 'No custom DNA/mRNA sequences imported yet. Click "Import DNA/FASTA" above to compile one into 3D.'
+              : 'Chưa có chuỗi tùy chỉnh nào. Nhấn "Nhập Gene tùy ý" ở trên để dán chuỗi DNA/mRNA/FASTA và xem 3D.'}
+          </p>
+        ) : (
+          <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+            {customGenes.map((rec) => {
+              const active = rec.gene.id === geneState.gene.id;
+              return (
+                <div
+                  key={rec.id}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                    active
+                      ? 'border-cyan-400 bg-cyan-500/15 text-cyan-50'
+                      : 'border-slate-800 bg-[#040814] text-slate-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectGene(rec.gene.id);
+                      onFocus3DRange(0);
+                    }}
+                    className="flex-1 text-left min-w-0"
+                  >
+                    <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-cyan-300 truncate">
+                      <span>{rec.symbol}</span>
+                      <span className="text-slate-500">·</span>
+                      <span className="text-slate-400">{rec.gene.acidKind}</span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-slate-300">
+                      {isEn ? rec.nameEn : rec.nameVi}
+                    </div>
+                  </button>
+                  {onDeleteCustomGene && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${rec.symbol}`}
+                      onClick={() => onDeleteCustomGene(rec.id)}
+                      className="p-1 text-slate-500 hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
