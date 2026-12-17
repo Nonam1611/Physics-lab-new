@@ -1,6 +1,6 @@
 {
   "reportVersion": "p5-audit-1.0.0",
-  "generatedAtIso": "2026-12-16T09:01:41.943Z",
+  "generatedAtIso": "2026-12-17T13:57:12.879Z",
   "executionMode": "EXTERNAL_CLI_VERIFICATION",
   "webValidationUiAdded": false,
   "sectionA_executiveSummary": {
@@ -28,7 +28,7 @@
     }
   },
   "sectionB_implementationInventory": {
-    "generatedAtIso": "2026-12-16T09:01:41.347Z",
+    "generatedAtIso": "2026-12-17T13:57:12.285Z",
     "inventory": [
       {
         "phase": "P1",
@@ -382,7 +382,7 @@
   },
   "sectionC_scientificValidation": {
     "multiLevelValidation": {
-      "executedAtIso": "2026-12-16T09:01:41.451Z",
+      "executedAtIso": "2026-12-17T13:57:12.391Z",
       "categories": {
         "dataIntegrity": [
           {
@@ -666,7 +666,7 @@
     },
     "moduleAnalysisRecords": [
       {
-        "analysisId": "p5_p3_mod_01_hbond_1797411701361",
+        "analysisId": "p5_p3_mod_01_hbond_1797515832310",
         "experimentId": "P-001",
         "sourcePhase": "P3",
         "moduleId": "mod_01_hbond",
@@ -750,8 +750,8 @@
         "rawResult": {
           "moduleId": "mod_01_hbond",
           "paramsHash": "mod_01_hbond::angleDeg=172|donorAcceptorDistA=2.82|modelOption=geometric_iupac|pairKey=H2O_H2O|temperatureK=298.15@view=molecular_structure",
-          "computedAtMs": 1797411701361,
-          "computeDurationMs": 1.01,
+          "computedAtMs": 1797515832310,
+          "computeDurationMs": 1.31,
           "contract": {
             "modelId": "p3_mod_01_hbond_conceptual_model",
             "modelType": "CONCEPTUAL_MODEL",
@@ -1299,11 +1299,11 @@
           "passedCount": 3,
           "totalCount": 3,
           "summaryNote": "P5 verified 3/3 checks for mod_01_hbond.",
-          "analyzedAtIso": "2026-12-16T09:01:41.362Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.311Z"
         }
       },
       {
-        "analysisId": "p5_p3_mod_02_imf_1797411701364",
+        "analysisId": "p5_p3_mod_02_imf_1797515832313",
         "experimentId": "mod_02_imf",
         "sourcePhase": "P3",
         "moduleId": "mod_02_imf",
@@ -1385,8 +1385,8 @@
         "rawResult": {
           "moduleId": "mod_02_imf",
           "paramsHash": "mod_02_imf::pairKey=CH4_CH4|separationA=4.19|temperatureK=298.15@view=energy_view",
-          "computedAtMs": 1797411701364,
-          "computeDurationMs": 1.32,
+          "computedAtMs": 1797515832313,
+          "computeDurationMs": 2.18,
           "contract": {
             "modelId": "p3_mod_02_imf_analytical_model",
             "modelType": "ANALYTICAL_MODEL",
@@ -2473,11 +2473,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for mod_02_imf.",
-          "analyzedAtIso": "2026-12-16T09:01:41.365Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.317Z"
         }
       },
       {
-        "analysisId": "p5_p3_mod_03_ion_dipole_1797411701365",
+        "analysisId": "p5_p3_mod_03_ion_dipole_1797515832318",
         "experimentId": "P-002",
         "sourcePhase": "P3",
         "moduleId": "mod_03_ion_dipole",
@@ -2554,8 +2554,8 @@
         "rawResult": {
           "moduleId": "mod_03_ion_dipole",
           "paramsHash": "mod_03_ion_dipole::distanceNm=0.24|epsR=4|ionKey=Na+|modelOption=analytical|orientationDeg=0|temperatureK=298.15@view=molecular_structure",
-          "computedAtMs": 1797411701365,
-          "computeDurationMs": 0.82,
+          "computedAtMs": 1797515832318,
+          "computeDurationMs": 0.96,
           "contract": {
             "modelId": "p3_mod_03_ion_dipole_analytical_model",
             "modelType": "ANALYTICAL_MODEL",
@@ -3175,11 +3175,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for mod_03_ion_dipole.",
-          "analyzedAtIso": "2026-12-16T09:01:41.366Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.318Z"
         }
       },
       {
-        "analysisId": "p5_p3_mod_04_electrostatics_1797411701367",
+        "analysisId": "p5_p3_mod_04_electrostatics_1797515832319",
         "experimentId": "P-004",
         "sourcePhase": "P3",
         "moduleId": "mod_04_electrostatics",
@@ -3274,8 +3274,8 @@
         "rawResult": {
           "moduleId": "mod_04_electrostatics",
           "paramsHash": "mod_04_electrostatics::chargeCount=2|epsR=1|q1MicroC=2.5|q2MicroC=-2|q3MicroC=1.5|q4MicroC=-1.5|separationM=0.4@view=electric_field",
-          "computedAtMs": 1797411701367,
-          "computeDurationMs": 1.63,
+          "computedAtMs": 1797515832319,
+          "computeDurationMs": 1.71,
           "contract": {
             "modelId": "p3_mod_04_electrostatics_analytical_model",
             "modelType": "ANALYTICAL_MODEL",
@@ -4890,11 +4890,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for mod_04_electrostatics.",
-          "analyzedAtIso": "2026-12-16T09:01:41.367Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.319Z"
         }
       },
       {
-        "analysisId": "p5_p3_mod_05_diffusion_1797411701379",
+        "analysisId": "p5_p3_mod_05_diffusion_1797515832330",
         "experimentId": "P-003",
         "sourcePhase": "P3",
         "moduleId": "mod_05_diffusion",
@@ -4989,8 +4989,8 @@
         "rawResult": {
           "moduleId": "mod_05_diffusion",
           "paramsHash": "mod_05_diffusion::elapsedSec=0.25|particleCount=140|radiusNm=5|seed=42|temperatureK=298.15|viscosityMPaS=0.89@view=diffusion_view",
-          "computedAtMs": 1797411701379,
-          "computeDurationMs": 11.8,
+          "computedAtMs": 1797515832330,
+          "computeDurationMs": 10.01,
           "contract": {
             "modelId": "p3_mod_05_diffusion_numerical_model",
             "modelType": "NUMERICAL_MODEL",
@@ -7283,11 +7283,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for mod_05_diffusion.",
-          "analyzedAtIso": "2026-12-16T09:01:41.379Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.330Z"
         }
       },
       {
-        "analysisId": "p5_p3_mod_06_thermal_1797411701381",
+        "analysisId": "p5_p3_mod_06_thermal_1797515832332",
         "experimentId": "P-005",
         "sourcePhase": "P3",
         "moduleId": "mod_06_thermal",
@@ -7360,8 +7360,8 @@
         "rawResult": {
           "moduleId": "mod_06_thermal",
           "paramsHash": "mod_06_thermal::seed=7|speciesKey=N2|temperatureK=300@view=particle_interaction",
-          "computedAtMs": 1797411701381,
-          "computeDurationMs": 1.98,
+          "computedAtMs": 1797515832332,
+          "computeDurationMs": 2.12,
           "contract": {
             "modelId": "p3_mod_06_thermal_stochastic_model",
             "modelType": "STOCHASTIC_MODEL",
@@ -8908,11 +8908,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for mod_06_thermal.",
-          "analyzedAtIso": "2026-12-16T09:01:41.382Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.332Z"
         }
       },
       {
-        "analysisId": "p5_p3_mod_07_heat_transfer_1797411701387",
+        "analysisId": "p5_p3_mod_07_heat_transfer_1797515832340",
         "experimentId": "mod_07_heat_transfer",
         "sourcePhase": "P3",
         "moduleId": "mod_07_heat_transfer",
@@ -8996,8 +8996,8 @@
         "rawResult": {
           "moduleId": "mod_07_heat_transfer",
           "paramsHash": "mod_07_heat_transfer::boundaryMode=dirichlet_fixed|elapsedSec=35|initialProfile=step|leftTempK=380|materialKey=Cu|rightTempK=290@view=temperature_field",
-          "computedAtMs": 1797411701387,
-          "computeDurationMs": 4.8,
+          "computedAtMs": 1797515832340,
+          "computeDurationMs": 7.45,
           "contract": {
             "modelId": "p3_mod_07_heat_transfer_numerical_model",
             "modelType": "NUMERICAL_MODEL",
@@ -9795,11 +9795,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for mod_07_heat_transfer.",
-          "analyzedAtIso": "2026-12-16T09:01:41.387Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.340Z"
         }
       },
       {
-        "analysisId": "p5_p3_mod_08_adsorption_1797411701391",
+        "analysisId": "p5_p3_mod_08_adsorption_1797515832342",
         "experimentId": "P-006",
         "sourcePhase": "P3",
         "moduleId": "mod_08_adsorption",
@@ -9873,8 +9873,8 @@
         "rawResult": {
           "moduleId": "mod_08_adsorption",
           "paramsHash": "mod_08_adsorption::enthalpyKJmol=-28|kAds298=1.2|pressureBar=1.5|seed=19|temperatureK=298.15@view=surface_interaction",
-          "computedAtMs": 1797411701391,
-          "computeDurationMs": 4.45,
+          "computedAtMs": 1797515832342,
+          "computeDurationMs": 1.39,
           "contract": {
             "modelId": "p3_mod_08_adsorption_analytical_model",
             "modelType": "ANALYTICAL_MODEL",
@@ -10741,11 +10741,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for mod_08_adsorption.",
-          "analyzedAtIso": "2026-12-16T09:01:41.392Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.342Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_02_acid_base_C-001_1797411701420",
+        "analysisId": "p5_p4_mod_02_acid_base_C-001_1797515832363",
         "experimentId": "C-001",
         "sourcePhase": "P4",
         "moduleId": "mod_02_acid_base",
@@ -10862,8 +10862,8 @@
           "moduleId": "mod_02_acid_base",
           "reactionId": "C-001",
           "paramsHash": "mod_02_acid_base::C-001::",
-          "computedAtMs": 1797411701420,
-          "computeDurationMs": 1.0919360000000324,
+          "computedAtMs": 1797515832363,
+          "computeDurationMs": 1.1843719999999962,
           "adapterKind": "ACID_BASE_EQUILIBRIUM_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "HCl(aq) + H₂O(l) → H₃O⁺(aq) + Cl⁻(aq)",
@@ -11365,11 +11365,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-001 in mod_02_acid_base.",
-          "analyzedAtIso": "2026-12-16T09:01:41.422Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.364Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_02_acid_base_C-002_1797411701423",
+        "analysisId": "p5_p4_mod_02_acid_base_C-002_1797515832364",
         "experimentId": "C-005",
         "sourcePhase": "P4",
         "moduleId": "mod_02_acid_base",
@@ -11485,8 +11485,8 @@
           "moduleId": "mod_02_acid_base",
           "reactionId": "C-002",
           "paramsHash": "mod_02_acid_base::C-002::",
-          "computedAtMs": 1797411701423,
-          "computeDurationMs": 0.8369300000000521,
+          "computedAtMs": 1797515832364,
+          "computeDurationMs": 0.6102730000000065,
           "adapterKind": "ACID_BASE_EQUILIBRIUM_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "CH₃COOH(aq) + H₂O(l) ⇌ CH₃COO⁻(aq) + H₃O⁺(aq)",
@@ -11979,11 +11979,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-002 in mod_02_acid_base.",
-          "analyzedAtIso": "2026-12-16T09:01:41.423Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.364Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_04_ionic_C-003_1797411701423",
+        "analysisId": "p5_p4_mod_04_ionic_C-003_1797515832365",
         "experimentId": "C-002",
         "sourcePhase": "P4",
         "moduleId": "mod_04_ionic",
@@ -12099,8 +12099,8 @@
           "moduleId": "mod_04_ionic",
           "reactionId": "C-003",
           "paramsHash": "mod_04_ionic::C-003::",
-          "computedAtMs": 1797411701423,
-          "computeDurationMs": 0.6002919999999676,
+          "computedAtMs": 1797515832365,
+          "computeDurationMs": 0.5376650000000041,
           "adapterKind": "SOLUBILITY_EQUILIBRIUM_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "Ag⁺(aq) + Cl⁻(aq) → AgCl(s)↓",
@@ -12463,11 +12463,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-003 in mod_04_ionic.",
-          "analyzedAtIso": "2026-12-16T09:01:41.423Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.365Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_03_redox_C-004_1797411701424",
+        "analysisId": "p5_p4_mod_03_redox_C-004_1797515832365",
         "experimentId": "C-003",
         "sourcePhase": "P4",
         "moduleId": "mod_03_redox",
@@ -12592,8 +12592,8 @@
           "moduleId": "mod_03_redox",
           "reactionId": "C-004",
           "paramsHash": "mod_03_redox::C-004::",
-          "computedAtMs": 1797411701424,
-          "computeDurationMs": 0.184662000000003,
+          "computedAtMs": 1797515832365,
+          "computeDurationMs": 0.21145000000001346,
           "adapterKind": "REDOX_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "Fe(s) + Cu²⁺(aq) → Fe²⁺(aq) + Cu(s)",
@@ -12950,11 +12950,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-004 in mod_03_redox.",
-          "analyzedAtIso": "2026-12-16T09:01:41.425Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.366Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_04_ionic_C-005_1797411701425",
+        "analysisId": "p5_p4_mod_04_ionic_C-005_1797515832366",
         "experimentId": "C-004",
         "sourcePhase": "P4",
         "moduleId": "mod_04_ionic",
@@ -13069,8 +13069,8 @@
           "moduleId": "mod_04_ionic",
           "reactionId": "C-005",
           "paramsHash": "mod_04_ionic::C-005::",
-          "computedAtMs": 1797411701425,
-          "computeDurationMs": 0.24732200000005378,
+          "computedAtMs": 1797515832366,
+          "computeDurationMs": 0.2246860000000197,
           "adapterKind": "SOLUBILITY_EQUILIBRIUM_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "NaCl(s) ⇌ Na⁺(aq) + Cl⁻(aq)",
@@ -13383,11 +13383,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-005 in mod_04_ionic.",
-          "analyzedAtIso": "2026-12-16T09:01:41.425Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.366Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_02_acid_base_C-006_1797411701426",
+        "analysisId": "p5_p4_mod_02_acid_base_C-006_1797515832367",
         "experimentId": "C-006",
         "sourcePhase": "P4",
         "moduleId": "mod_02_acid_base",
@@ -13492,8 +13492,8 @@
           "moduleId": "mod_02_acid_base",
           "reactionId": "C-006",
           "paramsHash": "mod_02_acid_base::C-006::",
-          "computedAtMs": 1797411701426,
-          "computeDurationMs": 0.5436750000000075,
+          "computedAtMs": 1797515832367,
+          "computeDurationMs": 0.7855199999999627,
           "adapterKind": "ACID_BASE_EQUILIBRIUM_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "H₃O⁺(aq) + OH⁻(aq) → 2H₂O(l)",
@@ -13880,11 +13880,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-006 in mod_02_acid_base.",
-          "analyzedAtIso": "2026-12-16T09:01:41.426Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.367Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_02_acid_base_C-007_1797411701426",
+        "analysisId": "p5_p4_mod_02_acid_base_C-007_1797515832368",
         "experimentId": "C-007",
         "sourcePhase": "P4",
         "moduleId": "mod_02_acid_base",
@@ -13989,8 +13989,8 @@
           "moduleId": "mod_02_acid_base",
           "reactionId": "C-007",
           "paramsHash": "mod_02_acid_base::C-007::",
-          "computedAtMs": 1797411701426,
-          "computeDurationMs": 0.38871000000006006,
+          "computedAtMs": 1797515832368,
+          "computeDurationMs": 0.24466300000000274,
           "adapterKind": "ACID_BASE_EQUILIBRIUM_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "CO₃²⁻(aq) + 2H⁺(aq) → CO₂(g)↑ + H₂O(l)",
@@ -14318,11 +14318,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-007 in mod_02_acid_base.",
-          "analyzedAtIso": "2026-12-16T09:01:41.426Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.368Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_01_molecular_C-008_1797411701427",
+        "analysisId": "p5_p4_mod_01_molecular_C-008_1797515832368",
         "experimentId": "C-006",
         "sourcePhase": "P4",
         "moduleId": "mod_01_molecular",
@@ -14430,8 +14430,8 @@
           "moduleId": "mod_01_molecular",
           "reactionId": "C-008",
           "paramsHash": "mod_01_molecular::C-008::",
-          "computedAtMs": 1797411701427,
-          "computeDurationMs": 0.6519380000000865,
+          "computedAtMs": 1797515832368,
+          "computeDurationMs": 0.700636999999972,
           "adapterKind": "CATALYTIC_PATHWAY_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "CH₃COOH(l) + C₂H₅OH(l) ⇌ CH₃COOC₂H₅(l) + H₂O(l)",
@@ -15794,11 +15794,11 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-008 in mod_01_molecular.",
-          "analyzedAtIso": "2026-12-16T09:01:41.427Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.368Z"
         }
       },
       {
-        "analysisId": "p5_p4_mod_05_kinetics_eq_C-002_1797411701428",
+        "analysisId": "p5_p4_mod_05_kinetics_eq_C-002_1797515832369",
         "experimentId": "C-005",
         "sourcePhase": "P4",
         "moduleId": "mod_05_kinetics_eq",
@@ -15909,8 +15909,8 @@
           "moduleId": "mod_05_kinetics_eq",
           "reactionId": "C-002",
           "paramsHash": "mod_05_kinetics_eq::C-002::concAM=0.1&temperatureK=298.15",
-          "computedAtMs": 1797411701428,
-          "computeDurationMs": 0.7657870000000457,
+          "computedAtMs": 1797515832369,
+          "computeDurationMs": 0.6573309999999992,
           "adapterKind": "ACID_BASE_EQUILIBRIUM_MODEL",
           "validationStatus": "COMPUTED",
           "activeEquationText": "CH₃COOH(aq) + H₂O(l) ⇌ CH₃COO⁻(aq) + H₃O⁺(aq)",
@@ -16900,12 +16900,12 @@
           "passedCount": 2,
           "totalCount": 2,
           "summaryNote": "P5 verified 2/2 checks for C-002 in mod_05_kinetics_eq.",
-          "analyzedAtIso": "2026-12-16T09:01:41.428Z"
+          "analyzedAtIso": "2026-12-17T13:57:12.369Z"
         }
       }
     ],
     "benchmarks": {
-      "executedAtIso": "2026-12-16T09:01:41.628Z",
+      "executedAtIso": "2026-12-17T13:57:12.541Z",
       "totalCases": 16,
       "passedCases": 16,
       "partialCases": 0,
@@ -17227,7 +17227,7 @@
     }
   },
   "sectionD_regressionAndIntegration": {
-    "executedAtIso": "2026-12-16T09:01:41.715Z",
+    "executedAtIso": "2026-12-17T13:57:12.615Z",
     "checks": [
       {
         "regressionId": "REG-REACTION-CHAMBER",
@@ -17306,55 +17306,55 @@
     "notTestedCount": 1
   },
   "sectionE_performanceAndStability": {
-    "executedAtIso": "2026-12-16T09:01:41.941Z",
-    "nodeHeapUsedMb": 17.97,
-    "nodeRssMb": 148.25,
+    "executedAtIso": "2026-12-17T13:57:12.877Z",
+    "nodeHeapUsedMb": 20.18,
+    "nodeRssMb": 110.47,
     "measurements": [
       {
         "operationId": "PERF-P4-RK45",
         "label": "P4 C-008 RK45 Kinetics (2400 s, catalyzed)",
-        "coldMs": 5.9985,
-        "warmMs": 1.0513,
+        "coldMs": 6.8562,
+        "warmMs": 1.8205,
         "iterations": 40,
         "note": "Uses preallocated RK45 stage scratch arrays."
       },
       {
         "operationId": "PERF-P4-C002-RK45",
         "label": "P4 C-002 Weak-Acid Dynamic Kinetics (600 s)",
-        "coldMs": 0.3081,
-        "warmMs": 0.109,
+        "coldMs": 0.3301,
+        "warmMs": 0.2652,
         "iterations": 40,
         "note": "Scaled relaxation ODE + Newton-Raphson Ka equilibrium."
       },
       {
         "operationId": "PERF-P4-ACID-NR",
         "label": "P4 C-002 Weak-Acid Dilution Curve (33 Newton-Raphson solves)",
-        "coldMs": 0.4575,
-        "warmMs": 0.2582,
+        "coldMs": 1.0541,
+        "warmMs": 0.5093,
         "iterations": 40,
         "note": "Exact log10([H+]) charge-balance root solves."
       },
       {
         "operationId": "PERF-P3-DIFFUSION",
         "label": "P3 PHY-05 Diffusion (FTCS PDE + 220 3D Random Walkers, 1.0 s)",
-        "coldMs": 2.1261,
-        "warmMs": 2.7026,
+        "coldMs": 2.2286,
+        "warmMs": 1.9861,
         "iterations": 40,
         "note": "Zero-copy ping-pong Float64Array buffers in FTCS loop."
       },
       {
         "operationId": "PERF-P3-HEAT",
         "label": "P3 PHY-07 1D Heat Transfer (Cu rod, 300 s)",
-        "coldMs": 0.5007,
-        "warmMs": 0.3403,
+        "coldMs": 0.6578,
+        "warmMs": 0.5094,
         "iterations": 40,
         "note": "Zero-copy ping-pong Float64Array swap per sub-step."
       },
       {
         "operationId": "PERF-P3-ALL8",
         "label": "All 8 P3 Modules End-to-End Sweep",
-        "coldMs": 2.4365,
-        "warmMs": 2.3431,
+        "coldMs": 3.0957,
+        "warmMs": 2.873,
         "iterations": 15,
         "note": "Full interactive P3 physical lab parameter sweep."
       }
@@ -17363,20 +17363,20 @@
       {
         "target": "P4 Dormand–Prince RK45 (C-008, 2400 s)",
         "baselineMs": 2.627,
-        "optimizedMs": 1.0513,
-        "improvementNote": "Hoisted scratch vectors y2..y6/yNext out of step loop (60.0% faster)."
+        "optimizedMs": 1.8205,
+        "improvementNote": "Hoisted scratch vectors y2..y6/yNext out of step loop (30.7% faster)."
       },
       {
         "target": "P3 PHY-05 Fick FTCS Diffusion (1.0 s, 220 walkers)",
         "baselineMs": 3.798,
-        "optimizedMs": 2.7026,
-        "improvementNote": "Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (28.8% faster)."
+        "optimizedMs": 1.9861,
+        "improvementNote": "Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (47.7% faster)."
       },
       {
         "target": "P3 PHY-07 1D Fourier Heat Conduction (Cu, 300 s)",
         "baselineMs": 3.028,
-        "optimizedMs": 0.3403,
-        "improvementNote": "Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (88.8% faster)."
+        "optimizedMs": 0.5094,
+        "improvementNote": "Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (83.2% faster)."
       }
     ],
     "threeJsAudit": {

@@ -27,7 +27,7 @@ const SUBSCRIPT_MAP: Record<string, string> = {
   '₉': '9',
 };
 
-const SUPERSCRIPT_MAP: Record<string, string> = {
+const SUPERSCRIPT_DIGIT_MAP: Record<string, string> = {
   '⁰': '0',
   '¹': '1',
   '²': '2',
@@ -38,15 +38,36 @@ const SUPERSCRIPT_MAP: Record<string, string> = {
   '⁷': '7',
   '⁸': '8',
   '⁹': '9',
+};
+
+const SUPERSCRIPT_SIGN_MAP: Record<string, string> = {
   '⁺': '+',
   '⁻': '-',
 };
 
 function normalizeUnicodeTokens(raw: string): string {
-  return raw
-    .trim()
+  // Convert Unicode superscript charge clusters like ²⁻, ³⁺, ⁺, ⁻ into explicit ^2-, ^3+, +, -
+  // BEFORE flattening subscript digits so SO₄²⁻ + Ba²⁺ -> BaSO₄ becomes SO4^2- + Ba^2+ -> BaSO4.
+  let s = raw.trim().replace(/−/g, '-');
+  const termBoundary = String.raw`(?=\s*(?:\((?:aq|s|l|g)\))?(?:\s|$|\+|->|-->|=>|→|⇌|<=>|<->))`;
+  s = s.replace(
+    new RegExp(`([⁰¹²³⁴⁵⁶⁷⁸⁹]+)([⁺⁻])${termBoundary}`, 'gi'),
+    (_m, digs: string, sign: string) => {
+      const asciiDigits = digs.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => SUPERSCRIPT_DIGIT_MAP[c] ?? c);
+      return `^${asciiDigits}${SUPERSCRIPT_SIGN_MAP[sign] ?? sign}`;
+    }
+  );
+  s = s.replace(
+    new RegExp(`([⁺⁻])([⁰¹²³⁴⁵⁶⁷⁸⁹]+)${termBoundary}`, 'gi'),
+    (_m, sign: string, digs: string) => {
+      const asciiDigits = digs.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => SUPERSCRIPT_DIGIT_MAP[c] ?? c);
+      return `^${asciiDigits}${SUPERSCRIPT_SIGN_MAP[sign] ?? sign}`;
+    }
+  );
+  return s
     .replace(/[₀-₉]/g, (c) => SUBSCRIPT_MAP[c] ?? c)
-    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]/g, (c) => SUPERSCRIPT_MAP[c] ?? c);
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => SUPERSCRIPT_DIGIT_MAP[c] ?? c)
+    .replace(/[⁺⁻]/g, (c) => SUPERSCRIPT_SIGN_MAP[c] ?? c);
 }
 
 function extractPhaseAndBody(input: string): { body: string; phase: PhysicalPhase } {
@@ -59,13 +80,29 @@ function extractPhaseAndBody(input: string): { body: string; phase: PhysicalPhas
   return { body, phase: ph };
 }
 
+const MULTI_CHARGE_MONOATOMIC_CATIONS = new Set([
+  'Be', 'Mg', 'Ca', 'Sr', 'Ba', 'Ra',
+  'Cu', 'Zn', 'Fe', 'Cr', 'Al', 'Mn', 'Co', 'Ni', 'Pb', 'Sn',
+  'Cd', 'Hg', 'Pt', 'Au', 'Ti', 'V', 'Bi', 'Ga', 'In', 'Sc',
+]);
+
+const MULTI_CHARGE_MONOATOMIC_ANIONS = new Set(['S', 'Se', 'Te', 'N', 'P', 'C']);
+
+const KNOWN_POLYATOMIC_2_MINUS = new Set([
+  'CO3', 'SO4', 'SO3', 'S2O3', 'S2O8', 'CrO4', 'Cr2O7', 'C2O4',
+  'SiO3', 'HPO4', 'ZnO2', 'AlO2', 'SeO4', 'MoO4', 'WO4', 'B4O7',
+  'MnO4', 'O2',
+]);
+
+const KNOWN_POLYATOMIC_3_MINUS = new Set(['PO4', 'AsO4', 'BO3']);
+
 function extractChargeAndCore(body: string): { core: string; charge: number; chargeError?: string } {
   const cleaned = body.replace(/[↑↓]/g, '').trim();
   if (!cleaned) {
     return { core: '', charge: 0, chargeError: 'Empty formula string.' };
   }
 
-  // Case 1: Explicit caret charge e.g. CO3^2-, Fe^2+, NH4^+, SO4^-2
+  // Case 1: Explicit caret charge e.g. CO3^2-, Fe^2+, NH4^+, SO4^-2, [Al(OH)4]^-
   const caretMatch = /^(.+?)\^(\d*)([+-])(\d*)$/.exec(cleaned);
   if (caretMatch) {
     const core = caretMatch[1].trim();
@@ -78,14 +115,48 @@ function extractChargeAndCore(body: string): { core: string; charge: number; cha
     return { core, charge: sign * mag };
   }
 
-  // Case 2: Trailing +/- without caret e.g. H3O+, Cl-, CH3COO-, Ag+, OH-, H+, Fe2+, Cu2+, CO32- (ambiguous if digit before +/-!)
-  // Safe rule: only interpret trailing digits as charge magnitude if explicitly separated by ^ OR single +/- at end (H3O+, Cl-, CH3COO-).
-  // Exception: well-known multi-charge forms without caret are only accepted if unambiguous or caret-annotated.
+  // Case 2: Common ASCII multi-charge notation without caret:
+  // - Bracketed coordination complexes: [Al(OH)4]-, [Cu(NH3)4]2+, [Fe(CN)6]4-
+  const bracketChargeMatch = /^(\[.+\])(\d*)([+-])$/.exec(cleaned);
+  if (bracketChargeMatch) {
+    const mag = bracketChargeMatch[2] ? Number(bracketChargeMatch[2]) : 1;
+    if (Number.isInteger(mag) && mag > 0) {
+      return {
+        core: bracketChargeMatch[1],
+        charge: bracketChargeMatch[3] === '-' ? -mag : mag,
+      };
+    }
+  }
+
+  // - Monoatomic cations: Fe2+, Cu2+, Al3+, Ca2+, Zn2+, Sn4+
+  const monoCatMatch = /^([A-Z][a-z]?)([234])\+$/.exec(cleaned);
+  if (monoCatMatch && MULTI_CHARGE_MONOATOMIC_CATIONS.has(monoCatMatch[1])) {
+    return { core: monoCatMatch[1], charge: Number(monoCatMatch[2]) };
+  }
+
+  // - Monoatomic anions: S2-, N3-, P3-
+  const monoAnMatch = /^([A-Z][a-z]?)([234])-$/.exec(cleaned);
+  if (monoAnMatch && MULTI_CHARGE_MONOATOMIC_ANIONS.has(monoAnMatch[1])) {
+    return { core: monoAnMatch[1], charge: -Number(monoAnMatch[2]) };
+  }
+
+  // - Known polyatomic multi-charge anions without caret: SO42-, CO32-, PO43-, Cr2O72-
+  const polyMultiMatch = /^(.+?)([23])-$/.exec(cleaned);
+  if (polyMultiMatch) {
+    const candidateCore = polyMultiMatch[1].trim();
+    const mag = Number(polyMultiMatch[2]);
+    if (
+      (mag === 2 && KNOWN_POLYATOMIC_2_MINUS.has(candidateCore)) ||
+      (mag === 3 && KNOWN_POLYATOMIC_3_MINUS.has(candidateCore))
+    ) {
+      return { core: candidateCore, charge: -mag };
+    }
+  }
+
+  // Case 3: Single trailing +/- without caret e.g. H3O+, Cl-, CH3COO-, Ag+, OH-, H+, NH4+
   const simpleChargeMatch = /^(.+?)([+-])$/.exec(cleaned);
   if (simpleChargeMatch) {
     const left = simpleChargeMatch[1];
-    // Check for e.g. Ca2+ or Fe3+ vs H2+ (Wait: H2+ is rare, Fe2+ / Cu2+ / SO42- -> require ^ for multi-charge or check)
-    // If left ends with [A-Za-z)] and a single trailing +, -, e.g., H3O+, Cl-, Ag+, CH3COO-, OH-, H+
     return {
       core: left.trim(),
       charge: simpleChargeMatch[2] === '-' ? -1 : 1,
@@ -218,7 +289,7 @@ export function parseChemicalFormulaScientific(rawInput: string): ParsedFormulaR
   const { core, charge, chargeError } = extractChargeAndCore(body);
   if (chargeError) errors.push(chargeError);
 
-  const hydrateParts = core.replace(/\s+/g, '').split(/[·.]/);
+  const hydrateParts = core.replace(/\s+/g, '').split(/[·.*]/);
   const totalCounts: Record<string, number> = {};
 
   for (const part of hydrateParts) {
@@ -298,8 +369,9 @@ function parseEquationSide(sideText: string, errors: string[]): ParsedEquationSi
         i === sideText.length - 1 ||
         next === ' ' ||
         next === '(' ||
+        next === '+' ||
         prev === '^' ||
-        (/\d/.test(prev) && (next === '' || next === ' ' || next === '('));
+        (/\d/.test(prev) && (next === '' || next === ' ' || next === '(' || next === '+'));
       if (isChargePlus && buf.trim().length > 0 && !/\s$/.test(buf)) {
         buf += ch;
         continue;
@@ -334,9 +406,10 @@ function parseEquationSide(sideText: string, errors: string[]): ParsedEquationSi
 
 export function parseChemicalEquationString(rawEquation: string): ParsedChemicalEquation {
   const errors: string[] = [];
-  const normalized = normalizeUnicodeTokens(rawEquation)
-    .replace(/⇌|<->|<=>/g, ' <=> ')
-    .replace(/-->|->|=>|→/g, ' -> ');
+  const normalized = normalizeUnicodeTokens(rawEquation).replace(
+    /⇌|<->|<=>|-->|->|=>|→/g,
+    (tok) => (tok === '⇌' || tok === '<->' || tok === '<=>' ? ' <=> ' : ' -> ')
+  );
 
   const hasRev = normalized.includes('<=>');
   const hasIrrev = normalized.includes('->');

@@ -250,8 +250,10 @@ export function ReactionViewport25D({
       for (const uid of m.atom_uids) molByAtom.set(uid, m);
     }
 
+    const isRepMode = simulation.molecules.some((m) => m.group_uid.startsWith('eq_rep_'));
     for (const af of frame.atoms) {
       const mol = molByAtom.get(af.atom.atom_uid) ?? null;
+      if (isRepMode && !mol) continue;
       const offsetKey = mol?.group_uid ?? af.atom.originating_molecule_uid;
       const proj = project25D(af.pos, camera, size.width, size.height, visualOffsets[offsetKey]);
       map.set(af.atom.atom_uid, { atomFrame: af, proj, molecule: mol });
@@ -1123,7 +1125,7 @@ export function ReactionViewport25D({
       </svg>
 
       {/* Top-Left Scientific Status & Solution Legend Overlay */}
-      <div className="pointer-events-none absolute left-4 top-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono">
+      <div className="pointer-events-none absolute left-4 top-3 flex flex-wrap items-center gap-x-3 gap-y-1 pr-64 font-mono text-[11px] lg:pr-72">
         <span className="font-semibold text-cyan-300">
           {frame.stage.stage_code} · {frame.stage.representation_status}
         </span>
@@ -1131,7 +1133,9 @@ export function ReactionViewport25D({
         <span className="text-slate-300">
           {simulation.has_verified_mechanism
             ? 'Verified Mechanism'
-            : 'Conceptual Sequence (Mechanism NOT_PROVIDED in P1)'}
+            : simulation.reaction_id.startsWith('custom_')
+              ? 'Auto-Compiled Equation Sequence (ILLUSTRATIVE)'
+              : 'Conceptual Sequence (Mechanism NOT_PROVIDED in P1)'}
         </span>
         <span className="text-slate-500">·</span>
         <span className={frame.physical_effects.is_colorless ? 'text-slate-300' : 'text-sky-300'}>

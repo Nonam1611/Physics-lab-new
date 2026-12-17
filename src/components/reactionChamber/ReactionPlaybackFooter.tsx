@@ -106,7 +106,11 @@ export function ReactionPlaybackFooter({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-500/15 pb-1.5">
               <div className="inline-flex items-center gap-1.5 font-mono text-[10px] text-slate-400">
                 <Lock className="h-3 w-3 text-cyan-400" />
-                <span>P1 Verified Equation (Read-Only)</span>
+                <span>
+                  {simulation.reaction_id.startsWith('custom_')
+                    ? 'Auto-Balanced Equation (Interactive)'
+                    : 'P1 Verified Equation (Read-Only)'}
+                </span>
               </div>
 
               <div className="flex items-center gap-1 font-mono text-[10px]">

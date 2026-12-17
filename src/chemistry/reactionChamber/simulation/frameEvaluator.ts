@@ -193,13 +193,14 @@ export function evaluateSimulationFrame(
   };
 
   // Determine which molecule groups are currently active in the chamber
+  const isRepMode = sim.molecules.some((m) => m.group_uid.startsWith('eq_rep_'));
   const activeSet = new Set<string>();
   for (const m of sim.molecules) {
     if (m.active_phase === 'always') {
       activeSet.add(m.group_uid);
-    } else if (m.active_phase === 'reactants' && progress < 0.65) {
+    } else if (m.active_phase === 'reactants' && progress < (isRepMode ? 0.57 : 0.65)) {
       activeSet.add(m.group_uid);
-    } else if (m.active_phase === 'products' && progress >= 0.45) {
+    } else if (m.active_phase === 'products' && progress >= (isRepMode ? 0.57 : 0.45)) {
       activeSet.add(m.group_uid);
     }
   }

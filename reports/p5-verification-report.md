@@ -1,6 +1,6 @@
 # ChemLab Interaction Studio — P1–P5 Scientific Verification & Integration Report
 
-- **Generated**: 2026-12-16T09:01:41.943Z
+- **Generated**: 2026-12-17T13:57:12.879Z
 - **Execution Mode**: `EXTERNAL_CLI_VERIFICATION` (Web Validation UI Added: `false`)
 - **Overall Verdict**: **PASS**
 
@@ -77,14 +77,14 @@ Multi-level checks: **34 PASS**, 0 PARTIAL, **0 FAIL**, 0 NOT_TESTED.
 
 ## Section E · Performance & Optimization Profiling
 
-- Process Memory: Heap Used = **17.97 MB**, RSS = **148.25 MB**
+- Process Memory: Heap Used = **20.18 MB**, RSS = **110.47 MB**
 - Static Three.js Disposal Hooks: disposeTree=`true`, cachedGuard=`true`, unmountCleanup=`true`, Browser WebGL FPS=`NOT_TESTED`
 
 | Target | Before (ms) | After (ms) | Notes |
 | :--- | ---: | ---: | :--- |
-| P4 Dormand–Prince RK45 (C-008, 2400 s) | 2.627 | 1.051 | Hoisted scratch vectors y2..y6/yNext out of step loop (60.0% faster). |
-| P3 PHY-05 Fick FTCS Diffusion (1.0 s, 220 walkers) | 3.798 | 2.703 | Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (28.8% faster). |
-| P3 PHY-07 1D Fourier Heat Conduction (Cu, 300 s) | 3.028 | 0.340 | Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (88.8% faster). |
+| P4 Dormand–Prince RK45 (C-008, 2400 s) | 2.627 | 1.821 | Hoisted scratch vectors y2..y6/yNext out of step loop (30.7% faster). |
+| P3 PHY-05 Fick FTCS Diffusion (1.0 s, 220 walkers) | 3.798 | 1.986 | Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (47.7% faster). |
+| P3 PHY-07 1D Fourier Heat Conduction (Cu, 300 s) | 3.028 | 0.509 | Replaced TypedArray .set() copy with zero-copy ping-pong pointer swap (83.2% faster). |
 
 ## Section F · Defect Register & Scientific Limitations
 

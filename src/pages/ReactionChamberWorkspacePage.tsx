@@ -29,8 +29,10 @@ import {
 import type {
   ChamberCameraState,
   ChamberViewSettings,
+  CompiledReactionSimulation,
 } from '../chemistry/reactionChamber/simulation/types';
 import type { ReactionChamberDatabase } from '../chemistry/reactionChamber/types';
+import { EquationSimulatorModal } from '../components/reactionChamber/EquationSimulatorModal';
 import { ReactionPlaybackFooter } from '../components/reactionChamber/ReactionPlaybackFooter';
 import {
   formatMechanismBadgeText,
@@ -91,7 +93,11 @@ export function ReactionChamberWorkspacePage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [selectedReactionId, setSelectedReactionId] = useState<string>('rxn_01_acid_ionization');
+  const [customSimulations, setCustomSimulations] = useState<
+    Record<string, CompiledReactionSimulation>
+  >({});
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const [equationModalOpen, setEquationModalOpen] = useState(false);
   const [validationOpen, setValidationOpen] = useState(false);
   const [part02Report, setPart02Report] = useState<Part02AcceptanceTestReport | null>(null);
 
@@ -138,13 +144,15 @@ export function ReactionChamberWorkspacePage() {
         activePubIds = pubPayload.publishedIds;
       }
 
-      if (activePubIds && activePubIds.length > 0 && !activePubIds.includes(selectedReactionId)) {
-        setSelectedReactionId(activePubIds[0]);
-      } else if (
-        payload.database.reactions.length > 0 &&
-        !payload.database.reactions.some((r) => r.id === selectedReactionId)
-      ) {
-        setSelectedReactionId(payload.database.reactions[0].id);
+      if (!selectedReactionId.startsWith('custom_')) {
+        if (activePubIds && activePubIds.length > 0 && !activePubIds.includes(selectedReactionId)) {
+          setSelectedReactionId(activePubIds[0]);
+        } else if (
+          payload.database.reactions.length > 0 &&
+          !payload.database.reactions.some((r) => r.id === selectedReactionId)
+        ) {
+          setSelectedReactionId(payload.database.reactions[0].id);
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load Part 01 Reaction Database.');
@@ -159,9 +167,12 @@ export function ReactionChamberWorkspacePage() {
   }, []);
 
   const simulation = useMemo(() => {
+    if (customSimulations[selectedReactionId]) {
+      return customSimulations[selectedReactionId];
+    }
     if (!db) return null;
     return compileReactionSimulation(db, selectedReactionId, publishedMap[selectedReactionId]);
-  }, [db, selectedReactionId, publishedMap]);
+  }, [db, selectedReactionId, publishedMap, customSimulations]);
 
   const frame = useMemo(() => {
     if (!simulation) return null;
@@ -177,6 +188,14 @@ export function ReactionChamberWorkspacePage() {
     setSelectedAtomUid(null);
     setSelectedBondUid(null);
     setSelectedMoleculeUid(null);
+  };
+
+  const handleCompiledCustomSimulation = (sim: CompiledReactionSimulation) => {
+    setCustomSimulations((prev) => ({
+      ...prev,
+      [sim.reaction_id]: sim,
+    }));
+    handleSelectReaction(sim.reaction_id);
   };
 
   const isReversibleOscillating = useMemo(() => {
@@ -380,14 +399,23 @@ export function ReactionChamberWorkspacePage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSelectorOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/50 bg-cyan-400/12 px-3 py-1.5 font-mono text-[11px] font-medium text-cyan-100 hover:bg-cyan-400/20 whitespace-nowrap"
+              onClick={() => setEquationModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#040814] transition-colors hover:bg-cyan-300 whitespace-nowrap"
             >
-              <span>
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{isEn ? 'Equation → 2.5D' : 'Nhập PTHH → 2.5D'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectorOpen(true)}
+              className="inline-flex max-w-xs sm:max-w-sm items-center gap-2 rounded-lg border border-cyan-400/50 bg-cyan-400/12 px-3 py-1.5 font-mono text-[11px] font-medium text-cyan-100 hover:bg-cyan-400/20 whitespace-nowrap"
+            >
+              <span className="truncate">
                 {simulation.reaction.reaction_code}: {simulation.reaction.reaction_name}
                 {publishedMap[selectedReactionId] ? ` · v${publishedMap[selectedReactionId].version}` : ''}
               </span>
-              <span className="text-cyan-400">▾</span>
+              <span className="shrink-0 text-cyan-400">▾</span>
             </button>
 
             <button
@@ -643,8 +671,17 @@ export function ReactionChamberWorkspacePage() {
             selectedReactionId={selectedReactionId}
             publishedIds={publishedIds}
             publishedMap={publishedMap}
+            customSimulations={customSimulations}
             onSelectReaction={handleSelectReaction}
             onClose={() => setSelectorOpen(false)}
+          />
+
+          {/* Custom Chemical Equation -> 2.5D Composer Modal */}
+          <EquationSimulatorModal
+            open={equationModalOpen}
+            db={db}
+            onClose={() => setEquationModalOpen(false)}
+            onCompiledSimulation={handleCompiledCustomSimulation}
           />
 
           {/* Part 02 Scientific Validation Report Modal */}

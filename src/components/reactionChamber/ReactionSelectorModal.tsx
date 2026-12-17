@@ -12,6 +12,7 @@ import type {
 } from '../../chemistry/reactionChamber/types';
 
 import type { ReactionAuthoringPackage } from '../../chemistry/reactionChamber/authoring/types';
+import type { CompiledReactionSimulation } from '../../chemistry/reactionChamber/simulation/types';
 
 interface ReactionSelectorModalProps {
   open: boolean;
@@ -19,6 +20,7 @@ interface ReactionSelectorModalProps {
   selectedReactionId: string;
   publishedIds?: string[];
   publishedMap?: Record<string, ReactionAuthoringPackage>;
+  customSimulations?: Record<string, CompiledReactionSimulation>;
   onSelectReaction: (reactionId: string) => void;
   onClose: () => void;
 }
@@ -29,6 +31,7 @@ export function ReactionSelectorModal({
   selectedReactionId,
   publishedIds,
   publishedMap,
+  customSimulations,
   onSelectReaction,
   onClose,
 }: ReactionSelectorModalProps) {
@@ -194,6 +197,62 @@ export function ReactionSelectorModal({
 
         {/* Reaction List */}
         <div className="flex-1 space-y-2 overflow-y-auto p-4">
+          {customSimulations && Object.keys(customSimulations).length > 0 && (
+            <div className="mb-3 space-y-2 border-b border-cyan-500/20 pb-3">
+              <div className="px-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                Custom Equation Studio (Session · {Object.keys(customSimulations).length})
+              </div>
+              {Object.values(customSimulations)
+                .filter((sim) => {
+                  const q = query.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    sim.reaction.reaction_name.toLowerCase().includes(q) ||
+                    sim.reaction.curriculum_topic.toLowerCase().includes(q)
+                  );
+                })
+                .map((sim) => {
+                  const isSelected = sim.reaction_id === selectedReactionId;
+                  return (
+                    <button
+                      key={sim.reaction_id}
+                      type="button"
+                      onClick={() => {
+                        onSelectReaction(sim.reaction_id);
+                        onClose();
+                      }}
+                      className={`flex w-full flex-col gap-1 rounded-lg border p-3 text-left transition-colors ${
+                        isSelected
+                          ? 'border-cyan-400 bg-cyan-500/12'
+                          : 'border-cyan-500/25 bg-[#040814] hover:border-cyan-400/50 hover:bg-[#0D1730]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-cyan-300">
+                            CUSTOM
+                          </span>
+                          <span className="font-mono text-sm font-medium text-cyan-50">
+                            {sim.reaction.reaction_name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-[11px]">
+                          <span className="text-amber-300">{sim.overall_representation_status}</span>
+                          <span className="text-slate-500">·</span>
+                          <span className="text-emerald-400">
+                            {sim.conservation.mapped_atom_count} atoms conserved
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {sim.reaction.curriculum_topic} · {sim.reaction.reaction_reversibility}
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+
           <div className="flex items-center justify-between px-1 text-[11px] font-mono text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <Filter className="h-3 w-3 text-cyan-400" />
