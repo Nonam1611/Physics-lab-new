@@ -229,6 +229,74 @@ export function ChemDashboardPage({ onNavigate }: ChemDashboardPageProps) {
           })}
         </section>
 
+        {/* 3D Virtual Chemistry Workbench Launcher */}
+        <section className="mt-6 rounded-2xl border border-emerald-400/45 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-emerald-300">
+                {isEn
+                  ? 'Virtual Lab 3D · 4 Vessels · 18 Reagents · 10 Presets · Free Mixer'
+                  : 'Bàn thí nghiệm 3D · 4 Loại bình · 18 Hóa chất · 10 Kịch bản · Phối trộn tự do'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? '3D Virtual Chemistry Workbench'
+                  : 'Phòng Thí Nghiệm Hóa Học 3D Đa Năng'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Switch between Erlenmeyer, beaker, round flask, and test tube with pH meter, thermometer, hotplate, spirit burner, gas collection jar, pipette, and buret. Queue 3–5 reagents together for HNO₃ redox (NO/NO₂ fumes), iron oxides, [Cu(NH₃)₄]²⁺ / [Fe(SCN)]²⁺ complexes, and metal plating.'
+                  : 'Chuyển đổi bình nón, cốc đong, bình cầu, ống nghiệm kèm pH kế, nhiệt kế, bếp từ, đèn cồn 3D, ống dẫn & bình thu khí, pipet và buret. Xếp giỏ 3–5 chất trộn cùng lúc cho phản ứng oxi hóa HNO₃ (khí nâu NO₂), oxit sắt, tạo phức chất đổi màu và mạ kim loại.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/lab-3d"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/lab-3d');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-xs font-semibold text-[#040814] transition-colors hover:bg-emerald-300 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Open Lab 3D' : 'Mở Phòng Lab 3D'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
+        {/* Acid-Base Titration & 3D pH Lab Launcher */}
+        <section className="mt-4 rounded-2xl border border-cyan-400/45 bg-[#0A1224] p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-[0.12em] text-cyan-300">
+                {isEn
+                  ? 'Titration Lab 3D · 6 Systems · Exact Charge Balance · 5 Indicators'
+                  : 'Chuẩn độ 3D · 6 Hệ acid–base · Cân bằng điện tích · 5 Chất chỉ thị'}
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-medium text-cyan-50">
+                {isEn
+                  ? 'Acid–Base Titration & 3D pH Curve Lab'
+                  : 'Phòng Chuẩn độ Acid–Base & Đường cong pH 3D'}
+              </h2>
+              <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-slate-300/90">
+                {isEn
+                  ? 'Operate an interactive 3D buret, magnetic stirrer, and digital pH meter synchronized with exact monoprotic/polyprotic pH(V), |dpH/dV| derivative, α(pH) species curves, indicator endpoint error, and CSV export.'
+                  : 'Điều khiển buret 3D, máy khuấy từ và pH kế số đồng bộ chính xác với đồ thị pH(V), đạo hàm |dpH/dV|, phân bố dạng tồn tại α(pH), sai số chất chỉ thị màu và xuất CSV.'}
+              </p>
+            </div>
+            <a
+              href="#/chemistry/titration"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/chemistry/titration');
+              }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 text-xs font-semibold text-[#040814] transition-colors hover:bg-cyan-300 whitespace-nowrap"
+            >
+              <span>{isEn ? 'Open Titration Lab 3D' : 'Mở Chuẩn độ pH 3D'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </section>
+
         {/* Micro-World 3D & Grade 11-12 Curriculum Lab Launcher */}
         <section className="mt-6 rounded-2xl border border-cyan-400/35 bg-[#0A1224] p-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">

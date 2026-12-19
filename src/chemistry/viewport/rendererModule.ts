@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import {
   createStudioEnvironment,
-  detectRendererSoftwareGl,
+  detectSoftwareGl,
+  getOptimalPixelRatio,
+  scheduleAfterDraw,
 } from '../../shared/threeUtils';
 
 export interface StudioRendererController {
@@ -20,14 +22,14 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
   const width = Math.max(mountEl.clientWidth, 320);
   const height = Math.max(mountEl.clientHeight, 320);
 
+  const isSoftwareGl = detectSoftwareGl();
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !isSoftwareGl,
     alpha: false,
-    powerPreference: 'default',
+    powerPreference: 'high-performance',
   });
 
-  const isSoftwareGl = detectRendererSoftwareGl(renderer);
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
   renderer.setSize(width, height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -49,13 +51,16 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
   const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
 
   let rafId = 0;
+  let timerId = 0;
   let lastTime = performance.now();
   let disposed = false;
   let inTick = false;
+  let renderBusy = false;
+  let renderDirty = false;
   let tickFn: ((dt: number) => boolean) | null = null;
   let currentScene: THREE.Scene | null = null;
 
-  const afterDraw = () => {
+  const flushIfSoftware = () => {
     if (!isSoftwareGl) return;
     try {
       const gl = renderer.getContext();
@@ -68,6 +73,7 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
   const loop = (now: number) => {
     rafId = 0;
     if (disposed) return;
+    renderDirty = false;
     const dt = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
 
@@ -78,15 +84,30 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
     } finally {
       inTick = false;
     }
-    afterDraw();
 
-    if (needsMore && !disposed && rafId === 0) {
-      rafId = requestAnimationFrame(loop);
+    const done = () => {
+      renderBusy = false;
+      if ((needsMore || renderDirty) && !disposed && rafId === 0) {
+        rafId = requestAnimationFrame(loop);
+      }
+    };
+
+    if (isSoftwareGl) {
+      scheduleAfterDraw(renderer, done, (id) => {
+        timerId = id;
+      });
+    } else {
+      done();
     }
   };
 
   const requestRender = () => {
-    if (disposed || inTick || rafId !== 0) return;
+    if (disposed || inTick) return;
+    if (renderBusy || rafId !== 0) {
+      renderDirty = true;
+      return;
+    }
+    renderBusy = true;
     lastTime = performance.now();
     rafId = requestAnimationFrame(loop);
   };
@@ -108,7 +129,7 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
     forceRenderFrame(scene: THREE.Scene, camera: THREE.Camera) {
       if (disposed) return;
       renderer.render(scene, camera);
-      afterDraw();
+      flushIfSoftware();
     },
     setRenderTick(tick: (dt: number) => boolean) {
       tickFn = tick;
@@ -126,6 +147,10 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
       if (rafId !== 0) {
         cancelAnimationFrame(rafId);
         rafId = 0;
+      }
+      if (timerId !== 0) {
+        window.clearTimeout(timerId);
+        timerId = 0;
       }
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
       if (currentScene && currentScene.environment === envTexture) {

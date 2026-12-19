@@ -88,6 +88,39 @@ export function QuickSearchModal({ open, onClose, onNavigate }: QuickSearchModal
         path: '/fea',
       },
       {
+        id: 'tool-propulsion',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Propulsion 3D Studio · VCR, Wankel & Stirling'
+          : 'Propulsion 3D Studio · Động cơ VCR, Wankel & Stirling',
+        subtitle: lang === 'en'
+          ? '3D cutaway thermodynamic engines with live P-V & T-S cycle diagrams'
+          : 'Động cơ 3D mặt cắt tương tác kèm đồ thị nhiệt động P-V & T-S trực tiếp',
+        path: '/propulsion',
+      },
+      {
+        id: 'tool-propulsion-em',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Propulsion 3D · Synchronous, Servo PID/FOC & Linear SRM'
+          : 'Propulsion 3D · Đồng bộ Kích từ, Servo Vi bước & SRM Tuyến tính',
+        subtitle: lang === 'en'
+          ? '3D electromagnetic cutaways with V-curve, step response & nonlinear reluctance thrust'
+          : 'Động cơ điện 3D mặt cắt kèm đường cong V, đáp ứng bước PID/FOC & lực từ trở SRM',
+        path: '/propulsion/sync_excited',
+      },
+      {
+        id: 'tool-propulsion-aero',
+        kind: 'tool',
+        title: lang === 'en'
+          ? 'Propulsion 3D · Turbofan/Scramjet, Ion/Hall & Fusion MHD'
+          : 'Propulsion 3D · Turbofan/Scramjet, Tên lửa Ion/Hall & Nhiệt hạch MHD',
+        subtitle: lang === 'en'
+          ? '3D aerospace & plasma cutaways with Brayton shocks, electrostatic Isp & Lorentz β confinement'
+          : 'Động cơ phản lực & plasma 3D với sóng xung kích siêu thanh, xung lượng riêng Isp & giam giữ từ trường MHD',
+        path: '/propulsion/turbofan_scramjet',
+      },
+      {
         id: 'tool-chemistry-dashboard',
         kind: 'tool',
         title: 'Chemistry Lab · Dashboard',

@@ -6,6 +6,9 @@ import {
   createStudioEnvironment,
   detectSoftwareGl,
   disposeObject3DTree,
+  getOptimalPixelRatio,
+  prewarmRendererScene,
+  scheduleAfterDraw,
 } from '../../shared/threeUtils';
 import type {
   SimulationEvent,
@@ -170,7 +173,7 @@ export function RadiationViewport({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 420, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -199,9 +202,9 @@ export function RadiationViewport({
     controls.maxDistance = 18;
     controls.target.set(0, 0, 0);
 
-    // Three-point studio lighting
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.55));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    // Three-point studio lighting (warm key + cool hemisphere fill + cyan rim)
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#081120', 0.85));
+    const keyLight = new THREE.DirectionalLight('#FFFBEB', 1.45);
     keyLight.position.set(5, 7, 6);
     scene.add(keyLight);
     const rimLight = new THREE.DirectionalLight(0x22d3ee, 0.85);
@@ -256,31 +259,11 @@ export function RadiationViewport({
     );
     scene.add(headMesh);
 
-    let frameId = 0;
+    let rafId = 0;
+    let timerId = 0;
     let renderBusy = false;
     let renderDirty = false;
     let disposed = false;
-
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      if (!sync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      const poll = () => {
-        if (disposed) return;
-        const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    };
 
     const requestRender = () => {
       if (disposed) return;
@@ -289,7 +272,8 @@ export function RadiationViewport({
         return;
       }
       renderBusy = true;
-      frameId = requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
         if (disposed) return;
         renderDirty = false;
         controls.update();
@@ -298,8 +282,13 @@ export function RadiationViewport({
           renderBusy = false;
           if (renderDirty && !disposed) requestRender();
         };
-        if (isSoftwareGl) afterDraw(done);
-        else done();
+        if (isSoftwareGl) {
+          scheduleAfterDraw(renderer, done, (id) => {
+            timerId = id;
+          });
+        } else {
+          done();
+        }
       });
     };
 
@@ -384,12 +373,13 @@ export function RadiationViewport({
       },
     };
 
+    prewarmRendererScene(renderer, scene, camera, isSoftwareGl);
     requestRender();
 
     return () => {
       disposed = true;
-      window.clearTimeout(frameId);
-      cancelAnimationFrame(frameId);
+      window.clearTimeout(timerId);
+      cancelAnimationFrame(rafId);
       cancelAnimationFrame(resizeRafId);
       ro.disconnect();
       controls.removeEventListener('change', onControlChange);
@@ -488,6 +478,7 @@ export function RadiationViewport({
         }
       }
       inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
       latticeGroup.add(inst);
     }
 
@@ -721,7 +712,7 @@ export function RadiationViewport({
   return (
     <div className="relative flex h-[430px] w-full flex-col overflow-hidden rounded-xl border border-cyan-500/25 bg-[#040814]">
       {/* Top Floating Viewport Toolbar */}
-      <div className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-cyan-500/20 bg-[#0A1224]/90 px-3 py-2 backdrop-blur-sm">
+      <div className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-cyan-500/20 bg-[#0A1224]/95 px-3 py-2">
         <div className="flex items-center gap-3">
           <div className="inline-flex rounded-lg border border-cyan-500/25 bg-[#040814] p-0.5">
             <button
@@ -981,11 +972,11 @@ export function RadiationViewport({
         {/* Layer: Labels & Scientific Annotations (Semantic DOM Overlays) */}
         {layers.labels && (
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col gap-1 text-[11px] font-mono">
-            <div className="rounded-lg border border-cyan-500/25 bg-[#0A1224]/85 px-2.5 py-1 text-cyan-200 backdrop-blur-sm">
+            <div className="rounded-lg border border-cyan-500/25 bg-[#0A1224]/92 px-2.5 py-1 text-cyan-200">
               {result.particle.symbol} · E₀ = {result.params.energyMeV < 0.001 ? `${(result.params.energyMeV * 1e6).toFixed(2)} eV` : `${result.params.energyMeV.toFixed(3)} MeV`}
             </div>
             {comparisonResult && (
-              <div className="rounded-lg border border-amber-400/35 bg-[#0A1224]/85 px-2.5 py-1 text-amber-200 backdrop-blur-sm">
+              <div className="rounded-lg border border-amber-400/35 bg-[#0A1224]/92 px-2.5 py-1 text-amber-200">
                 vs {comparisonResult.material.formula} ({isEn ? 'Compare Active' : 'Đang so sánh'})
               </div>
             )}
@@ -993,7 +984,7 @@ export function RadiationViewport({
         )}
 
         {layers.scientificAnnotations && activeEvent && (
-          <div className="pointer-events-auto absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/30 bg-[#0A1224]/90 px-3 py-2 text-xs backdrop-blur-sm">
+          <div className="pointer-events-auto absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/30 bg-[#0A1224]/95 px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span
                 className="inline-block h-2.5 w-2.5 rounded-sm"

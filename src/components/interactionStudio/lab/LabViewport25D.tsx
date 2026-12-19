@@ -22,8 +22,11 @@ import type {
 } from '../../../chemistry/interactionStudio/p2/types';
 import {
   createStudioEnvironment,
-  detectRendererSoftwareGl,
+  detectSoftwareGl,
   disposeObject3DTree,
+  getOptimalPixelRatio,
+  prewarmRendererScene,
+  scheduleAfterDraw,
 } from '../../../shared/threeUtils';
 import type { LabWorkspaceAction } from '../../../chemistry/interactionStudio/p2/stateManager';
 
@@ -185,10 +188,11 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       const mount = mountRef.current;
       if (!mount) return;
 
+      const isSoftwareGl = detectSoftwareGl();
       let renderer: THREE.WebGLRenderer;
       try {
         renderer = new THREE.WebGLRenderer({
-          antialias: true,
+          antialias: !isSoftwareGl,
           alpha: false,
           powerPreference: 'high-performance',
         });
@@ -197,11 +201,10 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         return;
       }
 
-      const isSoftwareGl = detectRendererSoftwareGl(renderer);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
       renderer.shadowMap.enabled = !isSoftwareGl;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.setSize(Math.max(mount.clientWidth, 320), Math.max(mount.clientHeight, 320), false);
@@ -335,7 +338,8 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       let potLastSig = '';
 
       let disposed = false;
-      let frameId = 0;
+      let rafId = 0;
+      let timerId = 0;
       let renderBusy = false;
       let renderDirty = false;
       let overlayDirty = true;
@@ -344,31 +348,6 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       let lastOverlayProjMs = 0;
       const gasBubbles: Array<{ x: number; y: number; z: number; baseX: number; baseZ: number; speed: number; scale: number }> = [];
       let bubbleInst: THREE.InstancedMesh | null = null;
-
-      const afterDraw = (cb: () => void) => {
-        try {
-          const gl = renderer.getContext() as WebGL2RenderingContext;
-          if (typeof gl.fenceSync === 'function') {
-            const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-            gl.flush();
-            const poll = () => {
-              if (disposed) return;
-              const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-              if (status === gl.UNSIGNALED) {
-                frameId = window.setTimeout(poll, 5);
-              } else {
-                if (sync) gl.deleteSync(sync);
-                frameId = window.setTimeout(cb, 80);
-              }
-            };
-            frameId = window.setTimeout(poll, 5);
-            return;
-          }
-        } catch {
-          // fallback if WebGL1 context
-        }
-        frameId = window.setTimeout(cb, 80);
-      };
 
       const projectOverlays = () => {
         const eng = engineRef.current;
@@ -580,7 +559,7 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       };
 
       const renderFrame = (nowMs: number) => {
-        frameId = 0;
+        rafId = 0;
         if (disposed || document.hidden) {
           renderBusy = false;
           return;
@@ -646,7 +625,9 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
 
         if (isSoftwareGl) {
           if (shouldContinue || renderDirty) {
-            afterDraw(done);
+            scheduleAfterDraw(renderer, done, (id) => {
+              timerId = id;
+            });
           } else {
             renderBusy = false;
           }
@@ -656,8 +637,12 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
       };
 
       const scheduleFrame = () => {
-        if (disposed || frameId !== 0 || document.hidden) return;
-        frameId = window.requestAnimationFrame(renderFrame);
+        if (disposed || rafId !== 0 || document.hidden) return;
+        rafId = window.requestAnimationFrame(() => {
+          const t = performance.now();
+          rafId = 0;
+          renderFrame(t);
+        });
       };
 
       const requestRender = () => {
@@ -735,11 +720,13 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
             : new THREE.MeshPhysicalMaterial({
                 color: '#E0F2FE',
                 transparent: true,
-                opacity: 0.28,
-                roughness: 0.12,
-                metalness: 0.05,
-                transmission: 0.55,
+                opacity: 0.24,
+                roughness: 0.1,
+                metalness: 0.08,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.08,
                 ior: 1.48,
+                envMapIntensity: 1.35,
                 depthWrite: false,
               });
           const vesselMesh = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 2.8, 32, 1, true), glassMat);
@@ -1707,25 +1694,19 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         projectOverlays,
         sharedGeos,
         envDispose: () => {
+          if (scene.environment === envTexture) scene.environment = null;
           envTarget?.dispose();
-          envTexture?.dispose();
         },
       };
 
       rebuildScene();
-      if (!isSoftwareGl) {
-        try {
-          renderer.compile(scene, cameraCtrl.getActiveCamera());
-        } catch {
-          // safe skip if shader prewarm unsupported
-        }
-      }
+      prewarmRendererScene(renderer, scene, cameraCtrl.getActiveCamera(), isSoftwareGl);
 
       return () => {
         disposed = true;
-        window.cancelAnimationFrame(frameId);
+        window.cancelAnimationFrame(rafId);
         window.cancelAnimationFrame(resizeRafId);
-        window.clearTimeout(frameId);
+        window.clearTimeout(timerId);
         resizeObs.disconnect();
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
@@ -1740,8 +1721,8 @@ export const LabViewport25D = forwardRef<LabViewport25DHandle, LabViewport25DPro
         potTex?.dispose();
         grid.geometry.dispose();
         gridMat.dispose();
+        if (scene.environment === envTexture) scene.environment = null;
         envTarget?.dispose();
-        envTexture?.dispose();
         cameraCtrl.dispose();
         renderer.dispose();
         if (renderer.domElement.parentElement === mount) {

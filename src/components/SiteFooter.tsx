@@ -13,6 +13,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
   const [optedOut, setOptedOut] = useState<boolean>(() => isTelemetryOptedOut());
   const isChemLab = currentPath.startsWith('/chemistry');
   const isBioLab = currentPath.startsWith('/biology');
+  const isPropulsionLab = currentPath.startsWith('/propulsion');
 
   const links = isBioLab
     ? [
@@ -42,6 +43,8 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
           { path: '/#models', label: t('footer.library') },
           { path: '/graphs', label: t('nav.graphs') },
           { path: '/validation', label: t('footer.validation') },
+          { path: '/fea', label: t('nav.fea') },
+          { path: '/propulsion', label: t('nav.propulsion') },
           { path: '/chemistry', label: t('nav.chemistry') },
           { path: '/biology', label: t('nav.biology') },
           { path: '/terms', label: t('footer.terms') },
@@ -59,7 +62,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
       className={`border-t transition-colors ${
         isBioLab
           ? 'mt-16 border-emerald-500/20 bg-[#040814] text-slate-200'
-          : isChemLab
+          : isChemLab || isPropulsionLab
             ? 'mt-16 border-cyan-500/20 bg-[#040814] text-slate-200'
             : 'mt-24 border-border bg-card/60 text-foreground'
       }`}
@@ -73,14 +76,24 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
           <div>
             <p
               className={`font-display text-lg font-medium ${
-                isBioLab ? 'text-emerald-50' : isChemLab ? 'text-cyan-50' : 'text-foreground'
+                isBioLab
+                  ? 'text-emerald-50'
+                  : isChemLab || isPropulsionLab
+                    ? 'text-cyan-50'
+                    : 'text-foreground'
               }`}
             >
-              {isBioLab ? 'Biology Lab' : isChemLab ? 'Chemistry Lab' : 'Physics Lab'}
+              {isBioLab
+                ? 'Biology Lab'
+                : isChemLab
+                  ? 'Chemistry Lab'
+                  : isPropulsionLab
+                    ? 'Propulsion 3D Studio'
+                    : 'Physics Lab'}
             </p>
             <p
               className={`mt-1 max-w-md text-[13px] leading-relaxed ${
-                isBioLab || isChemLab ? 'text-slate-400' : 'text-muted-foreground'
+                isBioLab || isChemLab || isPropulsionLab ? 'text-slate-400' : 'text-muted-foreground'
               }`}
             >
               {isBioLab ? t('footer.bioTagline') : isChemLab ? t('footer.chemTagline') : t('footer.tagline')}
@@ -90,7 +103,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
         <div className="flex flex-col items-start gap-3 sm:items-end">
           <div
             className={`flex flex-wrap gap-x-5 gap-y-2 text-[13px] ${
-              isBioLab || isChemLab ? 'text-slate-400' : 'text-muted-foreground'
+              isBioLab || isChemLab || isPropulsionLab ? 'text-slate-400' : 'text-muted-foreground'
             }`}
           >
             {links.map((l) => (
@@ -104,7 +117,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
                 className={`whitespace-nowrap transition-colors ${
                   isBioLab
                     ? 'hover:text-emerald-300'
-                    : isChemLab
+                    : isChemLab || isPropulsionLab
                       ? 'hover:text-cyan-300'
                       : 'hover:text-foreground'
                 }`}
@@ -119,7 +132,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
             className={`text-[11px] underline-offset-4 hover:underline ${
               isBioLab
                 ? 'text-slate-400 hover:text-emerald-200'
-                : isChemLab
+                : isChemLab || isPropulsionLab
                   ? 'text-slate-400 hover:text-cyan-200'
                   : 'text-muted-foreground/80 hover:text-foreground'
             }`}

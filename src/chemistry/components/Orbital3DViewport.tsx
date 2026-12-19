@@ -5,6 +5,9 @@ import {
   createStudioEnvironment,
   detectSoftwareGl,
   disposeObject3DTree,
+  getOptimalPixelRatio,
+  prewarmRendererScene,
+  scheduleAfterDraw,
 } from '../../shared/threeUtils';
 import {
   buildHybridLobeGeometry,
@@ -120,7 +123,7 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
 
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 460);
@@ -178,34 +181,11 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     controlsRef.current = controls;
 
     // Coalesced render-on-demand with Software-WebGL pacing
-    let frameId = 0;
+    let rafId = 0;
+    let timerId = 0;
     let renderBusy = false;
     let renderDirty = false;
     let disposed = false;
-
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      if (!gl || !gl.fenceSync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          if (sync) gl.deleteSync(sync);
-          return;
-        }
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    };
 
     const requestRender = () => {
       if (disposed) return;
@@ -214,7 +194,8 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
         return;
       }
       renderBusy = true;
-      frameId = requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
         if (disposed) return;
         renderDirty = false;
         controls.update();
@@ -223,8 +204,13 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
           renderBusy = false;
           if (renderDirty && !disposed) requestRender();
         };
-        if (isSoftwareGl) afterDraw(done);
-        else done();
+        if (isSoftwareGl) {
+          scheduleAfterDraw(renderer, done, (id) => {
+            timerId = id;
+          });
+        } else {
+          done();
+        }
       });
     };
 
@@ -254,16 +240,14 @@ export function Orbital3DViewport(props: Orbital3DViewportProps) {
     });
     ro.observe(container);
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    prewarmRendererScene(renderer, scene, camera, isSoftwareGl);
     requestRender();
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(frameId);
+      cancelAnimationFrame(rafId);
       cancelAnimationFrame(resizeRafId);
-      clearTimeout(frameId);
+      window.clearTimeout(timerId);
       ro.disconnect();
       controls.removeEventListener('change', requestRender);
       controls.dispose();

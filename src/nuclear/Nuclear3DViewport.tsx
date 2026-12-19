@@ -5,6 +5,9 @@ import {
   createStudioEnvironment,
   detectSoftwareGl,
   disposeObject3DTree,
+  getOptimalPixelRatio,
+  prewarmRendererScene,
+  scheduleAfterDraw,
 } from '../shared/threeUtils';
 import type {
   CameraPreset,
@@ -105,7 +108,7 @@ export function Nuclear3DViewport({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -829,36 +832,12 @@ export function Nuclear3DViewport({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
 
     // Render scheduling (render-on-demand + smooth transition damping + software-WebGL pacing)
-    let frameId = 0;
+    let rafId = 0;
+    let timerId = 0;
     let renderBusy = false;
     let renderDirty = false;
     let lastNow = performance.now();
     let disposed = false;
-
-    const afterDraw = (cb: () => void) => {
-      try {
-        const gl = renderer.getContext() as WebGL2RenderingContext;
-        if (gl && typeof gl.fenceSync === 'function') {
-          const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          gl.flush();
-          const poll = () => {
-            if (disposed) return;
-            const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-            if (state === gl.UNSIGNALED) {
-              frameId = window.setTimeout(poll, 5);
-            } else {
-              gl.deleteSync(sync);
-              frameId = window.setTimeout(cb, 80);
-            }
-          };
-          frameId = window.setTimeout(poll, 5);
-          return;
-        }
-      } catch {
-        // fallback below
-      }
-      frameId = window.setTimeout(cb, 80);
-    };
 
     const stepAndRender = (now: number) => {
       if (disposed) return;
@@ -1008,7 +987,9 @@ export function Nuclear3DViewport({
       };
 
       if (isSoftwareGl) {
-        afterDraw(done);
+        scheduleAfterDraw(renderer, done, (id) => {
+          timerId = id;
+        });
       } else {
         done();
       }
@@ -1022,7 +1003,7 @@ export function Nuclear3DViewport({
       }
       renderBusy = true;
       renderDirty = false;
-      frameId = window.requestAnimationFrame(stepAndRender);
+      rafId = window.requestAnimationFrame(stepAndRender);
     };
 
     controls.addEventListener('change', requestRender);
@@ -1034,13 +1015,14 @@ export function Nuclear3DViewport({
     };
 
     rebuildActiveModel(liveRef.current.snapshot.modelId);
+    prewarmRendererScene(renderer, scene, camera, isSoftwareGl);
     requestRender();
 
     return () => {
       disposed = true;
-      window.cancelAnimationFrame(frameId);
+      window.cancelAnimationFrame(rafId);
       window.cancelAnimationFrame(resizeRafId);
-      window.clearTimeout(frameId);
+      window.clearTimeout(timerId);
       ro.disconnect();
       controls.removeEventListener('change', requestRender);
       controls.dispose();
@@ -1052,6 +1034,7 @@ export function Nuclear3DViewport({
       disposeGroup(basePlinth);
       grid.geometry.dispose();
       gridMat.dispose();
+      if (scene.environment === envTexture) scene.environment = null;
       envTarget?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { detectRendererSoftwareGl } from '../../shared/threeUtils';
+import {
+  createStudioEnvironment,
+  detectSoftwareGl,
+  getOptimalPixelRatio,
+  prewarmRendererScene,
+  scheduleAfterDraw,
+} from '../../shared/threeUtils';
 import type { AtomicElementFull, AtomIsotope } from '../atomicData';
 
 interface Atom3DViewerProps {
@@ -54,28 +60,52 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     const container = mountRef.current;
     if (!container || typeof window === 'undefined') return;
 
+    const isSoftwareGl = detectSoftwareGl();
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
     } catch (err) {
       setWebglError(err instanceof Error ? err.message : 'Không khởi tạo được WebGL 3D.');
       return;
     }
     setWebglError(null);
 
-    const isSoftwareGl = detectRendererSoftwareGl(renderer);
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 440);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
     renderer.setSize(w, h, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.touchAction = 'none';
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+    const onContextRestored = () => {
+      engineRef.current?.requestStepRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(isLight ? '#F1F5F9' : '#070B14');
+
+    const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
+    if (envTexture) {
+      scene.environment = envTexture;
+      if ('environmentIntensity' in scene) {
+        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.65;
+      }
+    }
 
     const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 200);
     camera.position.set(7.5, 5.5, 9.5);
@@ -84,10 +114,13 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.1;
 
-    scene.add(new THREE.AmbientLight('#FFFFFF', 0.85));
-    const keyLight = new THREE.DirectionalLight('#FFFFFF', 1.4);
+    // Warm/cool 3-point studio lighting rig
+    const hemi = new THREE.HemisphereLight('#E0F2FE', '#0F172A', 0.95);
+    const keyLight = new THREE.DirectionalLight('#FFFBEB', 1.65);
     keyLight.position.set(10, 14, 12);
-    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight('#38BDF8', 0.72);
+    rimLight.position.set(-9, -4, -8);
+    scene.add(hemi, keyLight, rimLight);
 
     const rootGroup = new THREE.Group();
     const nucGroup = new THREE.Group();
@@ -98,13 +131,22 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     const segs = isSoftwareGl ? 10 : 14;
     const nucleonGeo = new THREE.SphereGeometry(0.16, segs, Math.max(8, segs - 2));
     const electronGeo = new THREE.SphereGeometry(0.13, segs, Math.max(8, segs - 2));
-    const protonMat = new THREE.MeshStandardMaterial({ color: '#EF4444', roughness: 0.35 });
-    const neutronMat = new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.45 });
+    const protonMat = new THREE.MeshStandardMaterial({
+      color: '#EF4444',
+      roughness: 0.3,
+      metalness: 0.18,
+    });
+    const neutronMat = new THREE.MeshStandardMaterial({
+      color: '#64748B',
+      roughness: 0.56,
+      metalness: 0.08,
+    });
     const electronMat = new THREE.MeshStandardMaterial({
       color: '#22D3EE',
       emissive: '#06B6D4',
-      emissiveIntensity: 0.6,
-      roughness: 0.2,
+      emissiveIntensity: 0.65,
+      roughness: 0.18,
+      metalness: 0.35,
     });
     const ringMat = new THREE.LineBasicMaterial({
       color: isLight ? '#64748B' : '#1E3A5F',
@@ -154,10 +196,17 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
       if (!shouldRun()) return;
       stepFrame(now);
       if (isSoftwareGl) {
-        timerId = window.setTimeout(() => {
-          timerId = 0;
-          if (shouldRun()) rafId = requestAnimationFrame(animate);
-        }, 90);
+        scheduleAfterDraw(
+          renderer,
+          () => {
+            timerId = 0;
+            if (shouldRun()) rafId = requestAnimationFrame(animate);
+          },
+          (id) => {
+            timerId = id;
+          },
+          90
+        );
       } else {
         rafId = requestAnimationFrame(animate);
       }
@@ -205,6 +254,8 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
       },
     };
 
+    prewarmRendererScene(renderer, scene, camera, isSoftwareGl);
+
     const io = new IntersectionObserver(
       (entries) => {
         inView = entries[0]?.isIntersecting ?? true;
@@ -247,13 +298,21 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
       io.disconnect();
       document.removeEventListener('visibilitychange', syncLoop);
       ro.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
       while (ringsGroup.children.length > 0) {
         const ch = ringsGroup.children[0] as THREE.Line;
         ringsGroup.remove(ch);
         ch.geometry?.dispose();
       }
+      nucGroup.children.forEach((ch) => {
+        if (ch instanceof THREE.InstancedMesh) ch.dispose();
+      });
       nucGroup.clear();
+      if (engineRef.current?.electronInst) {
+        engineRef.current.electronInst.dispose();
+      }
       rootGroup.clear();
       nucleonGeo.dispose();
       electronGeo.dispose();
@@ -261,6 +320,8 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
       neutronMat.dispose();
       electronMat.dispose();
       ringMat.dispose();
+      if (scene.environment === envTexture) scene.environment = null;
+      envTarget?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -297,8 +358,12 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
 
     const maxShellRadius = 2.6 + activeShells.length * 1.15;
     camera.position.set(maxShellRadius * 1.15, maxShellRadius * 0.85, maxShellRadius * 1.45);
+    eng.controls.target.set(0, 0, 0);
 
     // Rebuild Instanced Nucleus (max 2 draw calls total!)
+    nucGroup.children.forEach((ch) => {
+      if (ch instanceof THREE.InstancedMesh) ch.dispose();
+    });
     nucGroup.clear();
     const totalNucleons = Math.max(1, isotope.protons + isotope.neutrons);
     const capped = Math.min(totalNucleons, 84);
@@ -346,6 +411,7 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     }
     if (eng.electronInst) {
       rootGroup.remove(eng.electronInst);
+      eng.electronInst.dispose();
       eng.electronInst = null;
     }
 
@@ -386,6 +452,7 @@ export function Atom3DViewer({ element, isotope, isLight, shellsOverride }: Atom
     if (slots.length > 0) {
       const eInst = new THREE.InstancedMesh(electronGeo, electronMat, slots.length);
       eInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      eInst.frustumCulled = false;
       rootGroup.add(eInst);
       eng.electronInst = eInst;
     }

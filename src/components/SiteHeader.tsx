@@ -27,7 +27,8 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
 
   const isChemLab = currentPath.startsWith('/chemistry');
   const isBioLab = currentPath.startsWith('/biology');
-  const isDarkLab = isChemLab || isBioLab;
+  const isPropulsionLab = currentPath.startsWith('/propulsion');
+  const isDarkLab = isChemLab || isBioLab || isPropulsionLab;
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -71,6 +72,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
             { path: '/cfd', label: t('nav.cfd') },
             { path: '/nbody', label: t('nav.nbody') },
             { path: '/fea', label: t('nav.fea') },
+            { path: '/propulsion', label: t('nav.propulsion') },
           ],
         },
       ]
@@ -101,6 +103,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               { path: '/cfd', label: t('nav.cfd') },
               { path: '/nbody', label: t('nav.nbody') },
               { path: '/fea', label: t('nav.fea') },
+              { path: '/propulsion', label: t('nav.propulsion') },
             ],
           },
         ]
@@ -115,6 +118,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               { path: '/cfd', label: t('nav.cfd') },
               { path: '/nbody', label: t('nav.nbody') },
               { path: '/fea', label: t('nav.fea') },
+              { path: '/propulsion', label: t('nav.propulsion') },
             ],
           },
           {
@@ -252,7 +256,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
       className={`sticky top-0 z-40 w-full border-b transition-colors ${
         isBioLab
           ? 'border-emerald-500/25 bg-[#040814]/95 text-slate-100'
-          : isChemLab
+          : isChemLab || isPropulsionLab
             ? 'border-cyan-500/25 bg-[#040814]/95 text-slate-100'
             : 'border-border/80 bg-background/95 text-foreground'
       }`}
@@ -269,7 +273,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
             className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${
               isBioLab
                 ? 'border-emerald-500/30 bg-[#0A1224] text-emerald-100 hover:border-emerald-400/60'
-                : isChemLab
+                : isChemLab || isPropulsionLab
                   ? 'border-cyan-500/30 bg-[#0A1224] text-cyan-100 hover:border-cyan-400/60'
                   : 'border-border bg-card text-foreground hover:bg-secondary/60'
             }`}
@@ -278,8 +282,21 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
           </button>
 
           <a
-            href={isBioLab ? '#/biology' : isChemLab ? '#/chemistry' : '#/'}
-            onClick={(e) => handleNav(e, isBioLab ? '/biology' : isChemLab ? '/chemistry' : '/')}
+            href={
+              isBioLab
+                ? '#/biology'
+                : isChemLab
+                  ? '#/chemistry'
+                  : isPropulsionLab
+                    ? '#/propulsion'
+                    : '#/'
+            }
+            onClick={(e) =>
+              handleNav(
+                e,
+                isBioLab ? '/biology' : isChemLab ? '/chemistry' : isPropulsionLab ? '/propulsion' : '/'
+              )
+            }
             className="flex shrink-0 items-center gap-2.5 whitespace-nowrap"
           >
             <BrandLogo
@@ -288,10 +305,20 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
             />
             <span
               className={`font-display text-xl font-medium tracking-tight leading-none ${
-                isBioLab ? 'text-emerald-50' : isChemLab ? 'text-cyan-50' : 'text-foreground'
+                isBioLab
+                  ? 'text-emerald-50'
+                  : isChemLab || isPropulsionLab
+                    ? 'text-cyan-50'
+                    : 'text-foreground'
               }`}
             >
-              {isBioLab ? 'Biology Lab' : isChemLab ? 'Chemistry Lab' : 'Physics Lab'}
+              {isBioLab
+                ? 'Biology Lab'
+                : isChemLab
+                  ? 'Chemistry Lab'
+                  : isPropulsionLab
+                    ? 'Propulsion 3D'
+                    : 'Physics Lab'}
             </span>
           </a>
         </div>
@@ -320,7 +347,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 isBioLab
                   ? 'border-emerald-500/30 bg-[#0A1224] text-slate-300 hover:border-emerald-400/60 hover:text-emerald-100'
-                  : isChemLab
+                  : isChemLab || isPropulsionLab
                     ? 'border-cyan-500/30 bg-[#0A1224] text-slate-300 hover:border-cyan-400/60 hover:text-cyan-100'
                     : 'border-border bg-card text-muted-foreground hover:text-foreground'
               }`}
@@ -337,7 +364,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
             className={`inline-flex items-center rounded-lg border p-0.5 ${
               isBioLab
                 ? 'border-emerald-500/30 bg-[#0A1224]'
-                : isChemLab
+                : isChemLab || isPropulsionLab
                   ? 'border-cyan-500/30 bg-[#0A1224]'
                   : 'border-border bg-card'
             }`}
@@ -350,12 +377,12 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
                 lang === 'vi'
                   ? isBioLab
                     ? 'bg-emerald-400 text-[#040814] font-semibold'
-                    : isChemLab
+                    : isChemLab || isPropulsionLab
                       ? 'bg-cyan-400 text-[#040814] font-semibold'
                       : 'bg-foreground text-background'
                   : isBioLab
                     ? 'text-slate-400 hover:text-emerald-100'
-                    : isChemLab
+                    : isChemLab || isPropulsionLab
                       ? 'text-slate-400 hover:text-cyan-100'
                       : 'text-muted-foreground hover:text-foreground'
               }`}
@@ -370,12 +397,12 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
                 lang === 'en'
                   ? isBioLab
                     ? 'bg-emerald-400 text-[#040814] font-semibold'
-                    : isChemLab
+                    : isChemLab || isPropulsionLab
                       ? 'bg-cyan-400 text-[#040814] font-semibold'
                       : 'bg-foreground text-background'
                   : isBioLab
                     ? 'text-slate-400 hover:text-emerald-100'
-                    : isChemLab
+                    : isChemLab || isPropulsionLab
                       ? 'text-slate-400 hover:text-cyan-100'
                       : 'text-muted-foreground hover:text-foreground'
               }`}
@@ -390,7 +417,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
             className={`hidden sm:inline-flex h-9 items-center gap-2 rounded-lg px-4 text-[13px] font-medium transition-transform duration-200 hover:-translate-y-0.5 whitespace-nowrap shrink-0 ${
               isBioLab
                 ? 'bg-emerald-400 text-[#040814] font-semibold hover:bg-emerald-300'
-                : isChemLab
+                : isChemLab || isPropulsionLab
                   ? 'bg-cyan-400 text-[#040814] font-semibold hover:bg-cyan-300'
                   : 'bg-foreground text-background'
             }`}
@@ -408,7 +435,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
           className={`border-t shadow-lg ${
             isBioLab
               ? 'border-emerald-500/20 bg-[#070E1F] text-slate-100'
-              : isChemLab
+              : isChemLab || isPropulsionLab
                 ? 'border-cyan-500/20 bg-[#070E1F] text-slate-100'
                 : 'border-border bg-card text-foreground'
           }`}
@@ -435,7 +462,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
                           active
                             ? isBioLab
                               ? 'bg-emerald-500/15 text-emerald-300'
-                              : isChemLab
+                              : isChemLab || isPropulsionLab
                                 ? 'bg-cyan-500/15 text-cyan-300'
                                 : 'bg-secondary text-foreground'
                             : isDarkLab
@@ -468,7 +495,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium ${
                 isBioLab
                   ? 'bg-emerald-400 text-[#040814] font-semibold'
-                  : isChemLab
+                  : isChemLab || isPropulsionLab
                     ? 'bg-cyan-400 text-[#040814] font-semibold'
                     : 'bg-foreground text-background'
               }`}

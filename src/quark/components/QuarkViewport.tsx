@@ -6,6 +6,9 @@ import {
   createStudioEnvironment,
   detectSoftwareGl,
   disposeObject3DTree,
+  getOptimalPixelRatio,
+  prewarmRendererScene,
+  scheduleAfterDraw,
 } from '../../shared/threeUtils';
 import {
   COLOR_CHARGE_META,
@@ -272,7 +275,7 @@ export function QuarkViewport({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 400, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -301,8 +304,8 @@ export function QuarkViewport({
     controls.maxDistance = 14;
     controls.target.set(0, 0, 0);
 
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.58));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#081120', 0.85));
+    const keyLight = new THREE.DirectionalLight('#FFFBEB', 1.4);
     keyLight.position.set(4, 6, 5);
     scene.add(keyLight);
     const rimLight = new THREE.DirectionalLight(0x22d3ee, 0.85);
@@ -316,31 +319,11 @@ export function QuarkViewport({
     const dynamicGroup = new THREE.Group();
     scene.add(dynamicGroup);
 
-    let frameId = 0;
+    let rafId = 0;
+    let timerId = 0;
     let renderBusy = false;
     let renderDirty = false;
     let disposed = false;
-
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      if (!sync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      const poll = () => {
-        if (disposed) return;
-        const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    };
 
     const requestRender = () => {
       if (disposed) return;
@@ -349,7 +332,8 @@ export function QuarkViewport({
         return;
       }
       renderBusy = true;
-      frameId = requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
         if (disposed) return;
         renderDirty = false;
         controls.update();
@@ -358,8 +342,13 @@ export function QuarkViewport({
           renderBusy = false;
           if (renderDirty && !disposed) requestRender();
         };
-        if (isSoftwareGl) afterDraw(done);
-        else done();
+        if (isSoftwareGl) {
+          scheduleAfterDraw(renderer, done, (id) => {
+            timerId = id;
+          });
+        } else {
+          done();
+        }
       });
     };
 
@@ -442,12 +431,13 @@ export function QuarkViewport({
       },
     };
 
+    prewarmRendererScene(renderer, scene, camera, isSoftwareGl);
     requestRender();
 
     return () => {
       disposed = true;
-      window.clearTimeout(frameId);
-      cancelAnimationFrame(frameId);
+      window.clearTimeout(timerId);
+      cancelAnimationFrame(rafId);
       cancelAnimationFrame(resizeRafId);
       ro.disconnect();
       controls.removeEventListener('change', onControlChange);

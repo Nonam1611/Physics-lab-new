@@ -118,6 +118,12 @@ const OrbitalsLabPage = lazyWithRetry(() =>
 const CompoundsLabPage = lazyWithRetry(() =>
   import('./pages/CompoundsLabPage').then((m) => ({ default: m.CompoundsLabPage }))
 );
+const TitrationLabPage = lazyWithRetry(() =>
+  import('./pages/TitrationLabPage').then((m) => ({ default: m.TitrationLabPage }))
+);
+const ChemistryLab3DPage = lazyWithRetry(() =>
+  import('./pages/ChemistryLab3DPage').then((m) => ({ default: m.ChemistryLab3DPage }))
+);
 const MicroWorldLabPage = lazyWithRetry(() =>
   import('./pages/MicroWorldLabPage').then((m) => ({ default: m.MicroWorldLabPage }))
 );
@@ -146,6 +152,9 @@ const InteractionStudioPage = lazyWithRetry(() =>
 );
 const BiologyLabPage = lazyWithRetry(() =>
   import('./pages/BiologyLabPage').then((m) => ({ default: m.BiologyLabPage }))
+);
+const PropulsionLabPage = lazyWithRetry(() =>
+  import('./pages/PropulsionLabPage').then((m) => ({ default: m.PropulsionLabPage }))
 );
 const TermsPage = lazyWithRetry(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.TermsPage }))
@@ -370,6 +379,12 @@ function AppShell() {
     if (route.startsWith('/chemistry/compounds')) {
       return <CompoundsLabPage />;
     }
+    if (route.startsWith('/chemistry/titration')) {
+      return <TitrationLabPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/chemistry/lab-3d')) {
+      return <ChemistryLab3DPage onNavigate={navigate} />;
+    }
     if (route.startsWith('/chemistry/microworld')) {
       return <MicroWorldLabPage />;
     }
@@ -499,6 +514,13 @@ function AppShell() {
     if (route === '/mechanics') {
       return <MechanicsLabPage onNavigate={navigate} />;
     }
+    if (route.startsWith('/propulsion/')) {
+      const engineId = route.replace('/propulsion/', '').split('/')[0] || 'vcr_engine';
+      return <PropulsionLabPage initialEngineId={engineId} onNavigate={navigate} />;
+    }
+    if (route === '/propulsion') {
+      return <PropulsionLabPage onNavigate={navigate} />;
+    }
     if (route.startsWith('/sims/')) {
       const modelId = route.replace('/sims/', '').split('/')[0] || 'projectile';
       return <SimulationLabPage modelId={modelId} onNavigate={navigate} />;
@@ -534,7 +556,10 @@ function AppShell() {
     return <HomePage onNavigate={navigate} />;
   };
 
-  const isDarkLabRoute = route.startsWith('/chemistry') || route.startsWith('/biology');
+  const isDarkLabRoute =
+    route.startsWith('/chemistry') ||
+    route.startsWith('/biology') ||
+    route.startsWith('/propulsion');
 
   return (
     <div

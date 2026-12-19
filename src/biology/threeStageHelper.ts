@@ -4,10 +4,13 @@ import {
   createStudioEnvironment,
   detectSoftwareGl,
   disposeObject3DTree,
+  getOptimalPixelRatio,
+  prewarmRendererScene,
+  scheduleAfterDraw,
 } from '../shared/threeUtils';
 import { createStagePlinthTexture } from './bioProceduralTextures';
 
-export { detectSoftwareGl };
+export { detectSoftwareGl, prewarmRendererScene, scheduleAfterDraw };
 export const disposeObjectTree = disposeObject3DTree;
 
 export function tagPartHierarchy(
@@ -139,7 +142,7 @@ export function createBioStudioStage(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.localClippingEnabled = true;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -237,6 +240,7 @@ export function createBioStudioStage(
     renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
     controls.dispose();
+    if (scene.environment === envTexture) scene.environment = null;
     if (envTarget) envTarget.dispose();
     disposeObjectTree(scene);
     renderer.dispose();
@@ -246,32 +250,4 @@ export function createBioStudioStage(
   };
 
   return { renderer, scene, camera, controls, isSoftwareGl, envTarget, dispose };
-}
-
-export function scheduleAfterDraw(
-  renderer: THREE.WebGLRenderer,
-  cb: () => void,
-  registerTimer: (id: number) => void
-) {
-  try {
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    if (!gl || typeof gl.fenceSync !== 'function') {
-      registerTimer(window.setTimeout(cb, 80));
-      return;
-    }
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
-    const poll = () => {
-      const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-      if (state === gl.UNSIGNALED) {
-        registerTimer(window.setTimeout(poll, 6));
-      } else {
-        if (sync) gl.deleteSync(sync);
-        registerTimer(window.setTimeout(cb, 80));
-      }
-    };
-    registerTimer(window.setTimeout(poll, 6));
-  } catch {
-    registerTimer(window.setTimeout(cb, 80));
-  }
 }
