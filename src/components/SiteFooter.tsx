@@ -13,7 +13,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
   const [optedOut, setOptedOut] = useState<boolean>(() => isTelemetryOptedOut());
   const isChemLab = currentPath.startsWith('/chemistry');
   const isBioLab = currentPath.startsWith('/biology');
-  const isPropulsionLab = currentPath.startsWith('/propulsion');
+  const isPropulsionLab = currentPath.startsWith('/propulsion') || currentPath.startsWith('/mcp');
 
   const links = isBioLab
     ? [
@@ -23,6 +23,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
         { path: '/biology/validation', label: t('nav.bio.integrated') },
         { path: '/', label: t('nav.chem.physics') },
         { path: '/chemistry', label: t('nav.chemistry') },
+        { path: '/mcp', label: 'MCP / ChatGPT' },
         { path: '/terms', label: t('footer.terms') },
         { path: '/privacy', label: t('footer.privacy') },
       ]
@@ -35,6 +36,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
           { path: '/chemistry/compounds', label: t('nav.chem.compounds') },
           { path: '/chemistry/reaction-chamber', label: t('nav.chem.reactionChamber') },
           { path: '/biology', label: t('nav.biology') },
+          { path: '/mcp', label: 'MCP / ChatGPT' },
           { path: '/terms', label: t('footer.terms') },
           { path: '/privacy', label: t('footer.privacy') },
         ]
@@ -47,6 +49,7 @@ export function SiteFooter({ currentPath = '/', onNavigate }: SiteFooterProps) {
           { path: '/propulsion', label: t('nav.propulsion') },
           { path: '/chemistry', label: t('nav.chemistry') },
           { path: '/biology', label: t('nav.biology') },
+          { path: '/mcp', label: 'MCP / ChatGPT' },
           { path: '/terms', label: t('footer.terms') },
           { path: '/privacy', label: t('footer.privacy') },
         ];

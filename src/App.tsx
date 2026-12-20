@@ -12,6 +12,7 @@ import {
 import { I18nProvider } from './i18n/translations';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
+import { McpUiBridge } from './components/McpUiBridge';
 
 function isDynamicImportError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
@@ -162,6 +163,9 @@ const TermsPage = lazyWithRetry(() =>
 const PrivacyPage = lazyWithRetry(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage }))
 );
+const McpConsolePage = lazyWithRetry(() =>
+  import('./pages/McpConsolePage').then((m) => ({ default: m.McpConsolePage }))
+);
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -254,6 +258,9 @@ function AppShell() {
   const [route, setRoute] = useState<string>(() => readHashPath());
   const [lastPublicRoute, setLastPublicRoute] = useState<string>('/');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [mcpOwnerToken, setMcpOwnerToken] = useState<string | null>(null);
+  const [mcpBridgeEnabled, setMcpBridgeEnabled] = useState(false);
+  const [mcpLastSnapshotAt, setMcpLastSnapshotAt] = useState<string | null>(null);
 
   const openAlpha = () => {
     setSearchOpen(false);
@@ -366,6 +373,18 @@ function AppShell() {
     }
     if (route.startsWith('/privacy')) {
       return <PrivacyPage onNavigate={navigate} />;
+    }
+    if (route.startsWith('/mcp')) {
+      return (
+        <McpConsolePage
+          ownerToken={mcpOwnerToken}
+          onOwnerTokenChange={setMcpOwnerToken}
+          bridgeEnabled={mcpBridgeEnabled}
+          onBridgeEnabledChange={setMcpBridgeEnabled}
+          lastSnapshotAt={mcpLastSnapshotAt}
+          onNavigate={navigate}
+        />
+      );
     }
     if (route.startsWith('/chemistry/molecules')) {
       return <ChemistryStudioPage />;
@@ -559,7 +578,8 @@ function AppShell() {
   const isDarkLabRoute =
     route.startsWith('/chemistry') ||
     route.startsWith('/biology') ||
-    route.startsWith('/propulsion');
+    route.startsWith('/propulsion') ||
+    route.startsWith('/mcp');
 
   return (
     <div
@@ -567,6 +587,13 @@ function AppShell() {
         isDarkLabRoute ? 'bg-[#040814] text-slate-100' : 'bg-background text-foreground'
       }`}
     >
+      <McpUiBridge
+        enabled={mcpBridgeEnabled}
+        ownerToken={mcpOwnerToken}
+        route={route}
+        onNavigate={navigate}
+        onSnapshotSent={setMcpLastSnapshotAt}
+      />
       <SiteHeader
         currentPath={route}
         onNavigate={navigate}

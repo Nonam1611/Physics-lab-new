@@ -38,6 +38,35 @@ import {
 import { SCIENTIFIC_CONSTANTS_REGISTRY } from './src/chemistry/interactionStudio/constantsRegistry.ts';
 import { SCIENTIFIC_EQUATIONS_REGISTRY } from './src/chemistry/interactionStudio/equationsRegistry.ts';
 import type { ReferenceSourceType } from './src/chemistry/interactionStudio/types.ts';
+import {
+  MCP_SCOPES,
+  McpOAuthManager,
+  SCOPE_DESCRIPTIONS,
+  getAppBaseUrl,
+  getMcpResourceUrl,
+  isAllowedMcpOrigin,
+  normalizeScopes,
+} from './server/mcp/oauthServer.ts';
+import { McpServerHandler, McpUiBridgeStore } from './server/mcp/mcpServer.ts';
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
 
 async function startServer() {
   const app = express();
@@ -52,6 +81,14 @@ async function startServer() {
   const authoringAuth = new AuthoringAuthManager();
   const authoringStore = new ReactionAuthoringStore(reactionChamberStore);
   const interactionStudioStore = new InteractionStudioStore(reactionChamberStore);
+  const mcpOAuth = new McpOAuthManager();
+  const mcpUiBridge = new McpUiBridgeStore();
+  const mcpServer = new McpServerHandler({
+    oauth: mcpOAuth,
+    uiBridge: mcpUiBridge,
+    reactionChamberStore,
+    interactionStudioStore,
+  });
 
   const publicLimiterBuckets = new Map<string, { count: number; resetAt: number }>();
   const checkPublicRateLimit = (
@@ -1415,6 +1452,625 @@ async function startServer() {
     } catch (err) {
       res.status(404).json({ error: err instanceof Error ? err.message : 'Unable to load InterPro entries.' });
     }
+  });
+
+  // =========================================================================
+  // OAuth 2.1 Authorization Server + MCP Streamable HTTP Endpoint for ChatGPT
+  // =========================================================================
+  const mcpCors = (req: express.Request, res: express.Response, methods: string) => {
+    const origin = req.headers.origin;
+    if (origin && isAllowedMcpOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', methods);
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version'
+      );
+      res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate, Mcp-Session-Id');
+    }
+  };
+
+  const setCsrfCookie = (req: express.Request, res: express.Response, nonce: string) => {
+    const xfProto = req.headers['x-forwarded-proto'];
+    const isHttps = req.secure || (typeof xfProto === 'string' && xfProto.split(',')[0].trim() === 'https');
+    const cookieParts = [
+      `mcp_oauth_csrf=${encodeURIComponent(nonce)}`,
+      'HttpOnly',
+      'Path=/oauth/authorize',
+      'Max-Age=900',
+      ...(isHttps ? ['Secure', 'SameSite=None'] : ['SameSite=Lax']),
+    ];
+    res.setHeader('Set-Cookie', cookieParts.join('; '));
+  };
+
+  const clearCsrfCookie = (req: express.Request, res: express.Response) => {
+    const xfProto = req.headers['x-forwarded-proto'];
+    const isHttps = req.secure || (typeof xfProto === 'string' && xfProto.split(',')[0].trim() === 'https');
+    const cookieParts = [
+      'mcp_oauth_csrf=',
+      'HttpOnly',
+      'Path=/oauth/authorize',
+      'Max-Age=0',
+      ...(isHttps ? ['Secure', 'SameSite=None'] : ['SameSite=Lax']),
+    ];
+    res.setHeader('Set-Cookie', cookieParts.join('; '));
+  };
+
+  const setNoStore = (res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+  };
+
+  const extractClientCreds = (
+    req: express.Request,
+    body: Record<string, unknown>
+  ): { clientId?: string; clientSecret?: string } => {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Basic ')) {
+      try {
+        const decoded = Buffer.from(authHeader.slice(6).trim(), 'base64').toString('utf8');
+        const idx = decoded.indexOf(':');
+        if (idx > 0) {
+          return {
+            clientId: decodeURIComponent(decoded.slice(0, idx)),
+            clientSecret: decodeURIComponent(decoded.slice(idx + 1)),
+          };
+        }
+      } catch {
+        // fall through to body params
+      }
+    }
+    return {
+      clientId: typeof body['client_id'] === 'string' ? body['client_id'].trim() : undefined,
+      clientSecret: typeof body['client_secret'] === 'string' ? body['client_secret'] : undefined,
+    };
+  };
+
+  // RFC 9728 Protected Resource Metadata
+  const sendProtectedResource = (req: express.Request, res: express.Response) => {
+    mcpCors(req, res, 'GET, OPTIONS');
+    setNoStore(res);
+    res.json(mcpOAuth.getProtectedResourceMetadata());
+  };
+  app.get('/.well-known/oauth-protected-resource', sendProtectedResource);
+  app.get('/.well-known/oauth-protected-resource/mcp', sendProtectedResource);
+  app.options('/.well-known/oauth-protected-resource', (req, res) => {
+    mcpCors(req, res, 'GET, OPTIONS');
+    res.status(204).end();
+  });
+
+  // RFC 8414 Authorization Server Metadata (+ OIDC discovery alias)
+  const sendAuthServerMeta = (req: express.Request, res: express.Response) => {
+    mcpCors(req, res, 'GET, OPTIONS');
+    setNoStore(res);
+    res.json(mcpOAuth.getAuthorizationServerMetadata());
+  };
+  app.get('/.well-known/oauth-authorization-server', sendAuthServerMeta);
+  app.get('/.well-known/openid-configuration', sendAuthServerMeta);
+  app.options('/.well-known/oauth-authorization-server', (req, res) => {
+    mcpCors(req, res, 'GET, OPTIONS');
+    res.status(204).end();
+  });
+
+  // RFC 7591 Dynamic Client Registration
+  app.options('/oauth/register', (req, res) => {
+    mcpCors(req, res, 'POST, OPTIONS');
+    res.status(204).end();
+  });
+  app.post('/oauth/register', rateLimitMiddleware('mcp_dcr', 20, 60_000), (req, res) => {
+    mcpCors(req, res, 'POST, OPTIONS');
+    setNoStore(res);
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const result = mcpOAuth.registerClient(body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        error: result.error,
+        error_description: result.error_description,
+      });
+      return;
+    }
+    res.status(result.status).json(result.data);
+  });
+
+  // OAuth 2.1 Authorization Endpoint (PKCE S256 mandatory + CSRF double-submit)
+  app.get('/oauth/authorize', (req, res) => {
+    setNoStore(res);
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const q = req.query;
+    const responseType = typeof q['response_type'] === 'string' ? q['response_type'] : '';
+    const clientId = typeof q['client_id'] === 'string' ? q['client_id'].trim() : '';
+    const redirectUri = typeof q['redirect_uri'] === 'string' ? q['redirect_uri'].trim() : '';
+    const state = typeof q['state'] === 'string' ? q['state'] : '';
+    const codeChallenge = typeof q['code_challenge'] === 'string' ? q['code_challenge'].trim() : '';
+    const codeChallengeMethod =
+      typeof q['code_challenge_method'] === 'string' ? q['code_challenge_method'].trim() : '';
+    const resource = typeof q['resource'] === 'string' ? q['resource'].trim() : getMcpResourceUrl();
+    const scopeParam = typeof q['scope'] === 'string' ? q['scope'] : undefined;
+
+    const client = mcpOAuth.getClient(clientId);
+    if (!client) {
+      res.status(400).send('Invalid client_id. Register via /oauth/register first.');
+      return;
+    }
+    if (!redirectUri || !client.redirect_uris.includes(redirectUri)) {
+      res.status(400).send('Invalid or unregistered redirect_uri.');
+      return;
+    }
+    if (responseType !== 'code') {
+      const target = new URL(redirectUri);
+      target.searchParams.set('error', 'unsupported_response_type');
+      if (state) target.searchParams.set('state', state);
+      res.redirect(302, target.toString());
+      return;
+    }
+    if (!codeChallenge || codeChallenge.length < 43 || codeChallenge.length > 128 || codeChallengeMethod !== 'S256') {
+      const target = new URL(redirectUri);
+      target.searchParams.set('error', 'invalid_request');
+      target.searchParams.set('error_description', 'PKCE S256 code_challenge is required.');
+      if (state) target.searchParams.set('state', state);
+      res.redirect(302, target.toString());
+      return;
+    }
+
+    const { token: csrfToken, nonce } = mcpOAuth.createCsrfToken();
+    setCsrfCookie(req, res, nonce);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.status(200).send(
+      mcpOAuth.renderConsentHtml({
+        clientName: client.client_name,
+        clientId: client.client_id,
+        redirectUri,
+        state,
+        codeChallenge,
+        codeChallengeMethod,
+        resource,
+        requestedScopes: normalizeScopes(scopeParam, true),
+        csrfToken,
+        needsInitialSetup: !mcpOAuth.isOwnerConfigured(),
+      })
+    );
+  });
+
+  app.post(
+    '/oauth/authorize',
+    express.urlencoded({ extended: false, limit: '32kb' }),
+    rateLimitMiddleware('mcp_authorize', 30, 15 * 60_000),
+    (req, res) => {
+      setNoStore(res);
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const csrfToken = typeof body['csrf_token'] === 'string' ? body['csrf_token'] : undefined;
+      const cookies = parseCookies(req.headers.cookie);
+      const cookieNonce = cookies['mcp_oauth_csrf'];
+
+      const clientId = typeof body['client_id'] === 'string' ? body['client_id'].trim() : '';
+      const redirectUri = typeof body['redirect_uri'] === 'string' ? body['redirect_uri'].trim() : '';
+      const state = typeof body['state'] === 'string' ? body['state'] : '';
+      const codeChallenge = typeof body['code_challenge'] === 'string' ? body['code_challenge'].trim() : '';
+      const codeChallengeMethod =
+        typeof body['code_challenge_method'] === 'string' ? body['code_challenge_method'].trim() : '';
+      const resource = typeof body['resource'] === 'string' ? body['resource'].trim() : getMcpResourceUrl();
+      const decision = typeof body['decision'] === 'string' ? body['decision'] : 'deny';
+      const passcode = typeof body['passcode'] === 'string' ? body['passcode'] : '';
+
+      const rawScopes = body['scopes'];
+      const scopeJoined = Array.isArray(rawScopes)
+        ? rawScopes.filter((s): s is string => typeof s === 'string').join(' ')
+        : typeof rawScopes === 'string'
+          ? rawScopes
+          : '';
+      const selectedScopes = normalizeScopes(scopeJoined, false);
+
+      const client = mcpOAuth.getClient(clientId);
+      if (!client || !redirectUri || !client.redirect_uris.includes(redirectUri)) {
+        clearCsrfCookie(req, res);
+        res.status(400).send('Invalid OAuth client or redirect_uri.');
+        return;
+      }
+
+      if (!mcpOAuth.consumeCsrfToken(csrfToken, cookieNonce)) {
+        const fresh = mcpOAuth.createCsrfToken();
+        setCsrfCookie(req, res, fresh.nonce);
+        res.status(403).setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(
+          mcpOAuth.renderConsentHtml({
+            clientName: client.client_name,
+            clientId: client.client_id,
+            redirectUri,
+            state,
+            codeChallenge,
+            codeChallengeMethod,
+            resource,
+            requestedScopes: selectedScopes,
+            csrfToken: fresh.token,
+            needsInitialSetup: !mcpOAuth.isOwnerConfigured(),
+            errorMessage: 'Phiên biểu mẫu đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.',
+          })
+        );
+        return;
+      }
+
+      if (decision !== 'approve') {
+        clearCsrfCookie(req, res);
+        mcpOAuth.appendAudit({
+          actor: mcpOAuth.getOwnerLabel(),
+          clientId: client.client_id,
+          action: 'oauth_consent_denied',
+          target: 'oauth/authorize',
+          outcome: 'denied',
+          detail: `User denied authorization request from ${client.client_name}.`,
+        });
+        const target = new URL(redirectUri);
+        target.searchParams.set('error', 'access_denied');
+        if (state) target.searchParams.set('state', state);
+        target.searchParams.set('iss', getAppBaseUrl());
+        res.redirect(302, target.toString());
+        return;
+      }
+
+      if (!codeChallenge || codeChallengeMethod !== 'S256') {
+        clearCsrfCookie(req, res);
+        res.status(400).send('PKCE S256 is required.');
+        return;
+      }
+
+      const failReRender = (statusCode: number, msg: string) => {
+        const fresh = mcpOAuth.createCsrfToken();
+        setCsrfCookie(req, res, fresh.nonce);
+        res.status(statusCode).setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(
+          mcpOAuth.renderConsentHtml({
+            clientName: client.client_name,
+            clientId: client.client_id,
+            redirectUri,
+            state,
+            codeChallenge,
+            codeChallengeMethod,
+            resource,
+            requestedScopes: selectedScopes,
+            csrfToken: fresh.token,
+            needsInitialSetup: !mcpOAuth.isOwnerConfigured(),
+            errorMessage: msg,
+          })
+        );
+      };
+
+      const ip = req.ip || 'unknown';
+      if (!mcpOAuth.checkRateLimit(`oauth_login:${ip}`, 10, 15 * 60_000)) {
+        failReRender(429, 'Thử sai quá nhiều lần. Vui lòng đợi 15 phút.');
+        return;
+      }
+
+      if (!mcpOAuth.isOwnerConfigured()) {
+        const setup = mcpOAuth.setupInitialOwner(passcode);
+        if (!setup.ok) {
+          failReRender(400, setup.error || 'Không thể thiết lập mật khẩu.');
+          return;
+        }
+      } else if (!mcpOAuth.verifyOwnerPasscode(passcode)) {
+        mcpOAuth.appendAudit({
+          actor: 'anonymous',
+          clientId: client.client_id,
+          action: 'oauth_consent_failed_auth',
+          target: 'oauth/authorize',
+          outcome: 'denied',
+          detail: 'Incorrect MCP owner passcode during authorization.',
+        });
+        failReRender(401, 'Mật khẩu chủ sở hữu MCP không đúng.');
+        return;
+      }
+
+      mcpOAuth.resetRateLimit(`oauth_login:${ip}`);
+      clearCsrfCookie(req, res);
+
+      const code = mcpOAuth.issueAuthorizationCode({
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        code_challenge: codeChallenge,
+        scope: selectedScopes,
+        resource,
+      });
+
+      const target = new URL(redirectUri);
+      target.searchParams.set('code', code);
+      if (state) target.searchParams.set('state', state);
+      target.searchParams.set('iss', getAppBaseUrl());
+      res.redirect(302, target.toString());
+    }
+  );
+
+  // OAuth 2.1 Token Endpoint (authorization_code w/ mandatory PKCE S256 + refresh_token rotation)
+  app.options('/oauth/token', (req, res) => {
+    mcpCors(req, res, 'POST, OPTIONS');
+    res.status(204).end();
+  });
+  app.post(
+    '/oauth/token',
+    express.urlencoded({ extended: false, limit: '32kb' }),
+    rateLimitMiddleware('mcp_token', 60, 60_000),
+    (req, res) => {
+      mcpCors(req, res, 'POST, OPTIONS');
+      setNoStore(res);
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const grantType = typeof body['grant_type'] === 'string' ? body['grant_type'] : '';
+      const { clientId, clientSecret } = extractClientCreds(req, body);
+
+      const client = mcpOAuth.getClient(clientId);
+      if (!client || !mcpOAuth.verifyClientCredentials(client, clientSecret)) {
+        res.status(401).json({ error: 'invalid_client', error_description: 'Client authentication failed.' });
+        return;
+      }
+
+      if (grantType === 'authorization_code') {
+        const code = typeof body['code'] === 'string' ? body['code'].trim() : '';
+        const redirectUri = typeof body['redirect_uri'] === 'string' ? body['redirect_uri'].trim() : '';
+        const codeVerifier = typeof body['code_verifier'] === 'string' ? body['code_verifier'].trim() : '';
+        const exchanged = mcpOAuth.exchangeAuthorizationCode({
+          code,
+          client,
+          redirect_uri: redirectUri,
+          code_verifier: codeVerifier,
+        });
+        if (!exchanged.ok || !exchanged.tokens) {
+          res.status(400).json({ error: exchanged.error, error_description: exchanged.error_description });
+          return;
+        }
+        res.status(200).json(exchanged.tokens);
+        return;
+      }
+
+      if (grantType === 'refresh_token') {
+        const refreshToken = typeof body['refresh_token'] === 'string' ? body['refresh_token'].trim() : '';
+        const exchanged = mcpOAuth.exchangeRefreshToken({ refresh_token: refreshToken, client });
+        if (!exchanged.ok || !exchanged.tokens) {
+          res.status(400).json({ error: exchanged.error, error_description: exchanged.error_description });
+          return;
+        }
+        res.status(200).json(exchanged.tokens);
+        return;
+      }
+
+      res.status(400).json({
+        error: 'unsupported_grant_type',
+        error_description: 'Supported grant types: authorization_code, refresh_token.',
+      });
+    }
+  );
+
+  // RFC 7009 Token Revocation Endpoint
+  app.options('/oauth/revoke', (req, res) => {
+    mcpCors(req, res, 'POST, OPTIONS');
+    res.status(204).end();
+  });
+  app.post(
+    '/oauth/revoke',
+    express.urlencoded({ extended: false, limit: '16kb' }),
+    rateLimitMiddleware('mcp_revoke', 30, 60_000),
+    (req, res) => {
+      mcpCors(req, res, 'POST, OPTIONS');
+      setNoStore(res);
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const token = typeof body['token'] === 'string' ? body['token'].trim() : undefined;
+      mcpOAuth.revokeToken(token);
+      res.status(200).json({ revoked: true });
+    }
+  );
+
+  // MCP Streamable HTTP Endpoint (JSON-RPC 2.0)
+  const setWwwAuthChallenge = (res: express.Response) => {
+    res.setHeader(
+      'WWW-Authenticate',
+      `Bearer realm="mcp", resource_metadata="${getAppBaseUrl()}/.well-known/oauth-protected-resource", scope="mcp:read mcp:ui mcp:simulate mcp:experiment"`
+    );
+  };
+
+  app.options('/mcp', (req, res) => {
+    mcpCors(req, res, 'POST, GET, DELETE, OPTIONS');
+    res.status(204).end();
+  });
+
+  app.get('/mcp', (req, res) => {
+    mcpCors(req, res, 'POST, GET, DELETE, OPTIONS');
+    res.setHeader('Allow', 'POST, DELETE, OPTIONS');
+    res.status(405).json({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32000, message: 'Use HTTP POST for MCP JSON-RPC requests.' },
+    });
+  });
+
+  app.delete('/mcp', (req, res) => {
+    mcpCors(req, res, 'POST, GET, DELETE, OPTIONS');
+    const token = mcpOAuth.extractBearer(req);
+    if (!mcpOAuth.verifyAccessToken(token)) {
+      setWwwAuthChallenge(res);
+      res.status(401).json({ error: 'invalid_token' });
+      return;
+    }
+    res.status(204).end();
+  });
+
+  app.post('/mcp', rateLimitMiddleware('mcp_rpc', 120, 60_000), async (req, res) => {
+    mcpCors(req, res, 'POST, GET, DELETE, OPTIONS');
+    setNoStore(res);
+    const token = mcpOAuth.extractBearer(req);
+    const claims = mcpOAuth.verifyAccessToken(token);
+    if (!claims) {
+      setWwwAuthChallenge(res);
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32001, message: 'Unauthorized. Valid OAuth 2.1 Bearer token required.' },
+      });
+      return;
+    }
+
+    const body = req.body;
+    if (Array.isArray(body)) {
+      const results = [];
+      for (const item of body.slice(0, 12)) {
+        if (item && typeof item === 'object') {
+          const r = await mcpServer.handleJsonRpc(
+            item as Record<string, unknown>,
+            claims.scopes,
+            claims.sub,
+            claims.client_id
+          );
+          if (r.body) results.push(r.body);
+        }
+      }
+      if (results.length === 0) {
+        res.status(202).end();
+        return;
+      }
+      res.status(200).json(results);
+      return;
+    }
+
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: 'Invalid JSON payload.' },
+      });
+      return;
+    }
+
+    const out = await mcpServer.handleJsonRpc(
+      body as Record<string, unknown>,
+      claims.scopes,
+      claims.sub,
+      claims.client_id
+    );
+    if (out.body === null) {
+      res.status(out.status).end();
+      return;
+    }
+    res.status(out.status).json(out.body);
+  });
+
+  // MCP Owner Management & Live UI Bridge API (/api/mcp/*)
+  const requireMcpOwner = (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    setNoStore(res);
+    const claims = mcpOAuth.verifyOwnerSessionToken(mcpOAuth.extractBearer(req));
+    if (!claims) {
+      res.status(401).json({ error: 'MCP owner authentication required.' });
+      return;
+    }
+    (req as express.Request & { mcpOwner?: string }).mcpOwner = claims.sub;
+    next();
+  };
+
+  app.get('/api/mcp/auth/status', (req, res) => {
+    setNoStore(res);
+    const claims = mcpOAuth.verifyOwnerSessionToken(mcpOAuth.extractBearer(req));
+    res.json({
+      configured: mcpOAuth.isOwnerConfigured(),
+      envManaged: mcpOAuth.isEnvManaged(),
+      authenticated: Boolean(claims),
+      actor: claims?.sub ?? null,
+      appUrl: getAppBaseUrl(),
+      mcpUrl: getMcpResourceUrl(),
+    });
+  });
+
+  app.post('/api/mcp/auth/setup', rateLimitMiddleware('mcp_owner_setup', 10, 15 * 60_000), (req, res) => {
+    setNoStore(res);
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+    const label = typeof req.body?.label === 'string' ? req.body.label : 'mcp-owner';
+    const setup = mcpOAuth.setupInitialOwner(passcode, label);
+    if (!setup.ok) {
+      res.status(400).json({ error: setup.error });
+      return;
+    }
+    const session = mcpOAuth.issueOwnerSessionToken(mcpOAuth.getOwnerLabel());
+    res.status(201).json({
+      token: session.token,
+      expiresAt: session.expiresAt,
+      actor: mcpOAuth.getOwnerLabel(),
+    });
+  });
+
+  app.post('/api/mcp/auth/login', rateLimitMiddleware('mcp_owner_login', 12, 15 * 60_000), (req, res) => {
+    setNoStore(res);
+    const ip = req.ip || 'unknown';
+    if (!mcpOAuth.checkRateLimit(`mcp_admin_login:${ip}`, 10, 15 * 60_000)) {
+      res.status(429).json({ error: 'Quá nhiều lần đăng nhập sai. Vui lòng đợi 15 phút.' });
+      return;
+    }
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+    if (!mcpOAuth.verifyOwnerPasscode(passcode)) {
+      res.status(401).json({ error: 'Mật khẩu không đúng.' });
+      return;
+    }
+    mcpOAuth.resetRateLimit(`mcp_admin_login:${ip}`);
+    const session = mcpOAuth.issueOwnerSessionToken(mcpOAuth.getOwnerLabel());
+    res.json({
+      token: session.token,
+      expiresAt: session.expiresAt,
+      actor: mcpOAuth.getOwnerLabel(),
+    });
+  });
+
+  app.post('/api/mcp/auth/logout', (req, res) => {
+    setNoStore(res);
+    mcpOAuth.revokeToken(mcpOAuth.extractBearer(req));
+    res.json({ ok: true });
+  });
+
+  app.get('/api/mcp/admin/overview', requireMcpOwner, (_req, res) => {
+    res.json({
+      appUrl: getAppBaseUrl(),
+      mcpUrl: getMcpResourceUrl(),
+      discovery: {
+        protectedResource: `${getAppBaseUrl()}/.well-known/oauth-protected-resource`,
+        authServer: `${getAppBaseUrl()}/.well-known/oauth-authorization-server`,
+        authorize: `${getAppBaseUrl()}/oauth/authorize`,
+        token: `${getAppBaseUrl()}/oauth/token`,
+        register: `${getAppBaseUrl()}/oauth/register`,
+        revoke: `${getAppBaseUrl()}/oauth/revoke`,
+      },
+      scopes: MCP_SCOPES.map((id) => ({ id, description: SCOPE_DESCRIPTIONS[id] })),
+      clients: mcpOAuth.listClientsSummary(),
+      latestSnapshot: mcpUiBridge.getLatestSnapshot(),
+      auditLogs: mcpOAuth.getAuditLogs(50),
+    });
+  });
+
+  app.delete('/api/mcp/admin/clients/:clientId', requireMcpOwner, (req, res) => {
+    const clientId = String(req.params.clientId || '').trim();
+    const ok = mcpOAuth.revokeClient(clientId);
+    if (!ok) {
+      res.status(404).json({ error: 'OAuth client not found.' });
+      return;
+    }
+    res.json({ ok: true, clientId });
+  });
+
+  app.post('/api/mcp/admin/test-tool', requireMcpOwner, async (req, res) => {
+    const toolName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const args = (req.body?.arguments && typeof req.body.arguments === 'object')
+      ? (req.body.arguments as Record<string, unknown>)
+      : {};
+    const actor = (req as express.Request & { mcpOwner?: string }).mcpOwner || 'mcp-owner';
+    const result = await mcpServer.executeTool(toolName, args, [...MCP_SCOPES], actor, 'owner-console');
+    res.json(result);
+  });
+
+  app.post('/api/mcp/ui-bridge/snapshot', requireMcpOwner, rateLimitMiddleware('mcp_ui_snap', 90, 60_000), (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const saved = mcpUiBridge.saveSnapshot(body);
+    res.json({ ok: true, updatedAt: saved.updatedAt });
+  });
+
+  app.get('/api/mcp/ui-bridge/commands', requireMcpOwner, rateLimitMiddleware('mcp_ui_cmd', 120, 60_000), (_req, res) => {
+    const commands = mcpUiBridge.drainCommands();
+    res.json({ commands });
   });
 
   // Return clean 404 JSON on unknown /api/* routes before SPA fallback

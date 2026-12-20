@@ -27,7 +27,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
 
   const isChemLab = currentPath.startsWith('/chemistry');
   const isBioLab = currentPath.startsWith('/biology');
-  const isPropulsionLab = currentPath.startsWith('/propulsion');
+  const isPropulsionLab = currentPath.startsWith('/propulsion') || currentPath.startsWith('/mcp');
   const isDarkLab = isChemLab || isBioLab || isPropulsionLab;
 
   useEffect(() => {
@@ -73,6 +73,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
             { path: '/nbody', label: t('nav.nbody') },
             { path: '/fea', label: t('nav.fea') },
             { path: '/propulsion', label: t('nav.propulsion') },
+            { path: '/mcp', label: 'MCP / ChatGPT' },
           ],
         },
       ]
@@ -104,6 +105,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               { path: '/nbody', label: t('nav.nbody') },
               { path: '/fea', label: t('nav.fea') },
               { path: '/propulsion', label: t('nav.propulsion') },
+              { path: '/mcp', label: 'MCP / ChatGPT' },
             ],
           },
         ]
@@ -130,6 +132,7 @@ export function SiteHeader({ currentPath, onNavigate, onOpenSearch }: SiteHeader
               { path: '/validation/nbody', label: 'N-Body Validation' },
               { path: '/validation/fea', label: 'FEA Validation' },
               { path: '/alpha', label: t('nav.alpha') },
+              { path: '/mcp', label: 'MCP / ChatGPT' },
             ],
           },
           {
