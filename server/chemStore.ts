@@ -1,6 +1,12 @@
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
+import {
+  fetchWithAllowlist,
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from './runtimeConfig.ts';
 import { getElementByAtomicNumber } from '../src/chemistry/elements.ts';
 import { parseMolSdfV2000 } from '../src/chemistry/molSdfParser.ts';
 import { findVerifiedPreset } from '../src/chemistry/presets.ts';
@@ -11,9 +17,54 @@ import type {
   SavedMolecularModelEntity,
 } from '../src/chemistry/types.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STORE_PATH = path.join(DATA_DIR, 'chem-models.json');
+const ALLOWED_CHEM_HOSTS = new Set([
+  'pubchem.ncbi.nlm.nih.gov',
+  'cactus.nci.nih.gov',
+  'data.rcsb.org',
+  'search.rcsb.org',
+]);
+const MAX_CHEM_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+const getChemStoreDir = () => resolveStorageDir();
+const getChemStorePath = () => path.join(getChemStoreDir(), 'chem-models.json');
 const MAX_STORED_MODELS = 200;
+
+interface CachedHttpResponse {
+  expiresAt: number;
+  status: number;
+  body: string;
+}
+
+const CHEM_HTTP_CACHE = new Map<string, CachedHttpResponse>();
+const MAX_CHEM_CACHE_ENTRIES = 200;
+const CHEM_CACHE_TTL_MS = 20 * 60 * 1000;
+const CHEM_NEGATIVE_CACHE_TTL_MS = 2 * 60 * 1000;
+
+function readChemCache(url: string): CachedHttpResponse | null {
+  const entry = CHEM_HTTP_CACHE.get(url);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    CHEM_HTTP_CACHE.delete(url);
+    return null;
+  }
+  return entry;
+}
+
+function writeChemCache(url: string, status: number, body: string): void {
+  const now = Date.now();
+  if (CHEM_HTTP_CACHE.size >= MAX_CHEM_CACHE_ENTRIES) {
+    for (const [k, v] of CHEM_HTTP_CACHE.entries()) {
+      if (v.expiresAt <= now) CHEM_HTTP_CACHE.delete(k);
+    }
+    while (CHEM_HTTP_CACHE.size >= MAX_CHEM_CACHE_ENTRIES) {
+      const oldest = CHEM_HTTP_CACHE.keys().next().value;
+      if (!oldest) break;
+      CHEM_HTTP_CACHE.delete(oldest);
+    }
+  }
+  const ttl = status >= 200 && status < 300 ? CHEM_CACHE_TTL_MS : CHEM_NEGATIVE_CACHE_TTL_MS;
+  CHEM_HTTP_CACHE.set(url, { expiresAt: now + ttl, status, body });
+}
 
 type StoredMolecularModelEntity = SavedMolecularModelEntity & {
   owner_key_hash?: string;
@@ -50,11 +101,11 @@ export class ChemModelStore {
 
   private ensureLoaded(): void {
     try {
-      if (!existsSync(DATA_DIR)) {
-        mkdirSync(DATA_DIR, { recursive: true });
-      }
-      if (existsSync(STORE_PATH)) {
-        const raw = readFileSync(STORE_PATH, 'utf8');
+      const dir = getChemStoreDir();
+      const storePath = getChemStorePath();
+      safeEnsureDir(dir);
+      if (existsSync(storePath)) {
+        const raw = readFileSync(storePath, 'utf8');
         const parsed = JSON.parse(raw) as Partial<ChemDbPayload>;
         if (Array.isArray(parsed.models)) {
           this.models = parsed.models;
@@ -66,13 +117,8 @@ export class ChemModelStore {
   }
 
   private persist(): void {
-    if (!existsSync(DATA_DIR)) {
-      mkdirSync(DATA_DIR, { recursive: true });
-    }
     const payload: ChemDbPayload = { version: 1, models: this.models };
-    const tmpPath = `${STORE_PATH}.${process.pid}.tmp`;
-    writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmpPath, STORE_PATH);
+    safeWriteJsonAtomic(getChemStorePath(), payload, { mode: 0o600 });
   }
 
   list(): SavedMolecularModelEntity[] {
@@ -248,44 +294,100 @@ const FORMULA_TO_CANONICAL_NAME: Record<string, string> = {
   HNO3: 'nitric acid',
 };
 
-async function fetchTextWithTimeout(url: string, timeoutMs = 8000): Promise<{ status: number; text: string }> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: { Accept: 'chemical/x-mdl-sdfile, text/plain, */*' },
-    });
-    const text = await res.text();
-    return { status: res.status, text };
-  } catch {
-    return { status: 0, text: '' };
-  } finally {
-    clearTimeout(timer);
+async function fetchTextWithTimeout(url: string, timeoutMs = 5500): Promise<{ status: number; text: string }> {
+  const cached = readChemCache(url);
+  if (cached) {
+    return { status: cached.status, text: cached.body };
   }
+  let lastStatus = 0;
+  for (let attempt = 0; attempt <= 1; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const { res, text } = await fetchWithAllowlist(
+        url,
+        ALLOWED_CHEM_HOSTS,
+        {
+          signal: ctrl.signal,
+          headers: { Accept: 'chemical/x-mdl-sdfile, text/plain, */*' },
+        },
+        MAX_CHEM_RESPONSE_BYTES
+      );
+      lastStatus = res.status;
+      if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
+      }
+      if (res.status >= 200 && res.status < 500) {
+        writeChemCache(url, res.status, text);
+      }
+      return { status: res.status, text };
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 200));
+        continue;
+      }
+      return { status: lastStatus, text: '' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { status: lastStatus, text: '' };
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 8000): Promise<{ status: number; data: unknown }> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: { Accept: 'application/json' },
-    });
-    const text = await res.text();
-    let data: unknown = null;
+async function fetchJsonWithTimeout(url: string, timeoutMs = 5500): Promise<{ status: number; data: unknown }> {
+  const cached = readChemCache(url);
+  if (cached) {
     try {
-      data = JSON.parse(text);
+      return { status: cached.status, data: JSON.parse(cached.body) };
     } catch {
-      data = null;
+      return { status: cached.status, data: null };
     }
-    return { status: res.status, data };
-  } catch {
-    return { status: 0, data: null };
-  } finally {
-    clearTimeout(timer);
   }
+  let lastStatus = 0;
+  for (let attempt = 0; attempt <= 1; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const { res, text } = await fetchWithAllowlist(
+        url,
+        ALLOWED_CHEM_HOSTS,
+        {
+          signal: ctrl.signal,
+          headers: { Accept: 'application/json' },
+        },
+        MAX_CHEM_RESPONSE_BYTES
+      );
+      lastStatus = res.status;
+      if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
+      }
+      let data: unknown = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      if (res.status >= 200 && res.status < 500) {
+        writeChemCache(url, res.status, text);
+      }
+      return { status: res.status, data };
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 200));
+        continue;
+      }
+      return { status: lastStatus, data: null };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { status: lastStatus, data: null };
 }
 
 function parsePubChemRecord(pc: Record<string, unknown>, rawQuery: string): MoleculeData | null {

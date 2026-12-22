@@ -1,7 +1,16 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, statSync } from 'fs';
 import path from 'path';
+import {
+  fetchWithAllowlist,
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from './runtimeConfig.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data', 'protein-cache');
+const MAX_PROTEIN_RESPONSE_BYTES = 16 * 1024 * 1024;
+const MAX_PROTEIN_SEARCH_BYTES = 2 * 1024 * 1024;
+
+const getProteinCacheDir = () => resolveStorageDir('protein-cache');
 const PUBLIC_PROTEINS_DIR = path.resolve(process.cwd(), 'public', 'proteins');
 
 const FETCH_HEADERS = {
@@ -9,17 +18,9 @@ const FETCH_HEADERS = {
   Accept: 'application/json, text/plain, */*',
 };
 
-function ensureCacheDir(): void {
-  if (!existsSync(DATA_DIR)) {
-    mkdirSync(DATA_DIR, { recursive: true });
-  }
-}
-
 function writeCacheAtomic(filePath: string, payload: unknown): void {
-  ensureCacheDir();
-  const tmp = `${filePath}.tmp`;
-  writeFileSync(tmp, JSON.stringify(payload), 'utf8');
-  renameSync(tmp, filePath);
+  safeEnsureDir(path.dirname(filePath));
+  safeWriteJsonAtomic(filePath, payload, { pretty: false, mode: 0o600 });
 }
 
 function readCacheWithAge<T>(filePath: string): { data: T; retrievedAt: string; cacheAgeSeconds: number } | null {
@@ -46,16 +47,7 @@ const ALLOWED_PROTEIN_HOSTS = new Set([
   'www.ebi.ac.uk',
 ]);
 
-function assertSafeProteinUrl(rawUrl: string): string {
-  const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'https:') {
-    throw new Error(`Blocked non-HTTPS external URL: ${parsed.protocol}`);
-  }
-  if (!ALLOWED_PROTEIN_HOSTS.has(parsed.hostname.toLowerCase())) {
-    throw new Error(`Blocked unallowlisted protein host: ${parsed.hostname}`);
-  }
-  return parsed.toString();
-}
+// Outbound URLs are validated on every hop via fetchWithAllowlist(..., ALLOWED_PROTEIN_HOSTS)
 
 function resolveConfinedPath(baseDir: string, fileName: string): string {
   const resolved = path.resolve(baseDir, fileName);
@@ -66,17 +58,15 @@ function resolveConfinedPath(baseDir: string, fileName: string): string {
 }
 
 async function fetchText(url: string, timeoutMs = 10000): Promise<{ ok: boolean; status: number; text: string }> {
-  let safeUrl: string;
-  try {
-    safeUrl = assertSafeProteinUrl(url);
-  } catch {
-    return { ok: false, status: 0, text: '' };
-  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(safeUrl, { signal: ctrl.signal, headers: FETCH_HEADERS });
-    const text = await res.text();
+    const { res, text } = await fetchWithAllowlist(
+      url,
+      ALLOWED_PROTEIN_HOSTS,
+      { signal: ctrl.signal, headers: FETCH_HEADERS },
+      MAX_PROTEIN_RESPONSE_BYTES
+    );
     return { ok: res.ok, status: res.status, text };
   } catch {
     return { ok: false, status: 0, text: '' };
@@ -129,7 +119,7 @@ export interface RcsbProteinResponse {
 
 export async function fetchRcsbProtein(rawPdbId: string): Promise<RcsbProteinResponse> {
   const pdbId = sanitizePdbId(rawPdbId);
-  const cachePath = resolveConfinedPath(DATA_DIR, `rcsb_${pdbId}.json`);
+  const cachePath = resolveConfinedPath(getProteinCacheDir(), `rcsb_${pdbId}.json`);
 
   // Check bundled static file first for zero-latency offline resilience if live fails
   const bundledCifPath = resolveConfinedPath(PUBLIC_PROTEINS_DIR, `${pdbId}.cif`);
@@ -231,7 +221,7 @@ function downsamplePaeMatrix(rawPae: number[][], targetDim = 24): number[][] {
 
 export async function fetchAlphaFoldProtein(rawAcc: string): Promise<AlphaFoldProteinResponse> {
   const acc = sanitizeUniProtAcc(rawAcc);
-  const cachePath = resolveConfinedPath(DATA_DIR, `af_${acc}.json`);
+  const cachePath = resolveConfinedPath(getProteinCacheDir(), `af_${acc}.json`);
 
   try {
     const apiRes = await fetchJson<Array<Record<string, unknown>>>(
@@ -325,7 +315,7 @@ export interface UniProtSummaryResponse {
 
 export async function fetchUniProtEntry(rawAcc: string): Promise<UniProtSummaryResponse> {
   const acc = sanitizeUniProtAcc(rawAcc);
-  const cachePath = resolveConfinedPath(DATA_DIR, `uniprot_v2_${acc}.json`);
+  const cachePath = resolveConfinedPath(getProteinCacheDir(), `uniprot_v2_${acc}.json`);
 
   try {
     const res = await fetchJson<Record<string, unknown>>(
@@ -524,7 +514,7 @@ export interface InterProProteinResponse {
 
 export async function fetchInterProEntries(rawAcc: string): Promise<InterProProteinResponse> {
   const acc = sanitizeUniProtAcc(rawAcc);
-  const cachePath = resolveConfinedPath(DATA_DIR, `interpro_${acc}.json`);
+  const cachePath = resolveConfinedPath(getProteinCacheDir(), `interpro_${acc}.json`);
 
   try {
     const res = await fetchJson<{
@@ -631,20 +621,32 @@ export async function searchProteinsExternal(rawQuery: string): Promise<ProteinS
   const timer = setTimeout(() => ctrl.abort(), 7500);
   try {
     const [rcsbRes, uniRes] = await Promise.allSettled([
-      fetch('https://search.rcsb.org/rcsbsearch/v2/query', {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: { ...FETCH_HEADERS, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: {
-            type: 'terminal',
-            service: 'full_text',
-            parameters: { value: q },
-          },
-          return_type: 'entry',
-          request_options: { paginate: { start: 0, rows: 5 } },
-        }),
-      }).then((r) => (r.ok ? r.json() : null)),
+      fetchWithAllowlist(
+        'https://search.rcsb.org/rcsbsearch/v2/query',
+        ALLOWED_PROTEIN_HOSTS,
+        {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { ...FETCH_HEADERS, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: {
+              type: 'terminal',
+              service: 'full_text',
+              parameters: { value: q },
+            },
+            return_type: 'entry',
+            request_options: { paginate: { start: 0, rows: 5 } },
+          }),
+        },
+        MAX_PROTEIN_SEARCH_BYTES
+      ).then(({ res, text }) => {
+        if (!res.ok) return null;
+        try {
+          return JSON.parse(text) as { result_set?: Array<{ identifier?: string }> };
+        } catch {
+          return null;
+        }
+      }),
       fetchJson<{ results?: Array<Record<string, unknown>> }>(
         `https://rest.uniprot.org/uniprotkb/search?query=${encodeURIComponent(q)}&format=json&size=5&fields=accession,id,protein_name,organism_name,xref_pdb`,
         7500

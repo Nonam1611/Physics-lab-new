@@ -196,8 +196,11 @@ export function ChemistryLab3DPage({ onNavigate }: ChemistryLab3DPageProps) {
   const heatRef = useRef({ heatingOn, heaterTargetC, volumeMl: vesselState.volumeMl });
   heatRef.current = { heatingOn, heaterTargetC, volumeMl: vesselState.volumeMl };
 
+  const dripTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     const id = window.setInterval(() => {
+      if (document.hidden) return;
       setVesselState((prev) => {
         if (prev.volumeMl < 2) return prev;
         const target = heatRef.current.heatingOn ? heatRef.current.heaterTargetC : 25;
@@ -208,7 +211,13 @@ export function ChemistryLab3DPage({ onNavigate }: ChemistryLab3DPageProps) {
         return { ...prev, temperatureC: nextT };
       });
     }, 250);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      if (dripTimerRef.current !== null) {
+        window.clearTimeout(dripTimerRef.current);
+        dripTimerRef.current = null;
+      }
+    };
   }, []);
 
   const performAddition = (
@@ -234,7 +243,11 @@ export function ChemistryLab3DPage({ onNavigate }: ChemistryLab3DPageProps) {
 
     if (isSingleDrop) {
       setIsDripping(true);
-      window.setTimeout(() => setIsDripping(false), 320);
+      if (dripTimerRef.current !== null) window.clearTimeout(dripTimerRef.current);
+      dripTimerRef.current = window.setTimeout(() => {
+        dripTimerRef.current = null;
+        setIsDripping(false);
+      }, 320);
     }
 
     setLogs((prev) => [

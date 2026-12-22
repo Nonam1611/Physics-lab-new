@@ -559,7 +559,7 @@ export function EukaryoticScientificInspector({
                     key={cid}
                     href={cit.url}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     title={`${isEn ? cit.titleEn : cit.titleVi} · ${cit.resolution}`}
                     className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200 hover:bg-cyan-500/20"
                   >

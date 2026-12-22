@@ -1,7 +1,13 @@
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
+import {
+  resolveSigningKey,
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from '../runtimeConfig.ts';
 import type { AuthoringRole } from '../../src/chemistry/reactionChamber/authoring/types.ts';
 
 type PrivilegedRole = Exclude<AuthoringRole, 'VIEWER'>;
@@ -49,16 +55,14 @@ export class AuthoringAuthManager {
   private revokedJtis = new Map<string, number>();
   private rateLimits = new Map<string, RateBucket>();
 
-  constructor(dataDir = path.resolve(process.cwd(), 'data')) {
-    if (!existsSync(dataDir)) {
-      mkdirSync(dataDir, { recursive: true });
-    }
+  constructor(dataDir = resolveStorageDir()) {
+    safeEnsureDir(dataDir);
     this.authFilePath = path.join(dataDir, 'reaction-authoring-auth.json');
-    const envSecret = process.env.CHEM_AUTHORING_SESSION_SECRET || process.env.ALPHA_SESSION_SECRET;
-    this.signingKey =
-      envSecret && envSecret.length >= 16
-        ? Buffer.from(envSecret, 'utf8')
-        : randomBytes(32);
+    const resolved = resolveSigningKey(
+      ['CHEM_AUTHORING_SESSION_SECRET', 'ALPHA_SESSION_SECRET'],
+      'chem_authoring_session'
+    );
+    this.signingKey = resolved.key;
   }
 
   private readFile(): RoleCredentialsFile {
@@ -71,10 +75,8 @@ export class AuthoringAuthManager {
     }
   }
 
-  private writeFile(data: RoleCredentialsFile): void {
-    const tmp = `${this.authFilePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, this.authFilePath);
+  private writeFile(data: RoleCredentialsFile): { ok: boolean; errorCode?: string } {
+    return safeWriteJsonAtomic(this.authFilePath, data, { mode: 0o600 });
   }
 
   private getEnvSecretForRole(role: PrivilegedRole): string {
@@ -130,7 +132,13 @@ export class AuthoringAuthManager {
       hash,
       updatedAt: new Date().toISOString(),
     };
-    this.writeFile(file);
+    const written = this.writeFile(file);
+    if (!written.ok) {
+      return {
+        ok: false,
+        error: `Unable to persist ${role} credentials (${written.errorCode || 'storage_unavailable'}). Set CHEM_${role}_PASSCODE in environment variables.`,
+      };
+    }
     return { ok: true };
   }
 
@@ -153,7 +161,13 @@ export class AuthoringAuthManager {
       hash,
       updatedAt: new Date().toISOString(),
     };
-    this.writeFile(file);
+    const written = this.writeFile(file);
+    if (!written.ok) {
+      return {
+        ok: false,
+        error: `Unable to persist ${role} credentials (${written.errorCode || 'storage_unavailable'}).`,
+      };
+    }
     return { ok: true };
   }
 
@@ -261,6 +275,11 @@ export class AuthoringAuthManager {
       if (this.revokedJtis.size >= 1000) {
         for (const [jti, exp] of this.revokedJtis.entries()) {
           if (nowSec >= exp) this.revokedJtis.delete(jti);
+        }
+        while (this.revokedJtis.size >= 1000) {
+          const oldest = this.revokedJtis.keys().next().value;
+          if (!oldest) break;
+          this.revokedJtis.delete(oldest);
         }
       }
       this.revokedJtis.set(claims.jti, claims.exp);

@@ -316,6 +316,13 @@ export function ReactionChamberDataPage({ embedded = false }: { embedded?: boole
         database?: ReactionChamberDatabase;
         error?: string;
       };
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          isEn
+            ? 'Importing into the shared Reaction Chamber database requires signing in as EDITOR or ADMIN in Authoring Studio.'
+            : 'Nhập dữ liệu vào cơ sở dữ liệu chung yêu cầu đăng nhập vai trò EDITOR hoặc ADMIN tại Authoring Studio.'
+        );
+      }
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
       if (json.database) setDb(json.database);
       setAdapterNotice(json.message || 'Record imported and validated.');

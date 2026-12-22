@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { resolvePubChemMolecule } from '../../server/chemStore.ts';
+import { isAllowedApiOrigin } from '../../server/runtimeConfig.ts';
 
 type VercelReq = IncomingMessage & {
   query?: Record<string, string | string[] | undefined>;
@@ -25,7 +26,23 @@ function sendJson(res: VercelRes, statusCode: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+function applyCors(req: VercelReq, res: VercelRes): void {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  if (origin && isAllowedApiOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  }
+}
+
 export default async function handler(req: VercelReq, res: VercelRes): Promise<void> {
+  applyCors(req, res);
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
   if (req.method !== 'GET') {
     sendJson(res, 405, { found: false, message: 'Method not allowed' });
     return;

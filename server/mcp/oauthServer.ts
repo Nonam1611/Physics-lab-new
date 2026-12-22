@@ -1,7 +1,14 @@
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Request } from 'express';
+import {
+  resolveAppBaseUrl,
+  resolveSigningKey,
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from '../runtimeConfig.ts';
 
 export const MCP_SCOPES = [
   'mcp:read',
@@ -129,8 +136,7 @@ const CSRF_TTL_MS = 15 * 60 * 1000;
 const MAX_CSRF_TOKENS = 500;
 
 export function getAppBaseUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+  return resolveAppBaseUrl();
 }
 
 export function getMcpResourceUrl(): string {
@@ -159,6 +165,7 @@ export function isValidRedirectUri(uri: string): boolean {
   try {
     const parsed = new URL(uri);
     if (parsed.hash) return false;
+    if (parsed.username || parsed.password) return false;
     if (parsed.protocol === 'https:') {
       const host = parsed.hostname.toLowerCase();
       // Reject literal loopback/link-local metadata over https
@@ -219,16 +226,11 @@ export class McpOAuthManager {
   private csrfTokens = new Map<string, { nonceHash: string; expiresAt: number }>();
   private rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
-  constructor(dataDir = path.resolve(process.cwd(), 'data')) {
-    if (!existsSync(dataDir)) {
-      mkdirSync(dataDir, { recursive: true });
-    }
+  constructor(dataDir = resolveStorageDir()) {
+    safeEnsureDir(dataDir);
     this.storePath = path.join(dataDir, 'mcp-oauth.json');
-    const envSecret = process.env['MCP_OAUTH_SIGNING_SECRET'];
-    this.signingKey =
-      envSecret && envSecret.length >= 16
-        ? Buffer.from(envSecret, 'utf8')
-        : randomBytes(32);
+    const resolved = resolveSigningKey(['MCP_OAUTH_SIGNING_SECRET'], 'mcp_oauth_signing');
+    this.signingKey = resolved.key;
     this.state = this.loadState();
   }
 
@@ -265,9 +267,7 @@ export class McpOAuthManager {
         if (rt.expires_at <= nowMs) delete this.state.refreshTokens[hash];
       }
     }
-    const tmp = `${this.storePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, this.storePath);
+    safeWriteJsonAtomic(this.storePath, this.state, { mode: 0o600 });
   }
 
   private getEnvPasscode(): string {

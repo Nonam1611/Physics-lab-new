@@ -111,7 +111,20 @@ interface ParsedCifDocument {
 }
 
 function parseCifDocument(text: string): ParsedCifDocument {
-  const lines = text.split(/\r?\n/);
+  // Index-based line split avoids allocating regex engine state across 80k+ mmCIF lines
+  const lines: string[] = [];
+  let lineStart = 0;
+  const textLen = text.length;
+  while (lineStart <= textLen) {
+    const nl = text.indexOf('\n', lineStart);
+    if (nl === -1) {
+      lines.push(lineStart < textLen && text.charCodeAt(textLen - 1) === 13 ? text.slice(lineStart, textLen - 1) : text.slice(lineStart));
+      break;
+    }
+    const lineEnd = nl > lineStart && text.charCodeAt(nl - 1) === 13 ? nl - 1 : nl;
+    lines.push(text.slice(lineStart, lineEnd));
+    lineStart = nl + 1;
+  }
   const kv: Record<string, string> = {};
   const loops: Record<string, CifLoopTable> = {};
 
@@ -255,13 +268,21 @@ function isMissingCifVal(v: string | undefined): boolean {
 
 function buildCovalentBonds(atoms: ProteinAtom[], disulfides: ProteinDisulfideBond[]): ProteinBond[] {
   const bonds: ProteinBond[] = [];
-  const seen = new Set<string>();
+  const useNumericPair = atoms.length < 1_000_000;
+  const seenNum = new Set<number>();
+  const seenStr = new Set<string>();
   const addBond = (a: number, b: number, order: 1 | 2 = 1, isDisulfide = false) => {
-    const lo = Math.min(a, b);
-    const hi = Math.max(a, b);
-    const key = `${lo}:${hi}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const lo = a < b ? a : b;
+    const hi = a < b ? b : a;
+    if (useNumericPair) {
+      const key = lo * 1_048_576 + hi;
+      if (seenNum.has(key)) return;
+      seenNum.add(key);
+    } else {
+      const key = `${lo}:${hi}`;
+      if (seenStr.has(key)) return;
+      seenStr.add(key);
+    }
     bonds.push({ a: lo, b: hi, order, isDisulfide });
   };
 
@@ -272,31 +293,62 @@ function buildCovalentBonds(atoms: ProteinAtom[], disulfides: ProteinDisulfideBo
     }
   }
 
-  // Spatial hashing with 2.4 Å grid cells
-  const cellSize = 2.4;
-  const grid = new Map<string, number[]>();
-  const cellKey = (x: number, y: number, z: number) =>
-    `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)},${Math.floor(z / cellSize)}`;
+  // Spatial hashing with 2.4 Å grid cells using packed integer keys (zero string allocs in hot loop)
+  const invCell = 1 / 2.4;
+  const GRID_BIAS = 1024;
+  const GRID_SPAN = 2048; // supports coordinates in [-2457, +2457] Å
+  const grid = new Map<number, number[]>();
+  const overflowGrid = new Map<string, number[]>();
+  const inRange = (g: number) => g >= -GRID_BIAS && g < GRID_BIAS;
+  const packKey = (gx: number, gy: number, gz: number) =>
+    ((gx + GRID_BIAS) * GRID_SPAN + (gy + GRID_BIAS)) * GRID_SPAN + (gz + GRID_BIAS);
 
   for (let i = 0; i < atoms.length; i++) {
     const at = atoms[i];
-    const k = cellKey(at.x, at.y, at.z);
-    const arr = grid.get(k);
-    if (arr) arr.push(i);
-    else grid.set(k, [i]);
+    const gx = Math.floor(at.x * invCell);
+    const gy = Math.floor(at.y * invCell);
+    const gz = Math.floor(at.z * invCell);
+    if (inRange(gx) && inRange(gy) && inRange(gz)) {
+      const k = packKey(gx, gy, gz);
+      const arr = grid.get(k);
+      if (arr) arr.push(i);
+      else grid.set(k, [i]);
+    } else {
+      const k = `${gx},${gy},${gz}`;
+      const arr = overflowGrid.get(k);
+      if (arr) arr.push(i);
+      else overflowGrid.set(k, [i]);
+    }
   }
 
+  const hasOverflow = overflowGrid.size > 0;
   for (let i = 0; i < atoms.length; i++) {
     const a = atoms[i];
     if (a.element === 'H') continue;
-    const gx = Math.floor(a.x / cellSize);
-    const gy = Math.floor(a.y / cellSize);
-    const gz = Math.floor(a.z / cellSize);
+    const gx = Math.floor(a.x * invCell);
+    const gy = Math.floor(a.y * invCell);
+    const gz = Math.floor(a.z * invCell);
+    const aIsMetal = a.element === 'FE' || a.element === 'ZN';
+    const aIsS = a.element === 'S';
+    const aIsSG = a.atomName === 'SG';
+    const aIsC = a.atomName === 'C';
+    const aIsN = a.atomName === 'N';
+    const aIsO = a.atomName === 'O';
 
     for (let dx = -1; dx <= 1; dx++) {
+      const nx = gx + dx;
+      const nxOk = inRange(nx);
       for (let dy = -1; dy <= 1; dy++) {
+        const ny = gy + dy;
+        const nxyOk = nxOk && inRange(ny);
         for (let dz = -1; dz <= 1; dz++) {
-          const neighbors = grid.get(`${gx + dx},${gy + dy},${gz + dz}`);
+          const nz = gz + dz;
+          const neighbors =
+            nxyOk && inRange(nz)
+              ? grid.get(packKey(nx, ny, nz))
+              : hasOverflow
+                ? overflowGrid.get(`${nx},${ny},${nz}`)
+                : undefined;
           if (!neighbors) continue;
           for (let ni = 0; ni < neighbors.length; ni++) {
             const j = neighbors[ni];
@@ -307,14 +359,14 @@ function buildCovalentBonds(atoms: ProteinAtom[], disulfides: ProteinDisulfideBo
             // Only bond within same residue, adjacent peptide C->N, same ligand, or SG-SG / metal-coord
             const sameResidue = a.residueKey === b.residueKey;
             const adjacentPeptide =
+              !sameResidue &&
               a.chainId === b.chainId &&
-              Math.abs(a.seqId - b.seqId) === 1 &&
-              ((a.atomName === 'C' && b.atomName === 'N') ||
-                (a.atomName === 'N' && b.atomName === 'C'));
+              (a.seqId - b.seqId === 1 || b.seqId - a.seqId === 1) &&
+              ((aIsC && b.atomName === 'N') || (aIsN && b.atomName === 'C'));
             const metalCoord =
-              (a.element === 'FE' || a.element === 'ZN' || b.element === 'FE' || b.element === 'ZN') &&
+              (aIsMetal || b.element === 'FE' || b.element === 'ZN') &&
               a.chainId === b.chainId;
-            const sgPair = a.atomName === 'SG' && b.atomName === 'SG';
+            const sgPair = aIsSG && b.atomName === 'SG';
 
             if (!sameResidue && !adjacentPeptide && !metalCoord && !sgPair) continue;
 
@@ -322,11 +374,10 @@ function buildCovalentBonds(atoms: ProteinAtom[], disulfides: ProteinDisulfideBo
             const ddy = a.y - b.y;
             const ddz = a.z - b.z;
             const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-            const maxDist = sgPair || metalCoord ? 2.45 : a.element === 'S' || b.element === 'S' ? 2.05 : 1.92;
+            const maxDist = sgPair || metalCoord ? 2.45 : aIsS || b.element === 'S' ? 2.05 : 1.92;
             if (d2 >= 0.2 && d2 <= maxDist * maxDist) {
               const isDouble =
-                (sameResidue && a.atomName === 'C' && b.atomName === 'O') ||
-                (sameResidue && a.atomName === 'O' && b.atomName === 'C');
+                sameResidue && ((aIsC && b.atomName === 'O') || (aIsO && b.atomName === 'C'));
               addBond(i, j, isDouble ? 2 : 1, sgPair);
             }
           }
@@ -956,13 +1007,53 @@ export function parseMmCifToProteinRecord(
     color: DOMAIN_PALETTE[i % DOMAIN_PALETTE.length],
   }));
 
+  // Pre-index domains, secondary-region chains, and polymer residue buckets by chainId
+  const domainsByChain = new Map<string, ProteinDomain[]>();
+  for (const d of domains) {
+    const arr = domainsByChain.get(d.chainId);
+    if (arr) arr.push(d);
+    else domainsByChain.set(d.chainId, [d]);
+  }
+  const chainsWithSecondary = new Set<string>();
+  for (const s of secondaryRegions) {
+    chainsWithSecondary.add(s.chainId);
+  }
+  const bucketsByChain = new Map<
+    string,
+    Array<{
+      chainId: string;
+      authChainId: string;
+      seqId: number;
+      authSeqId: number;
+      code3: string;
+      atomIndices: number[];
+      caAtomIndex: number | null;
+      bFactors: number[];
+      plddts: number[];
+    }>
+  >();
+  for (const bucket of polymerResidueBucket.values()) {
+    const arr = bucketsByChain.get(bucket.chainId);
+    if (arr) arr.push(bucket);
+    else bucketsByChain.set(bucket.chainId, [bucket]);
+  }
+
   // Build Chains & Residues
   const chains: ProteinChain[] = chainOrder.map((cid, cIdx) => {
     const eid = chainEntity.get(cid) ?? '1';
     const authCid = chainAuthId.get(cid) ?? cid;
     const polySeq = entityPolySeq.get(eid);
+    const chainDomains = domainsByChain.get(cid) ?? [];
     const missingResidues: number[] = [];
     const residues: ProteinResidue[] = [];
+
+    const findDomain = (seqId: number): ProteinDomain | undefined => {
+      for (let di = 0; di < chainDomains.length; di++) {
+        const d = chainDomains[di];
+        if (seqId >= d.startSeqId && seqId <= d.endSeqId) return d;
+      }
+      return undefined;
+    };
 
     if (polySeq && polySeq.length > 0) {
       const sortedSeq = [...polySeq].sort((a, b) => a.num - b.num);
@@ -971,9 +1062,7 @@ export function parseMmCifToProteinRecord(
         const bucket = polymerResidueBucket.get(rKey);
         const aaSpec = getAminoAcidSpec(bucket?.code3 || item.monId);
         const sec = secondaryMap.get(rKey);
-        const dom = domains.find(
-          (d) => d.chainId === cid && item.num >= d.startSeqId && item.num <= d.endSeqId
-        );
+        const dom = findDomain(item.num);
         if (!bucket) missingResidues.push(item.num);
 
         const bMean =
@@ -1008,16 +1097,12 @@ export function parseMmCifToProteinRecord(
         });
       }
     } else {
-      const chainBuckets = Array.from(polymerResidueBucket.values())
-        .filter((b) => b.chainId === cid)
-        .sort((a, b) => a.seqId - b.seqId);
+      const chainBuckets = (bucketsByChain.get(cid) ?? []).sort((a, b) => a.seqId - b.seqId);
       for (const bucket of chainBuckets) {
         const rKey = `${cid}:${bucket.seqId}`;
         const aaSpec = getAminoAcidSpec(bucket.code3);
         const sec = secondaryMap.get(rKey);
-        const dom = domains.find(
-          (d) => d.chainId === cid && bucket.seqId >= d.startSeqId && bucket.seqId <= d.endSeqId
-        );
+        const dom = findDomain(bucket.seqId);
         const bMean =
           bucket.bFactors.length > 0
             ? Number((bucket.bFactors.reduce((a, b) => a + b, 0) / bucket.bFactors.length).toFixed(1))
@@ -1052,7 +1137,8 @@ export function parseMmCifToProteinRecord(
     }
 
     // Fallback secondary structure inference ONLY if file lacks explicit annotations
-    if (secondaryRegions.filter((s) => s.chainId === cid).length === 0 && residues.length >= 6) {
+    if (!chainsWithSecondary.has(cid) && residues.length >= 6) {
+      chainsWithSecondary.add(cid);
       const inferred = inferSecondaryFromCaGeometry(residues, atoms);
       let curKind: SecondaryStructureKind = 'loop';
       let runStart = -1;
@@ -1109,11 +1195,11 @@ export function parseMmCifToProteinRecord(
     }
 
     // If no domains were explicitly hinted, expose a whole-chain structural domain entry
-    if (domains.filter((d) => d.chainId === cid).length === 0 && residues.length > 0) {
+    if (chainDomains.length === 0 && residues.length > 0) {
       const domId = `dom_${cid}_full`;
       const startSeq = residues[0].seqId;
       const endSeq = residues[residues.length - 1].seqId;
-      domains.push({
+      const fullDom: ProteinDomain = {
         id: domId,
         nameVi: `Miền cấu trúc chuỗi ${cid}`,
         nameEn: `Chain ${cid} Structural Domain`,
@@ -1124,7 +1210,10 @@ export function parseMmCifToProteinRecord(
         descriptionEn: 'Single structural folding domain spanning the modeled polypeptide chain.',
         color: DOMAIN_PALETTE[cIdx % DOMAIN_PALETTE.length],
         source: 'Chain Coordinate Boundary',
-      });
+      };
+      domains.push(fullDom);
+      chainDomains.push(fullDom);
+      domainsByChain.set(cid, chainDomains);
       for (const r of residues) r.domainId = domId;
     }
 

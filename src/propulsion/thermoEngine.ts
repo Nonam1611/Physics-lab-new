@@ -80,11 +80,20 @@ export function computeVcrCycle(params: VcrParams): ThermoEngineResult {
     return 1 - Math.exp(-5 * Math.pow(x, 2.6));
   };
 
+  const rodRatio = 0.28; // λ = crank radius r / connecting rod length L
+  const sliderCrankVolNorm = (angleDeg: number) => {
+    const angleRad = (angleDeg * Math.PI) / 180;
+    const sinA = Math.sin(angleRad);
+    return (
+      0.5 *
+      (1 - Math.cos(angleRad) + (1 / rodRatio) * (1 - Math.sqrt(Math.max(0.1, 1 - rodRatio * rodRatio * sinA * sinA))))
+    );
+  };
+
   for (let deg = 0; deg <= 720; deg += stepDeg) {
     const rad = (deg * Math.PI) / 180;
-    // Slider-crank normalized piston displacement from TDC (0 at 0/360/720, 1 at 180/540)
-    const rodRatio = 0.28;
-    const sNorm = 0.5 * (1 - Math.cos(rad) + rodRatio * (1 - Math.sqrt(Math.max(0.1, 1 - Math.pow(rodRatio * Math.sin(rad), 2)))));
+    // Exact slider-crank normalized piston displacement from TDC (0 at 0/360/720, 1 at 180/540)
+    const sNorm = sliderCrankVolNorm(deg);
     const volCc = vMin + sweptCc * Math.min(1, Math.max(0, sNorm));
 
     let pBar = pIntakeBar;
@@ -124,7 +133,7 @@ export function computeVcrCycle(params: VcrParams): ThermoEngineResult {
         tempK = tLocal * Math.pow(Math.max(0.15, expRatio), gammaExp - 1);
         pBar = pTdcPeak * (tLocal / tTdcMotored) * Math.pow(expRatio, gammaExp);
       } else {
-        const v408 = vMin + sweptCc * 0.5 * (1 - Math.cos((408 * Math.PI) / 180));
+        const v408 = vMin + sweptCc * Math.min(1, Math.max(0, sliderCrankVolNorm(408)));
         const expRatio = v408 / volCc;
         const p408 = pCombPeak * Math.pow(vMin / v408, gammaExp);
         const t408 = tCombPeak * Math.pow(vMin / v408, gammaExp - 1);

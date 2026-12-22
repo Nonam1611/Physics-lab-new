@@ -22,28 +22,40 @@ import {
   findStageAtProgress,
 } from '../chemistry/reactionChamber/simulation/frameEvaluator';
 import { compileReactionSimulation } from '../chemistry/reactionChamber/simulation/reactionCompiler';
-import {
-  type Part02AcceptanceTestReport,
-  runPart02SimulationTests,
-} from '../chemistry/reactionChamber/simulation/testSuitePart02';
+import type { Part02AcceptanceTestReport } from '../chemistry/reactionChamber/simulation/testSuitePart02';
 import type {
   ChamberCameraState,
   ChamberViewSettings,
   CompiledReactionSimulation,
 } from '../chemistry/reactionChamber/simulation/types';
-import type { ReactionChamberDatabase } from '../chemistry/reactionChamber/types';
-import { EquationSimulatorModal } from '../components/reactionChamber/EquationSimulatorModal';
+import type {
+  MechanismAvailability,
+  ReactionChamberDatabase,
+} from '../chemistry/reactionChamber/types';
 import { ReactionPlaybackFooter } from '../components/reactionChamber/ReactionPlaybackFooter';
-import {
-  formatMechanismBadgeText,
-  ReactionSelectorModal,
-} from '../components/reactionChamber/ReactionSelectorModal';
 import {
   LeftReactionDrawer,
   RightInspectionDrawer,
 } from '../components/reactionChamber/ReactionSidePanels';
+
+function formatMechanismBadgeText(availability: MechanismAvailability): string {
+  if (availability === 'AVAILABLE') return 'Verified Mechanism (AVAILABLE)';
+  if (availability === 'PARTIAL') return 'Partial Mechanism (CONCEPTUAL GAP)';
+  return 'Conceptual Sequence (Mechanism NOT_PROVIDED)';
+}
 import { ReactionViewport25D } from '../components/reactionChamber/ReactionViewport25D';
 import { useI18n } from '../i18n/translations';
+
+const EquationSimulatorModal = lazy(() =>
+  import('../components/reactionChamber/EquationSimulatorModal').then((m) => ({
+    default: m.EquationSimulatorModal,
+  }))
+);
+const ReactionSelectorModal = lazy(() =>
+  import('../components/reactionChamber/ReactionSelectorModal').then((m) => ({
+    default: m.ReactionSelectorModal,
+  }))
+);
 
 const AuthoringStudioPage = lazy(() =>
   import('../components/reactionChamber/authoring/AuthoringStudioPage').then((m) => ({
@@ -121,16 +133,17 @@ export function ReactionChamberWorkspacePage() {
   const rafRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number | null>(null);
 
-  const loadDataset = async () => {
+  const loadDataset = async (signal?: AbortSignal) => {
     setLoading(true);
     setErrorMsg(null);
     try {
       const [dsRes, pubRes] = await Promise.all([
-        fetch('/api/chem/reaction-chamber/dataset'),
-        fetch('/api/chem/reaction-chamber/authoring/published'),
+        fetch('/api/chem/reaction-chamber/dataset', { signal }),
+        fetch('/api/chem/reaction-chamber/authoring/published', { signal }),
       ]);
       if (!dsRes.ok) throw new Error(`HTTP ${dsRes.status}`);
       const payload = (await dsRes.json()) as { database: ReactionChamberDatabase };
+      if (signal?.aborted) return;
       setDb(payload.database);
 
       let activePubIds: string[] | undefined;
@@ -139,6 +152,7 @@ export function ReactionChamberWorkspacePage() {
           publishedMap?: Record<string, ReactionAuthoringPackage>;
           publishedIds?: string[];
         };
+        if (signal?.aborted) return;
         setPublishedMap(pubPayload.publishedMap ?? {});
         setPublishedIds(pubPayload.publishedIds);
         activePubIds = pubPayload.publishedIds;
@@ -155,14 +169,17 @@ export function ReactionChamberWorkspacePage() {
         }
       }
     } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load Part 01 Reaction Database.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadDataset();
+    const ctrl = new AbortController();
+    void loadDataset(ctrl.signal);
+    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -326,8 +343,11 @@ export function ReactionChamberWorkspacePage() {
     setProgress(stageIndex === 0 ? 0 : st.t_start + (st.t_end - st.t_start) * 0.45);
   };
 
-  const handleRunPart02Validation = () => {
+  const handleRunPart02Validation = async () => {
     if (!db) return;
+    const { runPart02SimulationTests } = await import(
+      '../chemistry/reactionChamber/simulation/testSuitePart02'
+    );
     const report = runPart02SimulationTests(db);
     setPart02Report(report);
     setValidationOpen(true);
@@ -665,24 +685,32 @@ export function ReactionChamberWorkspacePage() {
           />
 
           {/* Reaction Selector Modal */}
-          <ReactionSelectorModal
-            open={selectorOpen}
-            db={db}
-            selectedReactionId={selectedReactionId}
-            publishedIds={publishedIds}
-            publishedMap={publishedMap}
-            customSimulations={customSimulations}
-            onSelectReaction={handleSelectReaction}
-            onClose={() => setSelectorOpen(false)}
-          />
+          {selectorOpen && (
+            <Suspense fallback={null}>
+              <ReactionSelectorModal
+                open={selectorOpen}
+                db={db}
+                selectedReactionId={selectedReactionId}
+                publishedIds={publishedIds}
+                publishedMap={publishedMap}
+                customSimulations={customSimulations}
+                onSelectReaction={handleSelectReaction}
+                onClose={() => setSelectorOpen(false)}
+              />
+            </Suspense>
+          )}
 
           {/* Custom Chemical Equation -> 2.5D Composer Modal */}
-          <EquationSimulatorModal
-            open={equationModalOpen}
-            db={db}
-            onClose={() => setEquationModalOpen(false)}
-            onCompiledSimulation={handleCompiledCustomSimulation}
-          />
+          {equationModalOpen && (
+            <Suspense fallback={null}>
+              <EquationSimulatorModal
+                open={equationModalOpen}
+                db={db}
+                onClose={() => setEquationModalOpen(false)}
+                onCompiledSimulation={handleCompiledCustomSimulation}
+              />
+            </Suspense>
+          )}
 
           {/* Part 02 Scientific Validation Report Modal */}
           {validationOpen && part02Report && (

@@ -22,8 +22,11 @@ async function main() {
   try {
     const oauth = new McpOAuthManager(tmpDir);
     const uiBridge = new McpUiBridgeStore();
-    const reactionChamberStore = new ReactionChamberStore(path.join(tmpDir, 'rc'));
-    const interactionStudioStore = new InteractionStudioStore(reactionChamberStore);
+    const reactionChamberStore = new ReactionChamberStore(path.join(tmpDir, 'rc.json'));
+    const interactionStudioStore = new InteractionStudioStore(
+      reactionChamberStore,
+      path.join(tmpDir, 'interaction-studio.json')
+    );
     const mcp = new McpServerHandler({
       oauth,
       uiBridge,

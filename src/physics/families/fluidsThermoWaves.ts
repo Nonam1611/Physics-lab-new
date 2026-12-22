@@ -413,7 +413,7 @@ export const FLUIDS_THERMO_WAVES_MODELS: Record<string, SimDefinition> = {
       { key: 'm2', label: 'Khối lượng nước m₂', labelEn: 'Water mass m₂', symbol: 'm₂', unit: 'kg', min: 0.5, max: 10, step: 0.5, default: 2, customMin: 0.05, customMax: 200 },
       { key: 'T2', label: 'Nhiệt độ nước đầu t₂', labelEn: 'Water temp t₂', symbol: 't₂', unit: '°C', min: 5, max: 40, step: 1, default: 20, customMin: 0, customMax: 99 },
     ],
-    presets: [{ name: '1 kg đồng 95°C vào 2 kg nước 20°C', nameEn: '1 kg metal into 2 kg water', params: { m1: 1, T1: 95, m2: 2, T2: 20 } }],
+    presets: [{ name: '1 kg nhôm 95°C vào 2 kg nước 20°C', nameEn: '1 kg aluminum 95°C into 2 kg water 20°C', params: { m1: 1, T1: 95, m2: 2, T2: 20 } }],
     formulas: [{ expr: 'Q_toả = Q_thu ⇒ T_cb = (C₁T₁ + C₂T₂)/(C₁ + C₂)', desc: 'Cân bằng nhiệt trong nhiệt lượng kế cách nhiệt (C = m·c)', descEn: 'Calorimetry final equilibrium temperature' }],
     quantities: [{ symbol: 'T_cb', name: 'Nhiệt độ cân bằng chung', nameEn: 'Equilibrium temperature', unit: '°C' }],
     assumptions: ['Vật nóng c₁ = 900 J/kg·K (nhôm), nước c₂ = 4200 J/kg·K; bình nhiệt lượng kế cách nhiệt lý tưởng.'],

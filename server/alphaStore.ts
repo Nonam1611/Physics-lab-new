@@ -1,5 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
+import {
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from './runtimeConfig.ts';
 import { applyTelemetryAggregate } from '../src/alpha/modules/a5Telemetry.ts';
 import type { AlphaStoreBackend } from '../src/alpha/pipeline.ts';
 import type {
@@ -38,10 +43,8 @@ export class JsonAlphaStore implements AlphaStoreBackend {
   private telemetrySaveTimer: ReturnType<typeof setTimeout> | null = null;
   private telemetryDirty = false;
 
-  constructor(dataDir = path.resolve(process.cwd(), 'data')) {
-    if (!existsSync(dataDir)) {
-      mkdirSync(dataDir, { recursive: true });
-    }
+  constructor(dataDir = resolveStorageDir()) {
+    safeEnsureDir(dataDir);
     this.filePath = path.join(dataDir, 'alpha-db.json');
     this.db = this.load();
   }
@@ -81,9 +84,7 @@ export class JsonAlphaStore implements AlphaStoreBackend {
   }
 
   private save() {
-    const tmp = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.db, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, this.filePath);
+    safeWriteJsonAtomic(this.filePath, this.db, { mode: 0o600 });
   }
 
   getRecords(): Record<string, AlphaModelRecord> {

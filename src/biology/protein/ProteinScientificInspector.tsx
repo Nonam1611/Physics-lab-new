@@ -657,7 +657,7 @@ export function ProteinScientificInspector({
                   key={ref.url}
                   href={ref.url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-mono text-[10.5px] text-emerald-300 hover:underline"
                 >
                   <span>{ref.label}</span>

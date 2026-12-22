@@ -15,31 +15,61 @@ import {
 } from 'lucide-react';
 import { ORGANISM_PROFILES } from '../biology/bioCatalog';
 import { computeGeneState, runScientificValidation } from '../biology/bioEngine';
-import { CellularActivityPanel } from '../biology/CellularActivityPanel';
 import {
   CELLULAR_ACTIVITY_CATALOG,
   DEFAULT_ACTIVITY_PARAMS,
 } from '../biology/cellularActivityCatalog';
-import {
-  EukaryoteStructureTree,
-  EukaryoticScientificInspector,
-} from '../biology/EukaryoteExplorerPanels';
 import { EUKARYOTIC_STRUCTURE_REGISTRY } from '../biology/eukaryoticCatalog';
-import {
-  NuclearBreadcrumbAndModeBar,
-  NuclearSubSceneConsole,
-} from '../biology/NuclearExplorerControls';
 import type { P5PathwayStepSpec } from '../biology/nuclearCatalog';
-import { GeneBuilderPanel } from '../biology/GeneBuilderPanel';
-import { GenomeMapPanel } from '../biology/GenomeMapPanel';
 import type { MolecularDisplayMode } from '../biology/GenomeMolecule3DViewport';
 import type { ProcessSceneMode } from '../biology/Process3DViewport';
-import { CustomGeneComposerModal } from '../biology/CustomGeneComposerModal';
 import {
   deleteCustomGeneRecord,
   loadCustomGeneRecords,
   saveCustomGeneRecord,
 } from '../biology/customGeneStore';
+
+const CellularActivityPanel = lazy(() =>
+  import('../biology/CellularActivityPanel').then((m) => ({ default: m.CellularActivityPanel }))
+);
+const EukaryoteStructureTree = lazy(() =>
+  import('../biology/EukaryoteExplorerPanels').then((m) => ({ default: m.EukaryoteStructureTree }))
+);
+const EukaryoticScientificInspector = lazy(() =>
+  import('../biology/EukaryoteExplorerPanels').then((m) => ({
+    default: m.EukaryoticScientificInspector,
+  }))
+);
+const NuclearBreadcrumbAndModeBar = lazy(() =>
+  import('../biology/NuclearExplorerControls').then((m) => ({
+    default: m.NuclearBreadcrumbAndModeBar,
+  }))
+);
+const NuclearSubSceneConsole = lazy(() =>
+  import('../biology/NuclearExplorerControls').then((m) => ({
+    default: m.NuclearSubSceneConsole,
+  }))
+);
+const GeneBuilderPanel = lazy(() =>
+  import('../biology/GeneBuilderPanel').then((m) => ({ default: m.GeneBuilderPanel }))
+);
+const GenomeMapPanel = lazy(() =>
+  import('../biology/GenomeMapPanel').then((m) => ({ default: m.GenomeMapPanel }))
+);
+const CustomGeneComposerModal = lazy(() =>
+  import('../biology/CustomGeneComposerModal').then((m) => ({
+    default: m.CustomGeneComposerModal,
+  }))
+);
+const ReplicationControlPanel = lazy(() =>
+  import('../biology/ProcessPanels').then((m) => ({ default: m.ReplicationControlPanel }))
+);
+const TranscriptionControlPanel = lazy(() =>
+  import('../biology/ProcessPanels').then((m) => ({ default: m.TranscriptionControlPanel }))
+);
+const TranslationControlPanel = lazy(() =>
+  import('../biology/ProcessPanels').then((m) => ({ default: m.TranslationControlPanel }))
+);
 
 const MacroBio3DViewport = lazy(() =>
   import('../biology/MacroBio3DViewport').then((m) => ({ default: m.MacroBio3DViewport }))
@@ -100,11 +130,7 @@ function ViewportChunkFallback({ label = '3D' }: { label?: string }) {
     </div>
   );
 }
-import {
-  ReplicationControlPanel,
-  TranscriptionControlPanel,
-  TranslationControlPanel,
-} from '../biology/ProcessPanels';
+
 import {
   ProkaryoteStructureTree,
   ScientificInspectorPanel,
@@ -833,42 +859,45 @@ export function BiologyLabPage({
             </div>
 
             {explorationLevel >= 2 && activeOrganelleId === 'nucleus' && (
-              <NuclearBreadcrumbAndModeBar
-                cellKind={activeEukKind}
-                focusScene={nuclearFocusScene}
-                selectedStructureId={selectedEukStructureId}
-                chromatinLevel={chromatinLevel}
-                visualMode={nuclearVisualMode}
-                onExitToWholeCell={() => {
-                  setExplorationLevel(1);
-                  setEukVisibleParts({});
-                  setNuclearFocusScene('overview');
-                  setSelectedEukStructureId('nucleus');
-                }}
-                onSelectFocusScene={handleSelectNuclearFocusScene}
-                onSelectChromatinLevel={(lvl) => {
-                  setChromatinLevel(lvl);
-                  setNuclearFocusScene('chromatin_nucleosome');
-                  const lvlMap: Record<ChromatinDrillLevel, string> = {
-                    1: 'chrom_dna_helix',
-                    2: 'chrom_histone_core',
-                    3: 'chrom_histone_octamer',
-                    4: 'chrom_nucleosome',
-                    5: 'chrom_linker_h1',
-                    6: 'chrom_euchromatin',
-                    7: 'nuc_chromatin_territories',
-                  };
-                  setSelectedEukStructureId(lvlMap[lvl]);
-                }}
-                onChangeVisualMode={(mode) => {
-                  setNuclearVisualMode(mode);
-                  if (mode !== 'dynamic') setIsPlaying(false);
-                }}
-              />
+              <Suspense fallback={null}>
+                <NuclearBreadcrumbAndModeBar
+                  cellKind={activeEukKind}
+                  focusScene={nuclearFocusScene}
+                  selectedStructureId={selectedEukStructureId}
+                  chromatinLevel={chromatinLevel}
+                  visualMode={nuclearVisualMode}
+                  onExitToWholeCell={() => {
+                    setExplorationLevel(1);
+                    setEukVisibleParts({});
+                    setNuclearFocusScene('overview');
+                    setSelectedEukStructureId('nucleus');
+                  }}
+                  onSelectFocusScene={handleSelectNuclearFocusScene}
+                  onSelectChromatinLevel={(lvl) => {
+                    setChromatinLevel(lvl);
+                    setNuclearFocusScene('chromatin_nucleosome');
+                    const lvlMap: Record<ChromatinDrillLevel, string> = {
+                      1: 'chrom_dna_helix',
+                      2: 'chrom_histone_core',
+                      3: 'chrom_histone_octamer',
+                      4: 'chrom_nucleosome',
+                      5: 'chrom_linker_h1',
+                      6: 'chrom_euchromatin',
+                      7: 'nuc_chromatin_territories',
+                    };
+                    setSelectedEukStructureId(lvlMap[lvl]);
+                  }}
+                  onChangeVisualMode={(mode) => {
+                    setNuclearVisualMode(mode);
+                    if (mode !== 'dynamic') setIsPlaying(false);
+                  }}
+                />
+              </Suspense>
             )}
 
             {/* 3-Column Desktop Layout: Left Structure Tree · Center 3D Viewport · Right Scientific Inspector */}
             <div className="grid gap-4 xl:grid-cols-[292px_1fr_348px] lg:grid-cols-[270px_1fr]">
+              <Suspense fallback={<ViewportChunkFallback label="Structure Tree" />}>
               <EukaryoteStructureTree
                 cellKind={activeEukKind}
                 animalVariant={animalVariant}
@@ -901,6 +930,7 @@ export function BiologyLabPage({
                   setSelectedEukStructureId(activeOrganelleId);
                 }}
               />
+              </Suspense>
 
               <div className="space-y-3">
                 <div className="relative h-[640px] overflow-hidden rounded-xl border border-emerald-500/25 bg-[#040814]">
@@ -1056,7 +1086,8 @@ export function BiologyLabPage({
                 </div>
 
                 {explorationLevel >= 2 && activeOrganelleId === 'nucleus' && (
-                  <NuclearSubSceneConsole
+                  <Suspense fallback={<ViewportChunkFallback label="Nuclear Console" />}>
+                    <NuclearSubSceneConsole
                     cellKind={activeEukKind}
                     focusScene={nuclearFocusScene}
                     selectedStructureId={selectedEukStructureId}
@@ -1170,10 +1201,12 @@ export function BiologyLabPage({
                     onOpenInActivityTab={handleLaunchCellularActivity}
                     onOpenGenomeExplorer={handleSemanticZoomToGenome}
                   />
+                  </Suspense>
                 )}
               </div>
 
               <div className="lg:col-span-2 xl:col-span-1">
+                <Suspense fallback={<ViewportChunkFallback label="Inspector" />}>
                 <EukaryoticScientificInspector
                   cellKind={activeEukKind}
                   animalVariant={animalVariant}
@@ -1193,6 +1226,7 @@ export function BiologyLabPage({
                     switchTab('protein_lab');
                   }}
                 />
+                </Suspense>
               </div>
             </div>
           </div>
@@ -1630,6 +1664,7 @@ export function BiologyLabPage({
             </div>
 
             {/* Right Interactive Cellular Activity Telemetry, Controls & Links */}
+            <Suspense fallback={<ViewportChunkFallback label="Activity Panel" />}>
             <CellularActivityPanel
               processId={activeActivityId}
               progress={processProgress}
@@ -1672,6 +1707,7 @@ export function BiologyLabPage({
               }}
               onInspectOrganelle={handleEnterEukOrganelleDetail}
             />
+            </Suspense>
           </div>
         )}
 
@@ -1783,6 +1819,7 @@ export function BiologyLabPage({
             <div className="space-y-4">
               {activeTab === 'genome_explorer' ? (
                 <>
+                  <Suspense fallback={<ViewportChunkFallback label="Genome Map" />}>
                   <GenomeMapPanel
                     organism={organism}
                     geneState={geneState}
@@ -1806,6 +1843,7 @@ export function BiologyLabPage({
                       setMolCamReq((p) => ({ preset: 'helix_overview', nonce: (p?.nonce ?? 0) + 1 }));
                     }}
                   />
+                  </Suspense>
                   <div className="flex justify-end">
                     <button
                       type="button"
@@ -1821,6 +1859,7 @@ export function BiologyLabPage({
                   </div>
                 </>
               ) : (
+                <Suspense fallback={<ViewportChunkFallback label="Gene Builder" />}>
                 <GeneBuilderPanel
                   geneState={geneState}
                   constructionStep={constructionStep}
@@ -1842,6 +1881,7 @@ export function BiologyLabPage({
                   onOpenComposer={() => setComposerOpen(true)}
                   onOpenGeneticEngineering={() => switchTab('genetic_engineering')}
                 />
+                </Suspense>
               )}
             </div>
           </div>
@@ -1963,34 +2003,36 @@ export function BiologyLabPage({
 
             {/* Right Interactive Process Controls & Real-time Scientific Telemetry */}
             <div className="space-y-4">
-              {activeTab === 'replication' && (
-                <ReplicationControlPanel
-                  geneState={geneState}
-                  replicationSubView={replicationSubView}
-                  onChangeSubView={setReplicationSubView}
-                  replicationModel={replicationModel}
-                  onChangeModel={setReplicationModel}
-                  generation={replicationGeneration}
-                  onChangeGeneration={setReplicationGeneration}
-                  progress={processProgress}
-                />
-              )}
-              {activeTab === 'transcription' && (
-                <TranscriptionControlPanel geneState={geneState} progress={processProgress} />
-              )}
-              {activeTab === 'translation' && (
-                <TranslationControlPanel
-                  geneState={geneState}
-                  progress={processProgress}
-                  selectedCodonIndex={selectedCodonIndex}
-                  onSelectCodon={(idx, targetP) => {
-                    setIsPlaying(false);
-                    setSelectedCodonIndex(idx);
-                    setProcessProgress(targetP);
-                  }}
-                  onOpenProteinLab={() => switchTab('protein_lab')}
-                />
-              )}
+              <Suspense fallback={<ViewportChunkFallback label="Process Controls" />}>
+                {activeTab === 'replication' && (
+                  <ReplicationControlPanel
+                    geneState={geneState}
+                    replicationSubView={replicationSubView}
+                    onChangeSubView={setReplicationSubView}
+                    replicationModel={replicationModel}
+                    onChangeModel={setReplicationModel}
+                    generation={replicationGeneration}
+                    onChangeGeneration={setReplicationGeneration}
+                    progress={processProgress}
+                  />
+                )}
+                {activeTab === 'transcription' && (
+                  <TranscriptionControlPanel geneState={geneState} progress={processProgress} />
+                )}
+                {activeTab === 'translation' && (
+                  <TranslationControlPanel
+                    geneState={geneState}
+                    progress={processProgress}
+                    selectedCodonIndex={selectedCodonIndex}
+                    onSelectCodon={(idx, targetP) => {
+                      setIsPlaying(false);
+                      setSelectedCodonIndex(idx);
+                      setProcessProgress(targetP);
+                    }}
+                    onOpenProteinLab={() => switchTab('protein_lab')}
+                  />
+                )}
+              </Suspense>
 
               {/* Quick Cross-Process Navigation */}
               <div className="rounded-xl border border-emerald-500/20 bg-[#0A1224] p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -2105,17 +2147,21 @@ export function BiologyLabPage({
         )}
       </div>
 
-      <CustomGeneComposerModal
-        open={composerOpen}
-        onClose={() => setComposerOpen(false)}
-        onSaved={(record, nextList) => {
-          setCustomGenes(nextList);
-          handleActivateCustomRecord(
-            record,
-            activeTab === 'cells_viruses' ? 'gene_builder' : undefined
-          );
-        }}
-      />
+      {composerOpen && (
+        <Suspense fallback={null}>
+          <CustomGeneComposerModal
+            open={composerOpen}
+            onClose={() => setComposerOpen(false)}
+            onSaved={(record, nextList) => {
+              setCustomGenes(nextList);
+              handleActivateCustomRecord(
+                record,
+                activeTab === 'cells_viruses' ? 'gene_builder' : undefined
+              );
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

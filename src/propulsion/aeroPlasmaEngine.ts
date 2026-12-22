@@ -35,16 +35,37 @@ export const DEFAULT_FUSION_MHD_PARAMS: FusionMhdParams = {
 
 function isaAtmosphere(altKm: number) {
   const h = Math.max(0, Math.min(45, altKm));
+  const g0 = 9.80665;
+  const rAir = 287.05287;
   if (h <= 11) {
-    const tempK = 288.15 - 6.5 * h;
-    const pRatio = Math.pow(tempK / 288.15, 5.256);
-    const pKpa = 101.325 * pRatio;
-    const rho = (pKpa * 1000) / (287.05 * tempK);
+    const lapse = -0.0065; // K/m
+    const tempK = 288.15 + lapse * h * 1000;
+    const pKpa = 101.325 * Math.pow(tempK / 288.15, -g0 / (rAir * lapse));
+    const rho = (pKpa * 1000) / (rAir * tempK);
     return { tempK, pKpa, rho };
   }
-  const tempK = h <= 20 ? 216.65 : 216.65 + (h - 20) * 1.0;
-  const pKpa = 22.632 * Math.exp(-0.1577 * (h - 11));
-  const rho = (pKpa * 1000) / (287.05 * tempK);
+  const t11 = 216.65;
+  const p11 = 101.325 * Math.pow(t11 / 288.15, -g0 / (rAir * -0.0065));
+  if (h <= 20) {
+    const tempK = t11;
+    const pKpa = p11 * Math.exp((-g0 * (h - 11) * 1000) / (rAir * tempK));
+    const rho = (pKpa * 1000) / (rAir * tempK);
+    return { tempK, pKpa, rho };
+  }
+  const p20 = p11 * Math.exp((-g0 * 9000) / (rAir * t11));
+  if (h <= 32) {
+    const lapse = 0.001; // K/m
+    const tempK = t11 + lapse * (h - 20) * 1000;
+    const pKpa = p20 * Math.pow(tempK / t11, -g0 / (rAir * lapse));
+    const rho = (pKpa * 1000) / (rAir * tempK);
+    return { tempK, pKpa, rho };
+  }
+  const t32 = 228.65;
+  const p32 = p20 * Math.pow(t32 / t11, -g0 / (rAir * 0.001));
+  const lapse = 0.0028; // K/m (32–47 km stratopause layer)
+  const tempK = t32 + lapse * (h - 32) * 1000;
+  const pKpa = p32 * Math.pow(tempK / t32, -g0 / (rAir * lapse));
+  const rho = (pKpa * 1000) / (rAir * tempK);
   return { tempK, pKpa, rho };
 }
 

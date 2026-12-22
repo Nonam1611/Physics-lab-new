@@ -1,5 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import {
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from '../runtimeConfig.ts';
 import {
   getAllInteractionCategories,
 } from '../../src/chemistry/interactionStudio/categoriesCatalog.ts';
@@ -36,7 +41,7 @@ export class InteractionStudioStore {
 
   constructor(
     reactionChamberStore: ReactionChamberStore,
-    dbPath = path.resolve(process.cwd(), 'data', 'interaction-studio-db.json')
+    dbPath = path.join(resolveStorageDir(), 'interaction-studio-db.json')
   ) {
     this.reactionChamberStore = reactionChamberStore;
     this.dbPath = dbPath;
@@ -68,10 +73,7 @@ export class InteractionStudioStore {
   }
 
   private loadOrInitialize(): InteractionStudioDatabase {
-    const dir = path.dirname(this.dbPath);
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
-    }
+    safeEnsureDir(path.dirname(this.dbPath));
 
     if (existsSync(this.dbPath)) {
       try {
@@ -137,11 +139,7 @@ export class InteractionStudioStore {
   }
 
   private persist(db: InteractionStudioDatabase = this.db): void {
-    const dir = path.dirname(this.dbPath);
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
-    }
-    writeFileSync(this.dbPath, JSON.stringify(db, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    safeWriteJsonAtomic(this.dbPath, db, { mode: 0o600 });
   }
 
   public getOverviewSummary() {

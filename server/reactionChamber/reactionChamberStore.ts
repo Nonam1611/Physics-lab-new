@@ -1,6 +1,11 @@
 import { randomUUID } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
+import {
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from '../runtimeConfig.ts';
 import { parseChemicalFormulaScientific } from '../../src/chemistry/reactionChamber/formulaParser.ts';
 import {
   createAmbiguityRecordIfNeeded,
@@ -43,8 +48,7 @@ import {
 } from './adapters/pubchemAdapter.ts';
 import { searchRheaAdapter } from './adapters/rheaAdapter.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const DB_PATH = path.join(DATA_DIR, 'reaction-chamber-db.json');
+const getDefaultDbPath = () => path.join(resolveStorageDir(), 'reaction-chamber-db.json');
 
 const ALLOWED_SOURCE_HOSTS = new Set([
   'pubchem.ncbi.nlm.nih.gov',
@@ -71,7 +75,7 @@ export class ReactionChamberStore {
   private db: ReactionChamberDatabase;
   private filePath: string;
 
-  constructor(filePath = DB_PATH) {
+  constructor(filePath = getDefaultDbPath()) {
     this.filePath = filePath;
     this.db = this.loadOrSeed();
     this.syncMissingSeedRecords();
@@ -80,9 +84,7 @@ export class ReactionChamberStore {
   private loadOrSeed(): ReactionChamberDatabase {
     try {
       const dir = path.dirname(this.filePath);
-      if (!existsSync(dir)) {
-        mkdirSync(dir, { recursive: true });
-      }
+      safeEnsureDir(dir);
       if (existsSync(this.filePath)) {
         const raw = readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw) as Partial<ReactionChamberDatabase>;
@@ -138,17 +140,11 @@ export class ReactionChamberStore {
   }
 
   private persistData(target: ReactionChamberDatabase = this.db): void {
-    const dir = path.dirname(this.filePath);
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
-    }
     target.updated_at = new Date().toISOString();
     if (target.ambiguous_matches.length > 50) {
       target.ambiguous_matches = target.ambiguous_matches.slice(0, 50);
     }
-    const tmp = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(target, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, this.filePath);
+    safeWriteJsonAtomic(this.filePath, target, { mode: 0o600 });
   }
 
   private appendLog(log: Omit<ExternalImportLog, 'log_id' | 'timestamp'>): void {

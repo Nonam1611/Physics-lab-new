@@ -1,6 +1,11 @@
 import { randomUUID } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
+import {
+  resolveStorageDir,
+  safeEnsureDir,
+  safeWriteJsonAtomic,
+} from '../runtimeConfig.ts';
 import {
   buildP1RecordsFromAuthoringPackage,
   buildPackageFromP1Reaction,
@@ -18,8 +23,7 @@ import type {
 import { validateReactionAuthoringPackage } from '../../src/chemistry/reactionChamber/authoring/validationEnginePart03.ts';
 import type { ReactionChamberStore } from './reactionChamberStore.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const AUTHORING_DB_PATH = path.join(DATA_DIR, 'reaction-authoring-db.json');
+const getDefaultAuthoringDbPath = () => path.join(resolveStorageDir(), 'reaction-authoring-db.json');
 
 function bumpMinorSemver(current: string): string {
   const clean = current.replace(/-draft$/, '');
@@ -39,7 +43,7 @@ export class ReactionAuthoringStore {
   private state: AuthoringDatabaseState;
   private p1Store: ReactionChamberStore;
 
-  constructor(p1Store: ReactionChamberStore, filePath = AUTHORING_DB_PATH) {
+  constructor(p1Store: ReactionChamberStore, filePath = getDefaultAuthoringDbPath()) {
     this.p1Store = p1Store;
     this.filePath = filePath;
     this.state = this.loadOrSeed();
@@ -50,9 +54,7 @@ export class ReactionAuthoringStore {
 
   private loadOrSeed(): AuthoringDatabaseState {
     try {
-      if (!existsSync(DATA_DIR)) {
-        mkdirSync(DATA_DIR, { recursive: true });
-      }
+      safeEnsureDir(path.dirname(this.filePath));
       if (existsSync(this.filePath)) {
         const raw = readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw) as Partial<AuthoringDatabaseState>;
@@ -102,13 +104,7 @@ export class ReactionAuthoringStore {
   }
 
   private persist(target: AuthoringDatabaseState = this.state): void {
-    const dir = path.dirname(this.filePath);
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
-    }
-    const tmp = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(target, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, this.filePath);
+    safeWriteJsonAtomic(this.filePath, target, { mode: 0o600 });
   }
 
   appendAudit(entry: Omit<AuthoringAuditEntry, 'audit_id' | 'timestamp'>): void {

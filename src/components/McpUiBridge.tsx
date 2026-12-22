@@ -156,30 +156,37 @@ export function McpUiBridge({
   useEffect(() => {
     if (!enabled || !ownerToken) return;
     let cancelled = false;
+    let inFlight = false;
+    let activeAbort: AbortController | null = null;
 
     const pushAndPoll = async () => {
-      if (cancelled || document.visibilityState === 'hidden') return;
+      if (cancelled || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      const ctrl = new AbortController();
+      activeAbort = ctrl;
       const cur = latestRef.current;
       try {
         const snapshot = captureSanitizedSnapshot(tabIdRef.current, cur.route, cur.lang);
         const snapRes = await fetch('/api/mcp/ui-bridge/snapshot', {
           method: 'POST',
+          signal: ctrl.signal,
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${ownerToken}`,
           },
           body: JSON.stringify(snapshot),
         });
-        if (snapRes.ok && cur.onSnapshotSent) {
+        if (snapRes.ok && cur.onSnapshotSent && !cancelled) {
           const data = (await snapRes.json()) as { updatedAt?: string };
           if (data.updatedAt) cur.onSnapshotSent(data.updatedAt);
         }
         if (cancelled) return;
 
         const cmdRes = await fetch('/api/mcp/ui-bridge/commands', {
+          signal: ctrl.signal,
           headers: { Authorization: `Bearer ${ownerToken}` },
         });
-        if (!cmdRes.ok) return;
+        if (!cmdRes.ok || cancelled) return;
         const cmdData = (await cmdRes.json()) as {
           commands?: Array<{ id: string; type: string; target: string }>;
         };
@@ -193,7 +200,10 @@ export function McpUiBridge({
           }
         }
       } catch {
-        // Ignore transient network errors while polling
+        // Ignore transient network errors or unmount aborts while polling
+      } finally {
+        if (activeAbort === ctrl) activeAbort = null;
+        inFlight = false;
       }
     };
 
@@ -204,6 +214,7 @@ export function McpUiBridge({
 
     return () => {
       cancelled = true;
+      activeAbort?.abort();
       window.clearInterval(timer);
     };
   }, [enabled, ownerToken]);

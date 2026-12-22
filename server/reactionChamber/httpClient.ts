@@ -1,4 +1,7 @@
 import type { ExternalSourceKey } from '../../src/chemistry/reactionChamber/types.ts';
+import { assertAllowedHttpsUrl, fetchWithAllowlist } from '../runtimeConfig.ts';
+
+const MAX_EXTERNAL_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 const ALLOWED_EXTERNAL_HOSTS = new Set([
   'pubchem.ncbi.nlm.nih.gov',
@@ -29,14 +32,7 @@ const MIN_INTERVAL_MS: Record<ExternalSourceKey, number> = {
 };
 
 function assertAllowlistedUrl(rawUrl: string): URL {
-  const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'https:') {
-    throw new Error(`Blocked non-HTTPS external request: ${parsed.protocol}`);
-  }
-  if (!ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname.toLowerCase())) {
-    throw new Error(`Blocked unallowlisted external host: ${parsed.hostname}`);
-  }
-  return parsed;
+  return assertAllowedHttpsUrl(rawUrl, ALLOWED_EXTERNAL_HOSTS);
 }
 
 async function throttleSource(source: ExternalSourceKey): Promise<void> {
@@ -96,16 +92,20 @@ export async function fetchExternalWithPolicy(
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
 
     try {
-      const res = await fetch(safeUrl, {
-        method: 'GET',
-        signal: ctrl.signal,
-        headers: {
-          Accept: options?.accept ?? 'application/json, text/plain, */*',
-          'User-Agent': 'ScienceLabPlatform-ChemLab-P1/1.0 (Educational Scientific Knowledge Engine)',
+      const { res, text } = await fetchWithAllowlist(
+        safeUrl,
+        ALLOWED_EXTERNAL_HOSTS,
+        {
+          method: 'GET',
+          signal: ctrl.signal,
+          headers: {
+            Accept: options?.accept ?? 'application/json, text/plain, */*',
+            'User-Agent': 'ScienceLabPlatform-ChemLab-P1/1.0 (Educational Scientific Knowledge Engine)',
+          },
         },
-      });
+        MAX_EXTERNAL_RESPONSE_BYTES
+      );
       lastStatus = res.status;
-      const text = await res.text();
 
       if (res.status >= 200 && res.status < 300) {
         const now = Date.now();

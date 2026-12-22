@@ -46,7 +46,11 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
   const onContextLost = (e: Event) => {
     e.preventDefault();
   };
+  const onContextRestored = () => {
+    if (!disposed) requestRender();
+  };
   renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
 
   const { envTarget, envTexture } = createStudioEnvironment(renderer, isSoftwareGl, 0.04);
 
@@ -153,6 +157,7 @@ export function createStudioRenderer(mountEl: HTMLElement): StudioRendererContro
         timerId = 0;
       }
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
       if (currentScene && currentScene.environment === envTexture) {
         currentScene.environment = null;
       }

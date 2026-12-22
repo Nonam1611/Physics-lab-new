@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Atom,
@@ -21,19 +21,13 @@ import {
 import { useI18n } from '../../i18n/translations';
 import type { ComputedGeneState } from '../types';
 import { analyzeProteinBiophysics } from './biophysicsCalculator';
-import { EnzymeSystemPanel } from './EnzymeSystemPanel';
-import { FoldingDynamicsPanel } from './FoldingDynamicsPanel';
-import { PhysicochemicalPanel } from './PhysicochemicalPanel';
 import { PrimarySequenceViewer } from './PrimarySequenceViewer';
 import { Protein3DViewport, type ProteinCameraPreset } from './Protein3DViewport';
 import {
   resolveProteinBioAnnotation,
   resolveResidueKeysByAuthSeqIds,
 } from './proteinBiologyCatalog';
-import { ProteinClassificationPanel } from './ProteinClassificationPanel';
 import { ProteinExplorerTree } from './ProteinExplorerTree';
-import { ProteinInteractionPanel } from './ProteinInteractionPanel';
-import { ProteinModelBuilderPanel } from './ProteinModelBuilderPanel';
 import {
   ProteinColorLegend,
   ProteinScientificInspector,
@@ -45,9 +39,42 @@ import {
 } from './proteinDataClient';
 import { CURATED_PROTEIN_LIBRARY, findCuratedEntryByPdbOrId } from './proteinLibrary';
 import { runPart2ValidationSuite } from './proteinValidation';
-import { PtmExplorerPanel } from './PtmExplorerPanel';
-import { StructureFunctionPanel } from './StructureFunctionPanel';
-import { VariantComparisonPanel } from './VariantComparisonPanel';
+
+const EnzymeSystemPanel = lazy(() =>
+  import('./EnzymeSystemPanel').then((m) => ({ default: m.EnzymeSystemPanel }))
+);
+const FoldingDynamicsPanel = lazy(() =>
+  import('./FoldingDynamicsPanel').then((m) => ({ default: m.FoldingDynamicsPanel }))
+);
+const PhysicochemicalPanel = lazy(() =>
+  import('./PhysicochemicalPanel').then((m) => ({ default: m.PhysicochemicalPanel }))
+);
+const ProteinClassificationPanel = lazy(() =>
+  import('./ProteinClassificationPanel').then((m) => ({ default: m.ProteinClassificationPanel }))
+);
+const ProteinInteractionPanel = lazy(() =>
+  import('./ProteinInteractionPanel').then((m) => ({ default: m.ProteinInteractionPanel }))
+);
+const ProteinModelBuilderPanel = lazy(() =>
+  import('./ProteinModelBuilderPanel').then((m) => ({ default: m.ProteinModelBuilderPanel }))
+);
+const PtmExplorerPanel = lazy(() =>
+  import('./PtmExplorerPanel').then((m) => ({ default: m.PtmExplorerPanel }))
+);
+const StructureFunctionPanel = lazy(() =>
+  import('./StructureFunctionPanel').then((m) => ({ default: m.StructureFunctionPanel }))
+);
+const VariantComparisonPanel = lazy(() =>
+  import('./VariantComparisonPanel').then((m) => ({ default: m.VariantComparisonPanel }))
+);
+
+function ProteinPanelFallback() {
+  return (
+    <div className="rounded-xl border border-emerald-500/20 bg-[#0A1224] p-4 font-mono text-xs text-emerald-300/80">
+      Loading analysis module...
+    </div>
+  );
+}
 import type {
   AssemblyViewMode,
   BiologyLabLinkTarget,
@@ -165,25 +192,45 @@ export function ProteinLabWorkspace({
     setCameraReq((prev) => ({ preset: 'reset', nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+    };
+  }, []);
+
   const loadPdbById = useCallback(
     async (pdbId: string, nameOverride?: string) => {
+      loadAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      loadAbortRef.current = ctrl;
+      const reqId = ++loadSeqRef.current;
+
       setLoading(true);
       setLoadError(null);
       try {
         const curated = findCuratedEntryByPdbOrId(pdbId);
-        const loaded = await loadBundledOrRemoteRcsb(curated?.pdbId || pdbId, {
-          proteinId: curated?.id,
-          nameVi: curated?.nameVi || nameOverride,
-          nameEn: curated?.nameEn || nameOverride,
-          alternativeNames: curated?.alternativeNames,
-          organism: curated?.organism,
-          uniprotAccession: curated?.uniprotAccession,
-          structuralClassVi: curated?.structuralClassVi,
-          structuralClassEn: curated?.structuralClassEn,
-          foldingSummaryVi: curated?.foldingSummaryVi,
-          foldingSummaryEn: curated?.foldingSummaryEn,
-          domainHints: curated?.domainHints,
-        });
+        const loaded = await loadBundledOrRemoteRcsb(
+          curated?.pdbId || pdbId,
+          {
+            proteinId: curated?.id,
+            nameVi: curated?.nameVi || nameOverride,
+            nameEn: curated?.nameEn || nameOverride,
+            alternativeNames: curated?.alternativeNames,
+            organism: curated?.organism,
+            uniprotAccession: curated?.uniprotAccession,
+            structuralClassVi: curated?.structuralClassVi,
+            structuralClassEn: curated?.structuralClassEn,
+            foldingSummaryVi: curated?.foldingSummaryVi,
+            foldingSummaryEn: curated?.foldingSummaryEn,
+            domainHints: curated?.domainHints,
+          },
+          ctrl.signal
+        );
+        if (ctrl.signal.aborted || reqId !== loadSeqRef.current) return;
         if (curated) {
           loaded.biologyLabLinks = curated.biologyLabLinks;
         }
@@ -192,9 +239,18 @@ export function ProteinLabWorkspace({
         setColorScheme('chain');
         resetInteractionState();
       } catch (err) {
+        if (
+          ctrl.signal.aborted ||
+          reqId !== loadSeqRef.current ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
+          return;
+        }
         setLoadError(err instanceof Error ? err.message : `Failed to load ${pdbId}`);
       } finally {
-        setLoading(false);
+        if (reqId === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [resetInteractionState]
@@ -202,23 +258,42 @@ export function ProteinLabWorkspace({
 
   const loadAlphaFoldByAcc = useCallback(
     async (uniprotAccession: string, nameOverride?: string) => {
+      loadAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      loadAbortRef.current = ctrl;
+      const reqId = ++loadSeqRef.current;
+
       setLoading(true);
       setLoadError(null);
       try {
-        const loaded = await loadAlphaFoldStructure(uniprotAccession, {
-          nameEn: nameOverride,
-          nameVi: nameOverride,
-        });
+        const loaded = await loadAlphaFoldStructure(
+          uniprotAccession,
+          {
+            nameEn: nameOverride,
+            nameVi: nameOverride,
+          },
+          ctrl.signal
+        );
+        if (ctrl.signal.aborted || reqId !== loadSeqRef.current) return;
         setBaseRecord(loaded);
         setAssemblyMode('asymmetric_unit');
         setColorScheme('confidence');
         resetInteractionState();
       } catch (err) {
+        if (
+          ctrl.signal.aborted ||
+          reqId !== loadSeqRef.current ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
+          return;
+        }
         setLoadError(
           err instanceof Error ? err.message : `Failed to load AlphaFold ${uniprotAccession}`
         );
       } finally {
-        setLoading(false);
+        if (reqId === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [resetInteractionState]
@@ -226,7 +301,7 @@ export function ProteinLabWorkspace({
 
   useEffect(() => {
     const target = requestedProteinId?.trim() || '1MBN';
-    loadPdbById(target);
+    void loadPdbById(target);
   }, [requestedProteinId, loadPdbById]);
 
   const activeRecord = useMemo(() => {
@@ -235,7 +310,7 @@ export function ProteinLabWorkspace({
   }, [baseRecord, assemblyMode]);
 
   const validationChecks = useMemo(() => {
-    if (!activeRecord) return [];
+    if (!activeRecord || activeModule !== 'validation') return [];
     const bio = resolveProteinBioAnnotation(activeRecord);
     const biophys = analyzeProteinBiophysics(activeRecord);
 
@@ -276,7 +351,7 @@ export function ProteinLabWorkspace({
         variantDeltaFinite: Number.isFinite(biophys.netChargeAtPh7),
       }
     );
-  }, [activeRecord, representation, colorScheme, assemblyMode, viewerReady]);
+  }, [activeRecord, activeModule, representation, colorScheme, assemblyMode, viewerReady]);
 
   const passCount = validationChecks.filter((c) => c.status === 'PASS').length;
 
@@ -475,91 +550,109 @@ export function ProteinLabWorkspace({
 
       {/* Expandable Part I: Protein Model Builder & External Search */}
       {showModelBuilder && (
-        <ProteinModelBuilderPanel
-          geneState={geneState}
-          activeRecord={activeRecord}
-          assemblyMode={assemblyMode}
-          onLoadPdb={loadPdbById}
-          onLoadAlphaFold={loadAlphaFoldByAcc}
-          onChangeAssemblyMode={setAssemblyMode}
-          isLoading={loading}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <ProteinModelBuilderPanel
+            geneState={geneState}
+            activeRecord={activeRecord}
+            assemblyMode={assemblyMode}
+            onLoadPdb={loadPdbById}
+            onLoadAlphaFold={loadAlphaFoldByAcc}
+            onChangeAssemblyMode={setAssemblyMode}
+            isLoading={loading}
+          />
+        </Suspense>
       )}
 
       {/* Active Part 2 Module Analysis Stage (Paired live with the shared 3D Viewport below!) */}
       {activeModule === 'classification' && (
-        <ProteinClassificationPanel activeRecord={activeRecord} onLoadPdb={loadPdbById} />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <ProteinClassificationPanel activeRecord={activeRecord} onLoadPdb={loadPdbById} />
+        </Suspense>
       )}
 
       {activeModule === 'structure_function' && (
-        <StructureFunctionPanel
-          record={activeRecord}
-          selection={selection}
-          isolatedNodeId={isolatedNodeId}
-          onSelectTarget={setSelection}
-          onFocusSelection={handleFocusSelection}
-          onToggleIsolate={handleToggleIsolate}
-          onSetHighlightOverlays={setHighlightOverlays}
-          onNavigateBiologyLab={onNavigateBiologyLab}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <StructureFunctionPanel
+            record={activeRecord}
+            selection={selection}
+            isolatedNodeId={isolatedNodeId}
+            onSelectTarget={setSelection}
+            onFocusSelection={handleFocusSelection}
+            onToggleIsolate={handleToggleIsolate}
+            onSetHighlightOverlays={setHighlightOverlays}
+            onNavigateBiologyLab={onNavigateBiologyLab}
+          />
+        </Suspense>
       )}
 
       {activeModule === 'physicochemical' && (
-        <PhysicochemicalPanel
-          record={activeRecord}
-          highlightHydrophobic={highlightHydrophobic}
-          onToggleHydrophobic={setHighlightHydrophobic}
-          onChangeColorScheme={setColorScheme}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <PhysicochemicalPanel
+            record={activeRecord}
+            highlightHydrophobic={highlightHydrophobic}
+            onToggleHydrophobic={setHighlightHydrophobic}
+            onChangeColorScheme={setColorScheme}
+          />
+        </Suspense>
       )}
 
       {activeModule === 'folding' && (
-        <FoldingDynamicsPanel
-          record={activeRecord}
-          onLoadPdb={loadPdbById}
-          onLoadAlphaFold={loadAlphaFoldByAcc}
-          onChangeColorScheme={setColorScheme}
-          onSetHighlightOverlays={setHighlightOverlays}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <FoldingDynamicsPanel
+            record={activeRecord}
+            onLoadPdb={loadPdbById}
+            onLoadAlphaFold={loadAlphaFoldByAcc}
+            onChangeColorScheme={setColorScheme}
+            onSetHighlightOverlays={setHighlightOverlays}
+          />
+        </Suspense>
       )}
 
       {activeModule === 'enzymes' && (
-        <EnzymeSystemPanel
-          record={activeRecord}
-          onLoadPdb={loadPdbById}
-          onLoadAlphaFold={loadAlphaFoldByAcc}
-          onFocusSelection={handleFocusSelection}
-          onSetHighlightOverlays={setHighlightOverlays}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <EnzymeSystemPanel
+            record={activeRecord}
+            onLoadPdb={loadPdbById}
+            onLoadAlphaFold={loadAlphaFoldByAcc}
+            onFocusSelection={handleFocusSelection}
+            onSetHighlightOverlays={setHighlightOverlays}
+          />
+        </Suspense>
       )}
 
       {activeModule === 'interactions' && (
-        <ProteinInteractionPanel
-          record={activeRecord}
-          measureMode={measureMode}
-          onLoadPdb={loadPdbById}
-          onToggleMeasureMode={setMeasureMode}
-          onToggleIsolate={handleToggleIsolate}
-          onSelectTarget={setSelection}
-          onSetHighlightOverlays={setHighlightOverlays}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <ProteinInteractionPanel
+            record={activeRecord}
+            measureMode={measureMode}
+            onLoadPdb={loadPdbById}
+            onToggleMeasureMode={setMeasureMode}
+            onToggleIsolate={handleToggleIsolate}
+            onSelectTarget={setSelection}
+            onSetHighlightOverlays={setHighlightOverlays}
+          />
+        </Suspense>
       )}
 
       {activeModule === 'ptms' && (
-        <PtmExplorerPanel
-          record={activeRecord}
-          onLoadPdb={loadPdbById}
-          onFocusSelection={handleFocusSelection}
-          onSetHighlightOverlays={setHighlightOverlays}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <PtmExplorerPanel
+            record={activeRecord}
+            onLoadPdb={loadPdbById}
+            onFocusSelection={handleFocusSelection}
+            onSetHighlightOverlays={setHighlightOverlays}
+          />
+        </Suspense>
       )}
 
       {activeModule === 'variants' && (
-        <VariantComparisonPanel
-          record={activeRecord}
-          onFocusSelection={handleFocusSelection}
-          onSetHighlightOverlays={setHighlightOverlays}
-        />
+        <Suspense fallback={<ProteinPanelFallback />}>
+          <VariantComparisonPanel
+            record={activeRecord}
+            onFocusSelection={handleFocusSelection}
+            onSetHighlightOverlays={setHighlightOverlays}
+          />
+        </Suspense>
       )}
 
       {activeModule === 'validation' && (

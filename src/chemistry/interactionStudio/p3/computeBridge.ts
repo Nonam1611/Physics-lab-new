@@ -26,13 +26,27 @@ export function getP3CacheStats(): { entries: number; maxEntries: number } {
 interface PendingJob {
   resolve: (res: P3SimulationResult) => void;
   reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
+const WORKER_TIMEOUT_MS = 25_000;
 let sharedWorker: Worker | null = null;
 let workerFailed = false;
 let nextRequestId = 1;
 const pendingJobs = new Map<number, PendingJob>();
 const inFlightByKey = new Map<string, Promise<{ result: P3SimulationResult; executionMode: 'cache' | 'worker' | 'sync_fallback' }>>();
+
+export function terminateP3Worker(): void {
+  if (sharedWorker) {
+    sharedWorker.terminate();
+    sharedWorker = null;
+  }
+  for (const [id, job] of pendingJobs.entries()) {
+    clearTimeout(job.timer);
+    pendingJobs.delete(id);
+    job.reject(new Error('P3 Web Worker terminated'));
+  }
+}
 
 function ensureWorker(): Worker | null {
   if (workerFailed || typeof Worker === 'undefined') return null;
@@ -45,6 +59,7 @@ function ensureWorker(): Worker | null {
     ) => {
       const job = pendingJobs.get(ev.data.requestId);
       if (!job) return;
+      clearTimeout(job.timer);
       pendingJobs.delete(ev.data.requestId);
       if (ev.data.ok && ev.data.result) {
         putCache(ev.data.result.paramsHash, ev.data.result);
@@ -59,6 +74,7 @@ function ensureWorker(): Worker | null {
       sharedWorker = null;
       // Reject pending so caller transparently runs synchronous fallback
       for (const [id, job] of pendingJobs.entries()) {
+        clearTimeout(job.timer);
         pendingJobs.delete(id);
         job.reject(new Error('P3 Web Worker crashed; falling back synchronously'));
       }
@@ -117,7 +133,12 @@ export async function executeP3SimulationAsync(
       try {
         const result = await new Promise<P3SimulationResult>((resolve, reject) => {
           const requestId = nextRequestId++;
-          pendingJobs.set(requestId, { resolve, reject });
+          const timer = setTimeout(() => {
+            if (pendingJobs.delete(requestId)) {
+              reject(new Error('P3 Web Worker request timed out; falling back synchronously'));
+            }
+          }, WORKER_TIMEOUT_MS);
+          pendingJobs.set(requestId, { resolve, reject, timer });
           worker.postMessage({ requestId, moduleId, params, view });
         });
         putCache(fullKey, result);

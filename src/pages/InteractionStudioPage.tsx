@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -16,16 +16,51 @@ import {
   Sigma,
   XCircle,
 } from 'lucide-react';
-import { EquationsAndConstantsPanel } from '../components/interactionStudio/EquationsAndConstantsPanel';
-import { ExperimentDetailPanel } from '../components/interactionStudio/ExperimentDetailPanel';
-import { LabWorkspace } from '../components/interactionStudio/lab/LabWorkspace';
-import { P3PhysicalLabWorkspace } from '../components/interactionStudio/p3/P3PhysicalLabWorkspace';
-import { P4ChemicalLabWorkspace } from '../components/interactionStudio/p4/P4ChemicalLabWorkspace';
-import {
-  MolecularAndMaterialDataPanel,
-  ScientificReferencesPanel,
-  type EntitiesSummaryPayload,
-} from '../components/interactionStudio/ReferencesAndEntitiesPanels';
+import type { EntitiesSummaryPayload } from '../components/interactionStudio/ReferencesAndEntitiesPanels';
+
+const EquationsAndConstantsPanel = lazy(() =>
+  import('../components/interactionStudio/EquationsAndConstantsPanel').then((m) => ({
+    default: m.EquationsAndConstantsPanel,
+  }))
+);
+const ExperimentDetailPanel = lazy(() =>
+  import('../components/interactionStudio/ExperimentDetailPanel').then((m) => ({
+    default: m.ExperimentDetailPanel,
+  }))
+);
+const LabWorkspace = lazy(() =>
+  import('../components/interactionStudio/lab/LabWorkspace').then((m) => ({
+    default: m.LabWorkspace,
+  }))
+);
+const P3PhysicalLabWorkspace = lazy(() =>
+  import('../components/interactionStudio/p3/P3PhysicalLabWorkspace').then((m) => ({
+    default: m.P3PhysicalLabWorkspace,
+  }))
+);
+const P4ChemicalLabWorkspace = lazy(() =>
+  import('../components/interactionStudio/p4/P4ChemicalLabWorkspace').then((m) => ({
+    default: m.P4ChemicalLabWorkspace,
+  }))
+);
+const MolecularAndMaterialDataPanel = lazy(() =>
+  import('../components/interactionStudio/ReferencesAndEntitiesPanels').then((m) => ({
+    default: m.MolecularAndMaterialDataPanel,
+  }))
+);
+const ScientificReferencesPanel = lazy(() =>
+  import('../components/interactionStudio/ReferencesAndEntitiesPanels').then((m) => ({
+    default: m.ScientificReferencesPanel,
+  }))
+);
+
+function StudioChunkFallback({ label }: { label: string }) {
+  return (
+    <div className="rounded-2xl border border-cyan-500/20 bg-[#0A1224] p-8 text-center font-mono text-xs text-cyan-300/80">
+      Loading {label}...
+    </div>
+  );
+}
 import { SCIENTIFIC_EQUATIONS_BY_ID } from '../chemistry/interactionStudio/equationsRegistry';
 import type { P2DemonstratorId } from '../chemistry/interactionStudio/p2/types';
 import { mapP1ExperimentToP3Module } from '../chemistry/interactionStudio/p3/modulesRegistry';
@@ -173,16 +208,28 @@ export function InteractionStudioPage({ initialSection = 'overview' }: Interacti
   const [modelTypeFilter, setModelTypeFilter] = useState<ModelType | 'ALL'>('ALL');
   const [validationFilter, setValidationFilter] = useState<ValidationCheckStatus | 'ALL'>('ALL');
 
-  const loadBaseData = useCallback(async () => {
+  const filterAbortRef = useRef<AbortController | null>(null);
+  const [debouncedSearchQ, setDebouncedSearchQ] = useState('');
+  const [debouncedMechanismFilter, setDebouncedMechanismFilter] = useState('');
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedSearchQ(searchQ);
+      setDebouncedMechanismFilter(mechanismFilter);
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [searchQ, mechanismFilter]);
+
+  const loadBaseData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setErrorMsg(null);
     try {
       const [ovRes, catRes, eqRes, constRes, refRes] = await Promise.all([
-        fetch('/api/chem/interaction-studio/overview'),
-        fetch('/api/chem/interaction-studio/categories'),
-        fetch('/api/chem/interaction-studio/equations'),
-        fetch('/api/chem/interaction-studio/constants'),
-        fetch('/api/chem/interaction-studio/references'),
+        fetch('/api/chem/interaction-studio/overview', { signal }),
+        fetch('/api/chem/interaction-studio/categories', { signal }),
+        fetch('/api/chem/interaction-studio/equations', { signal }),
+        fetch('/api/chem/interaction-studio/constants', { signal }),
+        fetch('/api/chem/interaction-studio/references', { signal }),
       ]);
       if (!ovRes.ok || !catRes.ok) {
         throw new Error('Failed to load Interaction Studio foundation data.');
@@ -194,62 +241,84 @@ export function InteractionStudioPage({ initialSection = 'overview' }: Interacti
         constRes.json(),
         refRes.json(),
       ]);
+      if (signal?.aborted) return;
       setOverview(ovJson);
       setCategories(catJson.categories ?? []);
       setEquations(eqJson.equations ?? []);
       setConstants(constJson.constants ?? []);
       setReferences(refJson.references ?? []);
     } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
       setErrorMsg(err instanceof Error ? err.message : 'Unable to reach Interaction Studio API.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
-  const fetchFilteredExperiments = useCallback(async () => {
+  const fetchFilteredExperiments = useCallback(async (externalSignal?: AbortSignal) => {
+    filterAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    filterAbortRef.current = ctrl;
+    const onExternalAbort = () => ctrl.abort();
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
     const params = new URLSearchParams();
-    if (searchQ.trim()) params.set('q', searchQ.trim());
+    if (debouncedSearchQ.trim()) params.set('q', debouncedSearchQ.trim());
     if (domainFilter !== 'ALL') params.set('domain', domainFilter);
     if (categoryFilter !== 'ALL') params.set('category', categoryFilter);
     if (educationFilter !== 'ALL') params.set('educationLevel', educationFilter);
-    if (mechanismFilter.trim()) params.set('mechanism', mechanismFilter.trim());
+    if (debouncedMechanismFilter.trim()) params.set('mechanism', debouncedMechanismFilter.trim());
     if (modelTypeFilter !== 'ALL') params.set('modelType', modelTypeFilter);
     if (validationFilter !== 'ALL') params.set('validationStatus', validationFilter);
 
     try {
-      const res = await fetch(`/api/chem/interaction-studio/experiments?${params.toString()}`);
-      if (!res.ok) return;
+      const res = await fetch(`/api/chem/interaction-studio/experiments?${params.toString()}`, {
+        signal: ctrl.signal,
+      });
+      if (!res.ok || ctrl.signal.aborted) return;
       const data = await res.json();
+      if (ctrl.signal.aborted) return;
       setExperiments(data.items ?? []);
       setTotalExperiments(data.total ?? 0);
-    } catch {
+    } catch (err) {
+      if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
       // handled gracefully by keeping current list
+    } finally {
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+      if (filterAbortRef.current === ctrl) filterAbortRef.current = null;
     }
   }, [
-    searchQ,
+    debouncedSearchQ,
     domainFilter,
     categoryFilter,
     educationFilter,
-    mechanismFilter,
+    debouncedMechanismFilter,
     modelTypeFilter,
     validationFilter,
   ]);
 
   useEffect(() => {
-    void loadBaseData();
+    const ctrl = new AbortController();
+    void loadBaseData(ctrl.signal);
+    return () => ctrl.abort();
   }, [loadBaseData]);
 
   useEffect(() => {
-    void fetchFilteredExperiments();
+    const ctrl = new AbortController();
+    void fetchFilteredExperiments(ctrl.signal);
+    return () => ctrl.abort();
   }, [fetchFilteredExperiments]);
 
   useEffect(() => {
-    if (section === 'entities' && !entitiesData) {
-      void fetch('/api/chem/interaction-studio/entities')
-        .then((r) => r.json())
-        .then((d) => setEntitiesData(d))
-        .catch(() => undefined);
-    }
+    if (section !== 'entities' || entitiesData) return;
+    const ctrl = new AbortController();
+    void fetch('/api/chem/interaction-studio/entities', { signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!ctrl.signal.aborted) setEntitiesData(d);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
   }, [section, entitiesData]);
 
   const fetchHydratedExperimentById = useCallback(async (id: string): Promise<HydratedExperimentRecord | null> => {
@@ -874,15 +943,17 @@ export function InteractionStudioPage({ initialSection = 'overview' }: Interacti
             {/* SECTION 4: EXPERIMENT LIBRARY (SEARCH, FILTER, CARDS, DETAIL) */}
             {section === 'experiments' && (
               selectedExperiment ? (
-                <ExperimentDetailPanel
-                  experiment={selectedExperiment}
-                  onBack={() => setSelectedExperiment(null)}
-                  onRevalidate={(id) => void handleRevalidate(id)}
-                  onLaunchInLab={(exp) => void launchExperimentInLab(exp)}
-                  onLaunchInPhysicalLab={(modId) => launchP3Module(modId)}
-                  onLaunchInChemicalLab={(modId, rxnId) => launchP4Reaction(modId, rxnId)}
-                  revalidating={revalidating}
-                />
+                <Suspense fallback={<StudioChunkFallback label="Experiment Detail" />}>
+                  <ExperimentDetailPanel
+                    experiment={selectedExperiment}
+                    onBack={() => setSelectedExperiment(null)}
+                    onRevalidate={(id) => void handleRevalidate(id)}
+                    onLaunchInLab={(exp) => void launchExperimentInLab(exp)}
+                    onLaunchInPhysicalLab={(modId) => launchP3Module(modId)}
+                    onLaunchInChemicalLab={(modId, rxnId) => launchP4Reaction(modId, rxnId)}
+                    revalidating={revalidating}
+                  />
+                </Suspense>
               ) : (
                 <div className="space-y-6">
                   {/* Search & Filter Controls */}
@@ -1051,40 +1122,56 @@ export function InteractionStudioPage({ initialSection = 'overview' }: Interacti
 
             {/* SECTION 2: P2 INTERACTIVE 2.5D LAB WORKSPACE */}
             {section === 'lab' && (
-              <LabWorkspace
-                initialTarget={labTarget}
-                p1Experiments={experiments.map((e) => ({
-                  id: e.id,
-                  title: e.title,
-                  domain: e.domain,
-                }))}
-                onLoadP1ExperimentById={fetchHydratedExperimentById}
-              />
+              <Suspense fallback={<StudioChunkFallback label="2.5D Interaction Lab" />}>
+                <LabWorkspace
+                  initialTarget={labTarget}
+                  p1Experiments={experiments.map((e) => ({
+                    id: e.id,
+                    title: e.title,
+                    domain: e.domain,
+                  }))}
+                  onLoadP1ExperimentById={fetchHydratedExperimentById}
+                />
+              </Suspense>
             )}
 
             {/* SECTION 2B: P3 PHYSICAL INTERACTION LABORATORY */}
             {section === 'physical_lab' && (
-              <P3PhysicalLabWorkspace initialModuleId={p3ModuleTarget} />
+              <Suspense fallback={<StudioChunkFallback label="P3 Physical Lab" />}>
+                <P3PhysicalLabWorkspace initialModuleId={p3ModuleTarget} />
+              </Suspense>
             )}
 
             {/* SECTION 2C: P4 CHEMICAL INTERACTION LABORATORY */}
             {section === 'chemical_lab' && (
-              <P4ChemicalLabWorkspace
-                initialModuleId={p4Target.moduleId}
-                initialReactionId={p4Target.reactionId}
-              />
+              <Suspense fallback={<StudioChunkFallback label="P4 Chemical Lab" />}>
+                <P4ChemicalLabWorkspace
+                  initialModuleId={p4Target.moduleId}
+                  initialReactionId={p4Target.reactionId}
+                />
+              </Suspense>
             )}
 
             {/* SECTION 5: SCIENTIFIC EQUATIONS & CONSTANTS */}
             {section === 'equations' && (
-              <EquationsAndConstantsPanel equations={equations} constants={constants} />
+              <Suspense fallback={<StudioChunkFallback label="Equations & Constants" />}>
+                <EquationsAndConstantsPanel equations={equations} constants={constants} />
+              </Suspense>
             )}
 
             {/* SECTION 6: MOLECULAR & MATERIAL DATA */}
-            {section === 'entities' && <MolecularAndMaterialDataPanel data={entitiesData} />}
+            {section === 'entities' && (
+              <Suspense fallback={<StudioChunkFallback label="Molecular & Material Data" />}>
+                <MolecularAndMaterialDataPanel data={entitiesData} />
+              </Suspense>
+            )}
 
             {/* SECTION 7: SCIENTIFIC REFERENCES */}
-            {section === 'references' && <ScientificReferencesPanel references={references} />}
+            {section === 'references' && (
+              <Suspense fallback={<StudioChunkFallback label="Scientific References" />}>
+                <ScientificReferencesPanel references={references} />
+              </Suspense>
+            )}
           </div>
         )}
       </main>

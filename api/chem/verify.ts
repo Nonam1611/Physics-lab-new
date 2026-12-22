@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { verifyMoleculeExternal } from '../../server/chemStore.ts';
+import { isAllowedApiOrigin } from '../../server/runtimeConfig.ts';
 
 type VercelReq = IncomingMessage & {
   body?: unknown;
@@ -25,15 +26,26 @@ function sendJson(res: VercelRes, statusCode: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+function applyCors(req: VercelReq, res: VercelRes): void {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  if (origin && isAllowedApiOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  }
+}
+
 async function readJsonBody(req: VercelReq): Promise<Record<string, unknown>> {
   if (req.body && typeof req.body === 'object') {
     return req.body as Record<string, unknown>;
   }
   if (typeof req.body === 'string') {
+    if (!req.body.trim()) return {};
     try {
       return JSON.parse(req.body) as Record<string, unknown>;
     } catch {
-      return {};
+      throw new Error('Invalid JSON request body.');
     }
   }
   const chunks: Buffer[] = [];
@@ -50,11 +62,17 @@ async function readJsonBody(req: VercelReq): Promise<Record<string, unknown>> {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
   } catch {
-    return {};
+    throw new Error('Invalid JSON request body.');
   }
 }
 
 export default async function handler(req: VercelReq, res: VercelRes): Promise<void> {
+  applyCors(req, res);
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
   if (req.method !== 'POST') {
     sendJson(res, 405, { error: 'Method not allowed' });
     return;
