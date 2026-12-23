@@ -20,6 +20,8 @@ export type NucleicAcidKind = 'DNA' | 'RNA';
 export type NucleotideBase = 'A' | 'T' | 'G' | 'C' | 'U';
 
 export type BiologyWorkspaceTab =
+  | 'evolution'
+  | 'fungi'
   | 'cells_viruses'
   | 'cellular_activities'
   | 'genome_explorer'

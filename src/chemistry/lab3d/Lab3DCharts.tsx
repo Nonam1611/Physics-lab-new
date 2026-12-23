@@ -5,17 +5,19 @@ import {
   SOLID_SPECS,
   type LogEntry,
   type ReactionEvent,
+  type StoichiometryReport,
   type VesselMetrics,
   type VesselState,
 } from './lab3dEngine';
 
-export type Lab3DChartTab = 'equations' | 'redox' | 'charts' | 'log';
+export type Lab3DChartTab = 'equations' | 'stoichiometry' | 'redox' | 'charts' | 'log';
 
 interface Lab3DChartsProps {
   vesselState: VesselState;
   metrics: VesselMetrics;
   lastEvents: ReactionEvent[];
   logs: LogEntry[];
+  stoichiometryReport: StoichiometryReport;
   activeTab: Lab3DChartTab;
   onChangeTab: (tab: Lab3DChartTab) => void;
   isEn: boolean;
@@ -48,6 +50,17 @@ const ION_LABELS: Record<string, string> = {
   NH4: 'NH₄⁺',
   NH3: 'NH₃',
   SCN: 'SCN⁻',
+  Pb2: 'Pb²⁺',
+  PbI4: '[PbI₄]²⁻',
+  I: 'I⁻',
+  Br: 'Br⁻',
+  Br2: 'Br₂',
+  I2aq: 'I₂',
+  IO3: 'IO₃⁻',
+  MnO4: 'MnO₄⁻',
+  MnO42: 'MnO₄²⁻',
+  Mn2: 'Mn²⁺',
+  AgNH32: '[Ag(NH₃)₂]⁺',
 };
 
 export function Lab3DCharts({
@@ -55,6 +68,7 @@ export function Lab3DCharts({
   metrics,
   lastEvents,
   logs,
+  stoichiometryReport,
   activeTab,
   onChangeTab,
   isEn,
@@ -64,6 +78,7 @@ export function Lab3DCharts({
 
   const tabs: Array<{ id: Lab3DChartTab; label: string }> = [
     { id: 'equations', label: isEn ? 'Reactions & Species' : 'Phương trình & Thành phần' },
+    { id: 'stoichiometry', label: isEn ? 'Stoichiometry' : 'Tính toán' },
     {
       id: 'redox',
       label: isEn
@@ -232,6 +247,154 @@ export function Lab3DCharts({
         </div>
       )}
 
+      {activeTab === 'stoichiometry' && (
+        <div className="space-y-4">
+          {stoichiometryReport.primaryEquation && (
+            <div className="rounded-lg border border-cyan-500/20 bg-[#040814] px-3.5 py-2.5">
+              <span className="mr-2 text-[11px] uppercase tracking-[0.1em] text-slate-400">
+                {isEn ? 'Primary equation:' : 'Phương trình chính:'}
+              </span>
+              <span className="font-mono text-sm font-semibold text-cyan-300">
+                {stoichiometryReport.primaryEquation}
+              </span>
+            </div>
+          )}
+
+          <div className="overflow-x-auto rounded-lg border border-cyan-500/15 bg-[#040814]">
+            {stoichiometryReport.rows.length === 0 ? (
+              <p className="p-4 text-xs text-slate-400">
+                {isEn
+                  ? 'Add reactants to compute limiting reagent, moles consumed/excess, and heat Q = m·c·ΔT.'
+                  : 'Thêm hóa chất vào bình để tính toán chất hết/dư, số mol phản ứng và nhiệt lượng Q = m·c·ΔT.'}
+              </p>
+            ) : (
+              <table className="w-full text-left font-mono text-xs tabular-nums">
+                <thead className="bg-[#0A1224] text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">{isEn ? 'Reagent' : 'Chất'}</th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      {isEn ? 'Initial (mmol)' : 'Ban đầu (mmol)'}
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      {isEn ? 'Consumed (mmol)' : 'Đã pư (mmol)'}
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      {isEn ? 'Remaining (mmol)' : 'Còn lại (mmol)'}
+                    </th>
+                    <th className="px-3 py-2 font-medium">{isEn ? 'Status' : 'Trạng thái'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-cyan-500/10 text-slate-200">
+                  {stoichiometryReport.rows.map((row) => {
+                    const statusLabel =
+                      row.status === 'limiting'
+                        ? isEn ? '[LIMITING]' : '[HẾT]'
+                        : row.status === 'excess'
+                          ? isEn ? '[EXCESS]' : '[DƯ]'
+                          : row.status === 'partial'
+                            ? isEn ? '[PARTIAL]' : '[MỘT PHẦN]'
+                            : isEn ? '[INERT]' : '[TRƠ]';
+                    const statusTone =
+                      row.status === 'limiting'
+                        ? 'text-amber-300'
+                        : row.status === 'excess'
+                          ? 'text-emerald-300'
+                          : 'text-slate-400';
+
+                    return (
+                      <tr key={row.formula}>
+                        <td className="px-3 py-2">
+                          <span className="font-semibold text-cyan-200">{row.formula}</span>
+                          <span className="ml-2 font-sans text-[11px] text-slate-400">
+                            {isEn ? row.name.en : row.name.vi}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right">{row.initialMmol.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right text-cyan-300">
+                          {row.consumedMmol.toFixed(2)}
+                        </td>
+                        <td className="px-3 py-2 text-right">{row.remainingMmol.toFixed(2)}</td>
+                        <td className="px-3 py-2">
+                          <span className={`font-semibold ${statusTone}`}>{statusLabel}</span>
+                          <span className="ml-2 hidden font-sans text-[11px] text-slate-400 sm:inline">
+                            {isEn ? row.note.en : row.note.vi}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <dl className="grid grid-cols-2 gap-3 rounded-lg border border-cyan-500/15 bg-[#040814] px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div>
+              <dt className="text-[11px] text-slate-400">
+                {isEn ? 'Solid / Precip.' : 'Rắn / Kết tủa'}
+              </dt>
+              <dd className="font-mono text-sm font-semibold tabular-nums text-slate-100">
+                {stoichiometryReport.totalSolidG.toFixed(3)} g
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-400">{isEn ? 'Gas evolved' : 'Khí thoát'}</dt>
+              <dd className="font-mono text-sm font-semibold tabular-nums text-emerald-300">
+                {stoichiometryReport.totalGasMl.toFixed(1)} mL
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-400">
+                {isEn ? 'Solution mass' : 'm dung dịch'}
+              </dt>
+              <dd className="font-mono text-sm font-semibold tabular-nums text-slate-100">
+                {stoichiometryReport.solutionMassG.toFixed(1)} g
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-400">ΔT (vs 25 °C)</dt>
+              <dd className="font-mono text-sm font-semibold tabular-nums text-amber-300">
+                {stoichiometryReport.deltaTFromRefC >= 0 ? '+' : ''}
+                {stoichiometryReport.deltaTFromRefC.toFixed(2)} °C
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-400">Q = m·c·ΔT</dt>
+              <dd className="font-mono text-sm font-semibold tabular-nums text-orange-300">
+                {stoichiometryReport.estimatedHeatQKj >= 0 ? '+' : ''}
+                {stoichiometryReport.estimatedHeatQKj.toFixed(3)} kJ
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-400">ΣΔH</dt>
+              <dd className="font-mono text-sm font-semibold tabular-nums text-sky-300">
+                {stoichiometryReport.cumulativeEnthalpyKj >= 0 ? '+' : ''}
+                {stoichiometryReport.cumulativeEnthalpyKj.toFixed(2)} kJ
+              </dd>
+            </div>
+          </dl>
+
+          {stoichiometryReport.theoreticalPbI2G > 0.001 && (
+            <p className="rounded-lg border border-amber-400/30 bg-amber-950/20 px-3.5 py-2 font-mono text-xs tabular-nums text-amber-100">
+              PbI₂ {isEn ? 'equilibrium at' : 'cân bằng Ksp(T) tại'}{' '}
+              {vesselState.temperatureC.toFixed(1)} °C:{' '}
+              {isEn ? 'solid' : 'kết tủa'}{' '}
+              <span className="font-semibold text-amber-300">
+                {metrics.precipitatedPbI2G.toFixed(3)} g
+              </span>{' '}
+              · {isEn ? 'dissolved' : 'hòa tan'}{' '}
+              <span className="font-semibold text-cyan-200">
+                {metrics.dissolvedPbI2G.toFixed(3)} g
+              </span>{' '}
+              · S(T) = {metrics.pbI2SolubilityGPer100Ml.toFixed(3)} g/100 mL
+              {metrics.supersaturationRatio > 1.05
+                ? ` · S/S₀ = ${metrics.supersaturationRatio.toFixed(2)}`
+                : ''}
+            </p>
+          )}
+        </div>
+      )}
+
       {activeTab === 'redox' && (
         <div className="grid gap-4 lg:grid-cols-2">
           {/* Oxidation-state delta table */}
@@ -277,6 +440,18 @@ export function Lab3DCharts({
                 </table>
               )}
             </div>
+
+            {metrics.passivatedMetals.length > 0 && (
+              <p className="rounded-lg border border-amber-400/35 bg-amber-950/20 px-3 py-2 text-xs text-amber-100">
+                <span className="font-semibold">
+                  [{isEn ? 'PASSIVATED' : 'THỤ ĐỘNG HÓA'}]
+                </span>{' '}
+                {metrics.passivatedMetals.join(', ')} —{' '}
+                {isEn
+                  ? 'oxide film prevents reaction in cold concentrated HNO₃/H₂SO₄. Heat above 45–50 °C or dilute.'
+                  : 'màng oxit bảo vệ ngăn phản ứng trong HNO₃/H₂SO₄ đặc nguội. Đun nóng trên 45–50 °C hoặc pha loãng để phá màng.'}
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-slate-400">
               <span>{isEn ? 'Curriculum references:' : 'Nguồn tham khảo:'}</span>

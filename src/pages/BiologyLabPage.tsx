@@ -6,12 +6,14 @@ import {
   Dna,
   Eye,
   EyeOff,
+  Lock,
   Microscope,
   Pause,
   Play,
   RotateCcw,
   ShieldCheck,
   SkipForward,
+  Unlock,
 } from 'lucide-react';
 import { ORGANISM_PROFILES } from '../biology/bioCatalog';
 import { computeGeneState, runScientificValidation } from '../biology/bioEngine';
@@ -28,6 +30,13 @@ import {
   loadCustomGeneRecords,
   saveCustomGeneRecord,
 } from '../biology/customGeneStore';
+import type { EvolutionTaskSpec } from '../biology/evolutionCatalog';
+import {
+  computeEvolutionSummary,
+  loadEvolutionState,
+  recordEvolutionEvent,
+  subscribeEvolutionUpdates,
+} from '../biology/evolutionStore';
 
 const CellularActivityPanel = lazy(() =>
   import('../biology/CellularActivityPanel').then((m) => ({ default: m.CellularActivityPanel }))
@@ -120,6 +129,16 @@ const GeneticsWorkspace = lazy(() =>
 const NeuroVirologyWorkspace = lazy(() =>
   import('../biology/NeuroVirologyWorkspace').then((m) => ({
     default: m.NeuroVirologyWorkspace,
+  }))
+);
+const EvolutionWorkspace = lazy(() =>
+  import('../biology/EvolutionWorkspace').then((m) => ({
+    default: m.EvolutionWorkspace,
+  }))
+);
+const FungiGatePanel = lazy(() =>
+  import('../biology/FungiGatePanel').then((m) => ({
+    default: m.FungiGatePanel,
   }))
 );
 
@@ -266,6 +285,69 @@ export function BiologyLabPage({
     loadCustomGeneRecords()
   );
   const [composerOpen, setComposerOpen] = useState<boolean>(false);
+  const [evolutionState, setEvolutionState] = useState(() => loadEvolutionState());
+  const [evolutionNotice, setEvolutionNotice] = useState<string | null>(null);
+
+  const evolutionSummary = useMemo(
+    () => computeEvolutionSummary(evolutionState),
+    [evolutionState]
+  );
+
+  useEffect(() => {
+    let lastCount = Object.keys(loadEvolutionState().completedEvents).length;
+    return subscribeEvolutionUpdates(() => {
+      const next = loadEvolutionState();
+      const nextCount = Object.keys(next.completedEvents).length;
+      setEvolutionState(next);
+      if (nextCount > lastCount) {
+        const summaryNext = computeEvolutionSummary(next);
+        setEvolutionNotice(
+          summaryNext.fungiUnlocked
+            ? isEn
+              ? 'Evolution complete · Fungi Kingdom (2.5D) tab is now unlocked!'
+              : 'Hoàn tất tiến hóa · Tab Nấm (2.5D) đã được mở khóa!'
+            : isEn
+              ? `Practice task recorded · ${summaryNext.completedTaskCount}/${summaryNext.totalTaskCount} complete`
+              : `Đã ghi nhận thực hành · ${summaryNext.completedTaskCount}/${summaryNext.totalTaskCount} nhiệm vụ`
+        );
+      }
+      lastCount = nextCount;
+    });
+  }, [isEn]);
+
+  useEffect(() => {
+    if (!evolutionNotice) return;
+    const t = window.setTimeout(() => setEvolutionNotice(null), 4600);
+    return () => window.clearTimeout(t);
+  }, [evolutionNotice]);
+
+  // Track real simulation completions (requires reaching >= 75% progress)
+  useEffect(() => {
+    if (processProgress < 0.75) return;
+    if (activeTab === 'transcription') {
+      recordEvolutionEvent('transcription_completed');
+    } else if (activeTab === 'translation') {
+      recordEvolutionEvent('translation_completed');
+    } else if (activeTab === 'replication') {
+      recordEvolutionEvent('dna_replication_ran');
+    } else if (activeTab === 'cellular_activities') {
+      if (activeActivityId === 'gene_expression') {
+        recordEvolutionEvent('secretion_activity_ran');
+      } else if (
+        activeActivityId === 'mitochondrial_respiration' ||
+        activeActivityId === 'membrane_transport'
+      ) {
+        recordEvolutionEvent('energy_or_osmosis_ran');
+      }
+    }
+  }, [activeTab, activeActivityId, processProgress]);
+
+  // Track real point mutation edits
+  useEffect(() => {
+    if (mutation.type !== 'none') {
+      recordEvolutionEvent('mutation_or_engineering_ran');
+    }
+  }, [mutation.type]);
 
   // Sync external route prop changes cleanly
   useEffect(() => {
@@ -276,6 +358,27 @@ export function BiologyLabPage({
     setActiveTab(next);
     setIsPlaying(false);
     onSyncRouteTab?.(next);
+  };
+
+  const handleJumpToEvolutionTask = (task: EvolutionTaskSpec) => {
+    if (task.suggestedSpecimen) {
+      handleSelectSpecimen(task.suggestedSpecimen);
+    }
+    if (task.suggestedActivity) {
+      setActiveActivityId(task.suggestedActivity);
+      setProcessProgress(0.2);
+    }
+    if (task.targetTab === 'gene_builder') {
+      setConstructionStep(1);
+    }
+    if (
+      task.targetTab === 'transcription' ||
+      task.targetTab === 'translation' ||
+      task.targetTab === 'replication'
+    ) {
+      setProcessProgress(0.2);
+    }
+    switchTab(task.targetTab);
   };
 
   const organism = ORGANISM_PROFILES[organismId];
@@ -338,6 +441,10 @@ export function BiologyLabPage({
 
   const syncNuclearStateFromStructure = (sid: string) => {
     setSelectedEukStructureId(sid);
+    recordEvolutionEvent('eukaryote_inspected');
+    if (sid === 'cell_wall') {
+      recordEvolutionEvent('cell_wall_compared');
+    }
     const node = EUKARYOTIC_STRUCTURE_REGISTRY[sid];
     if (node?.nuclearFocusTarget) {
       setNuclearFocusScene(node.nuclearFocusTarget);
@@ -517,6 +624,7 @@ export function BiologyLabPage({
   ) => {
     const nextList = saveCustomGeneRecord(record);
     setCustomGenes(nextList);
+    recordEvolutionEvent('gene_created_or_assembled');
     setOrganismId(record.gene.organismId);
     setSpecimenId(record.gene.organismId);
     setGeneId(record.gene.id);
@@ -603,6 +711,20 @@ export function BiologyLabPage({
   };
 
   const tabs: Array<{ id: BiologyWorkspaceTab; labelVi: string; labelEn: string }> = [
+    {
+      id: 'evolution',
+      labelVi: `Evolution (${evolutionSummary.completedStageCount}/5)`,
+      labelEn: `Evolution (${evolutionSummary.completedStageCount}/5)`,
+    },
+    {
+      id: 'fungi',
+      labelVi: evolutionSummary.fungiUnlocked
+        ? 'Nấm 2.5D'
+        : `Nấm 2.5D (${evolutionSummary.completedStageCount}/5)`,
+      labelEn: evolutionSummary.fungiUnlocked
+        ? 'Fungi 2.5D'
+        : `Fungi 2.5D (${evolutionSummary.completedStageCount}/5)`,
+    },
     { id: 'cells_viruses', labelVi: '1. Tế bào & Virus 3D', labelEn: '1. Cells & Viruses 3D' },
     { id: 'cellular_activities', labelVi: '2. Hoạt động Tế bào 3D', labelEn: '2. Cellular Activities 3D' },
     { id: 'genome_explorer', labelVi: '3. Genome Explorer', labelEn: '3. Genome Explorer' },
@@ -720,49 +842,99 @@ export function BiologyLabPage({
         <div className="mt-4 flex gap-1.5 overflow-x-auto pb-2">
           {tabs.map((tb) => {
             const active = activeTab === tb.id;
+            const isFungiTab = tb.id === 'fungi';
+            const isLockedFungi = isFungiTab && !evolutionSummary.fungiUnlocked;
             return (
               <button
                 key={tb.id}
                 type="button"
                 onClick={() => switchTab(tb.id)}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   active
                     ? 'border-emerald-400 bg-emerald-500 text-[#040814] font-semibold'
-                    : 'border-slate-800 bg-[#0A1224] text-slate-300 hover:border-emerald-500/40 hover:text-emerald-100'
+                    : isLockedFungi
+                      ? 'border-slate-800 bg-[#070d1a] text-slate-500 hover:border-slate-700 hover:text-slate-300'
+                      : isFungiTab && evolutionSummary.fungiUnlocked
+                        ? 'border-emerald-500/50 bg-[#081d1a] text-emerald-200 hover:border-emerald-400'
+                        : 'border-slate-800 bg-[#0A1224] text-slate-300 hover:border-emerald-500/40 hover:text-emerald-100'
                 }`}
               >
-                {isEn ? tb.labelEn : tb.labelVi}
+                {isFungiTab &&
+                  (evolutionSummary.fungiUnlocked ? (
+                    <Unlock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5" />
+                  ))}
+                <span>{isEn ? tb.labelEn : tb.labelVi}</span>
               </button>
             );
           })}
         </div>
 
+        {/* Live practice-recording confirmation banner */}
+        {evolutionNotice && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-[#081e1b] px-3.5 py-2 text-xs text-emerald-100">
+            <span>{evolutionNotice}</span>
+            {activeTab !== 'evolution' && (
+              <button
+                type="button"
+                onClick={() => switchTab('evolution')}
+                className="font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
+              >
+                {isEn ? 'View Evolution' : 'Xem Evolution'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Evolution & Fungi Tab Workspaces */}
+        {activeTab === 'evolution' && (
+          <Suspense fallback={<ViewportChunkFallback label="Evolution 2.5D" />}>
+            <EvolutionWorkspace
+              summary={evolutionSummary}
+              onJumpToTask={handleJumpToEvolutionTask}
+              onOpenFungi={() => switchTab('fungi')}
+            />
+          </Suspense>
+        )}
+
+        {activeTab === 'fungi' && (
+          <Suspense fallback={<ViewportChunkFallback label="Fungi Gate" />}>
+            <FungiGatePanel
+              summary={evolutionSummary}
+              onGoToEvolution={() => switchTab('evolution')}
+            />
+          </Suspense>
+        )}
+
         {/* Scientific Accuracy Guardrail Banner */}
-        <div className="mt-2 rounded-lg border border-emerald-500/20 bg-[#0A1224] px-3.5 py-2 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-start gap-2">
-            <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span>
+        {activeTab !== 'evolution' && activeTab !== 'fungi' && (
+          <div className="mt-2 rounded-lg border border-emerald-500/20 bg-[#0A1224] px-3.5 py-2 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>
+                {isEukaryoticSpecimen
+                  ? specimenId === 'animal_cell'
+                    ? isEn
+                      ? 'Eukaryotic Animal Cell: True double-membrane nucleus, linear DNA chromatin, endomembrane network, centrosomes & lysosomes; strictly NO cellulose cell wall, chloroplasts, or central vacuole.'
+                      : 'Tế bào Nhân thực Động vật: Có nhân màng kép, chất nhiễm sắc DNA mạch thẳng, hệ nội màng, trung thể & lysosome; KHÔNG có thành cellulose, lục lạp hay không bào trung tâm.'
+                    : isEn
+                      ? 'Eukaryotic Plant Cell: Rigid cellulose cell wall, plasmodesmata, giant central vacuole, and chloroplasts in photosynthetic leaf cells (strictly absent in root cells; no animal centrosomes).'
+                      : 'Tế bào Nhân thực Thực vật: Thành cellulose, cầu sinh chất, không bào trung tâm lớn và lục lạp ở mô lá (tế bào rễ không có lục lạp; không có trung thể động vật).'
+                  : isEn
+                    ? organism.scientificGuardrailEn
+                    : organism.scientificGuardrailVi}
+              </span>
+            </div>
+            <span className="font-mono text-[11px] tabular-nums text-cyan-300 shrink-0">
               {isEukaryoticSpecimen
                 ? specimenId === 'animal_cell'
-                  ? isEn
-                    ? 'Eukaryotic Animal Cell: True double-membrane nucleus, linear DNA chromatin, endomembrane network, centrosomes & lysosomes; strictly NO cellulose cell wall, chloroplasts, or central vacuole.'
-                    : 'Tế bào Nhân thực Động vật: Có nhân màng kép, chất nhiễm sắc DNA mạch thẳng, hệ nội màng, trung thể & lysosome; KHÔNG có thành cellulose, lục lạp hay không bào trung tâm.'
-                  : isEn
-                    ? 'Eukaryotic Plant Cell: Rigid cellulose cell wall, plasmodesmata, giant central vacuole, and chloroplasts in photosynthetic leaf cells (strictly absent in root cells; no animal centrosomes).'
-                    : 'Tế bào Nhân thực Thực vật: Thành cellulose, cầu sinh chất, không bào trung tâm lớn và lục lạp ở mô lá (tế bào rễ không có lục lạp; không có trung thể động vật).'
-                : isEn
-                  ? organism.scientificGuardrailEn
-                  : organism.scientificGuardrailVi}
+                  ? '10–30 µm · Eukaryote (Animal)'
+                  : '20–100 µm · Eukaryote (Plant)'
+                : `${organism.genomeSizeLabel} · ${geneState.gene.symbol} (${geneState.effectiveSequence5to3.length} nt)`}
             </span>
           </div>
-          <span className="font-mono text-[11px] tabular-nums text-cyan-300 shrink-0">
-            {isEukaryoticSpecimen
-              ? specimenId === 'animal_cell'
-                ? '10–30 µm · Eukaryote (Animal)'
-                : '20–100 µm · Eukaryote (Plant)'
-              : `${organism.genomeSizeLabel} · ${geneState.gene.symbol} (${geneState.effectiveSequence5to3.length} nt)`}
-          </span>
-        </div>
+        )}
 
         {/* MAIN VIEWPORT & SPLIT / 3-COLUMN WORKSPACE CONTENT */}
         {activeTab === 'cells_viruses' && isEukaryoticSpecimen && (
@@ -1286,6 +1458,7 @@ export function BiologyLabPage({
                     onClick={() => {
                       setGramComparisonMode('single');
                       setGramType('gram_positive');
+                      recordEvolutionEvent('cell_wall_compared');
                     }}
                     className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                       gramComparisonMode === 'single' && gramType === 'gram_positive'
@@ -1297,7 +1470,10 @@ export function BiologyLabPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setGramComparisonMode('side_by_side')}
+                    onClick={() => {
+                      setGramComparisonMode('side_by_side');
+                      recordEvolutionEvent('cell_wall_compared');
+                    }}
                     className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                       gramComparisonMode === 'side_by_side'
                         ? 'border-amber-400 bg-amber-500/20 text-amber-100'
@@ -1429,7 +1605,12 @@ export function BiologyLabPage({
                   <MacroBio3DViewport
                     organismId={organismId}
                     selectedPartId={selectedPartId}
-                    onSelectPart={(pid) => setSelectedPartId(pid)}
+                    onSelectPart={(pid) => {
+                      setSelectedPartId(pid);
+                      if (organismId === 'ecoli') {
+                        recordEvolutionEvent('prokaryote_inspected');
+                      }
+                    }}
                     onEnterGenomeExplorer={handleSemanticZoomToGenome}
                     visibleParts={visibleParts}
                     cutawayDepth={cutawayDepth}
@@ -1546,6 +1727,9 @@ export function BiologyLabPage({
                   gramComparisonMode={gramComparisonMode}
                   onSelectPart={(pid) => {
                     setSelectedPartId(pid);
+                    if (organismId === 'ecoli') {
+                      recordEvolutionEvent('prokaryote_inspected');
+                    }
                     setFocusPartReq((prev) => ({ partId: pid, nonce: (prev?.nonce ?? 0) + 1 }));
                   }}
                   onEnterGenomeExplorer={handleSemanticZoomToGenome}
@@ -1865,6 +2049,9 @@ export function BiologyLabPage({
                   constructionStep={constructionStep}
                   onChangeStep={(st) => {
                     setConstructionStep(st);
+                    if (st >= 9) {
+                      recordEvolutionEvent('gene_created_or_assembled');
+                    }
                     if (st === 1) setMolecularMode('single_nucleotide');
                     else if (st <= 4) setMolecularMode('ladder');
                     else setMolecularMode('helix');

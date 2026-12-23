@@ -29,6 +29,7 @@ import {
   loadSavedNeuroVirologyRuns,
   saveNeuroVirologyRun,
 } from './neuroVirologyStore';
+import { recordEvolutionEvent } from './evolutionStore';
 import type {
   ActionPotentialParams,
   ChannelBlockerType,
@@ -90,6 +91,12 @@ export function NeuroVirologyWorkspace() {
     return () => cancelAnimationFrame(raf);
   }, [isPlaying, speed]);
 
+  useEffect(() => {
+    if (subMode === 'virus' && progress >= 0.75) {
+      recordEvolutionEvent('virus_lifecycle_ran');
+    }
+  }, [subMode, progress]);
+
   const virusResult = useMemo(() => simulateVirusKinetics(virusParams), [virusParams]);
   const neuronResult = useMemo(() => simulateActionPotential(neuronParams), [neuronParams]);
 
@@ -138,6 +145,9 @@ export function NeuroVirologyWorkspace() {
             createdAt: now,
           };
     setSavedRuns(saveNeuroVirologyRun(run));
+    if (subMode === 'virus') {
+      recordEvolutionEvent('virus_lifecycle_ran');
+    }
   };
 
   // SVG builders

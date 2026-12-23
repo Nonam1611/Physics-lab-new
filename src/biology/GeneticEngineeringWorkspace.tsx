@@ -22,6 +22,7 @@ import {
   loadSavedEngineeringRuns,
   saveEngineeringRun,
 } from './customGeneStore';
+import { recordEvolutionEvent } from './evolutionStore';
 import {
   RESTRICTION_ENZYME_LIBRARY,
   buildDigestGelLane,
@@ -395,6 +396,7 @@ export function GeneticEngineeringWorkspace({
       lanes: kind === 'gel' ? gelLanes : undefined,
     };
     setSavedRuns(saveEngineeringRun(run));
+    recordEvolutionEvent('mutation_or_engineering_ran');
   };
 
   return (

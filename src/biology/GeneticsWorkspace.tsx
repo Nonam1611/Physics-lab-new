@@ -27,6 +27,7 @@ import {
   loadSavedGeneticsRuns,
   saveGeneticsRun,
 } from './geneticsStore';
+import { recordEvolutionEvent } from './evolutionStore';
 import { PedigreeInteractiveCanvas } from './PedigreeInteractiveCanvas';
 import type {
   CrossMode,
@@ -215,6 +216,7 @@ export function GeneticsWorkspace() {
               createdAt: new Date().toISOString(),
             };
     setSavedRuns(saveGeneticsRun(run));
+    recordEvolutionEvent('genetics_cross_or_hwe_ran');
   };
 
   const paternalOptions =

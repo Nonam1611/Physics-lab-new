@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RotateCcw } from 'lucide-react';
+import { Flame, RotateCcw, Thermometer, Waves } from 'lucide-react';
 import {
   createStudioEnvironment,
   detectSoftwareGl,
@@ -16,6 +16,14 @@ import type {
   VesselMetrics,
   VesselType,
 } from './lab3dEngine';
+
+export interface PourAnimationTrigger {
+  nonce: number;
+  hex: string;
+  phase: 'aq' | 'l' | 's';
+  nucleationHex?: string | null;
+  isGoldenRain?: boolean;
+}
 
 export interface Lab3DViewportProps {
   vessel: VesselType;
@@ -35,16 +43,28 @@ export interface Lab3DViewportProps {
   dropBurstNonce: number;
   solidBurstNonce: number;
   solidBurstHex: string;
+  pourTrigger: PourAnimationTrigger;
   activeLabel: string;
   isEn: boolean;
+  onToggleHeating?: () => void;
+  onToggleStirring?: () => void;
 }
 
 const _color = new THREE.Color();
 const _targetColor = new THREE.Color();
+const _tmpColor = new THREE.Color();
 const _dummy = new THREE.Object3D();
 const _up = new THREE.Vector3(0, 1, 0);
 
-function getVesselHeightAndRadius(vessel: VesselType): { lipY: number; innerRadiusAt: (y: number) => number; minLiquidY: number; maxLiquidY: number } {
+function getVesselHeightAndRadius(vessel: VesselType): {
+  lipY: number;
+  innerRadiusAt: (y: number) => number;
+  minLiquidY: number;
+  maxLiquidY: number;
+  scaleCenterY: number;
+  scaleHeight: number;
+  scaleRadius: number;
+} {
   switch (vessel) {
     case 'beaker':
       return {
@@ -52,6 +72,9 @@ function getVesselHeightAndRadius(vessel: VesselType): { lipY: number; innerRadi
         minLiquidY: 0.08,
         maxLiquidY: 1.9,
         innerRadiusAt: () => 0.89,
+        scaleCenterY: 1.0,
+        scaleHeight: 1.72,
+        scaleRadius: 0.955,
       };
     case 'round_flask':
       return {
@@ -67,6 +90,9 @@ function getVesselHeightAndRadius(vessel: VesselType): { lipY: number; innerRadi
           }
           return 0.34;
         },
+        scaleCenterY: 0.95,
+        scaleHeight: 1.25,
+        scaleRadius: 1.015,
       };
     case 'test_tube':
       return {
@@ -74,6 +100,9 @@ function getVesselHeightAndRadius(vessel: VesselType): { lipY: number; innerRadi
         minLiquidY: 0.16,
         maxLiquidY: 2.3,
         innerRadiusAt: () => 0.37,
+        scaleCenterY: 1.32,
+        scaleHeight: 1.85,
+        scaleRadius: 0.435,
       };
     case 'erlenmeyer':
     default:
@@ -89,6 +118,9 @@ function getVesselHeightAndRadius(vessel: VesselType): { lipY: number; innerRadi
           }
           return 0.35;
         },
+        scaleCenterY: 0.86,
+        scaleHeight: 1.26,
+        scaleRadius: 0.88,
       };
   }
 }
@@ -180,6 +212,53 @@ function buildLiquidProfile(vessel: VesselType, fillFrac: number): THREE.Vector2
   pts.push(new THREE.Vector2(rTop, hTop));
   pts.push(new THREE.Vector2(0, hTop));
   return pts;
+}
+
+/**
+ * Generates crisp graduated volumetric markings (20 / 40 / 50 / 60 / 80 / 100 mL) for glassware.
+ */
+function createVesselScaleTexture(anisotropy: number, maxMl = 120): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const centerX = 512;
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.88)';
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.94)';
+    ctx.font = 'bold 34px monospace';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    const ticks = maxMl / 10;
+    for (let i = 1; i < ticks; i++) {
+      const ml = i * 10;
+      const frac = ml / maxMl;
+      const y = 468 - frac * 412;
+      const isMajor = ml === 50 || ml === 100;
+      const isMid = ml % 20 === 0;
+      const len = isMajor ? 116 : isMid ? 68 : 38;
+      ctx.lineWidth = isMajor ? 6 : 3.5;
+      ctx.beginPath();
+      ctx.moveTo(centerX - len * 0.5, y);
+      ctx.lineTo(centerX + len * 0.5, y);
+      ctx.stroke();
+
+      if (isMajor) {
+        ctx.fillText(`${ml} mL`, centerX + len * 0.5 + 16, y);
+      }
+    }
+    // Small brand/accuracy mark on left side
+    ctx.fillStyle = 'rgba(103, 232, 249, 0.65)';
+    ctx.font = 'bold 24px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('20°C', centerX - 88, 120);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
 }
 
 function createLcdCanvas(label: string, accentHex: string) {
@@ -297,8 +376,11 @@ export function Lab3DViewport({
   dropBurstNonce,
   solidBurstNonce,
   solidBurstHex,
+  pourTrigger,
   activeLabel,
   isEn,
+  onToggleHeating,
+  onToggleStirring,
 }: Lab3DViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -341,6 +423,7 @@ export function Lab3DViewport({
     triggerGasBurst: () => void;
     triggerDropBurst: () => void;
     triggerSolidBurst: (hex: string) => void;
+    triggerPour: (t: PourAnimationTrigger) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -365,7 +448,7 @@ export function Lab3DViewport({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.5));
+    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl, 1.75));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(initW, initH, false);
@@ -384,24 +467,24 @@ export function Lab3DViewport({
     if (envTexture) {
       scene.environment = envTexture;
       if ('environmentIntensity' in scene) {
-        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.82;
+        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.85;
       }
     }
 
     const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 80);
-    camera.position.set(7.4, 5.5, 12.6);
+    camera.position.set(6.8, 5.1, 11.8);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.07;
-    controls.minDistance = 4.6;
-    controls.maxDistance = 21;
+    controls.minDistance = 4.2;
+    controls.maxDistance = 20;
     controls.maxPolarAngle = Math.PI * 0.49;
-    controls.target.set(0.25, 2.95, 0.15);
+    controls.target.set(0.15, 2.55, 0.1);
 
     // 3-point studio lighting
-    const hemi = new THREE.HemisphereLight('#E0F2FE', '#0B1324', 0.96);
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.85);
+    const hemi = new THREE.HemisphereLight('#E0F2FE', '#0B1324', 0.98);
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.9);
     keyLight.position.set(7, 13, 9);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
@@ -413,16 +496,15 @@ export function Lab3DViewport({
       keyLight.shadow.bias = -0.0004;
       keyLight.shadow.normalBias = 0.02;
     }
-    const rimLight = new THREE.DirectionalLight('#22D3EE', 0.95);
+    const rimLight = new THREE.DirectionalLight('#22D3EE', 1.0);
     rimLight.position.set(-7, 5, -6);
     scene.add(hemi, keyLight, rimLight);
 
-    // Grid offset clearly beneath plinth (no z-fighting)
     const grid = new THREE.GridHelper(22, 26, '#0E7490', '#0F1C32');
     grid.position.y = -0.115;
     const gridMat = grid.material as THREE.Material;
     gridMat.transparent = true;
-    gridMat.opacity = 0.28;
+    gridMat.opacity = 0.25;
     gridMat.polygonOffset = true;
     gridMat.polygonOffsetFactor = 1;
     gridMat.polygonOffsetUnits = 1;
@@ -463,19 +545,19 @@ export function Lab3DViewport({
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: '#E0F2FE',
       transparent: true,
-      opacity: 0.24,
-      roughness: 0.08,
-      metalness: 0.06,
+      opacity: 0.22,
+      roughness: 0.06,
+      metalness: 0.05,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
+      clearcoatRoughness: 0.05,
       ior: 1.47,
-      envMapIntensity: 1.45,
+      envMapIntensity: 1.5,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     const corkMat = new THREE.MeshStandardMaterial({ color: '#85583A', roughness: 0.85, metalness: 0.02 });
 
-    // 1. Retort Stand with mathematically exact bosshead-to-collar clamp arm
+    // 1. Retort Stand
     const standBase = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.16, 2.55), darkMetalMat);
     standBase.position.set(-0.4, 0.08, -0.35);
     standBase.castShadow = !isSoftwareGl;
@@ -493,32 +575,28 @@ export function Lab3DViewport({
     const bossHead = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.34), darkMetalMat);
     bossHead.position.copy(bossPos);
     clampGroup.add(bossHead);
-
     const armDelta = new THREE.Vector3().subVectors(collarPos, bossPos);
     const clampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, armDelta.length(), 14), steelMat);
     clampArm.position.copy(bossPos).add(collarPos).multiplyScalar(0.5);
     clampArm.quaternion.setFromUnitVectors(_up, armDelta.clone().normalize());
     clampGroup.add(clampArm);
-
     const clampCollar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 10, 24), darkMetalMat);
     clampCollar.rotation.x = Math.PI / 2;
     clampCollar.position.copy(collarPos);
     clampGroup.add(clampCollar);
     scene.add(clampGroup);
 
-    // 2. Magnetic Stirrer / Hotplate Group
+    // 2. Magnetic Stirrer / Hotplate
     const hotplateGroup = new THREE.Group();
     const stirrerBody = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.36, 2.4), darkMetalMat);
     stirrerBody.position.set(0, 0.34, 0);
     stirrerBody.castShadow = !isSoftwareGl;
     stirrerBody.receiveShadow = !isSoftwareGl;
     hotplateGroup.add(stirrerBody);
-
     const hotplateTop = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.12, 0.06, 40), ceramicMat);
     hotplateTop.position.set(0, 0.54, 0);
     hotplateTop.receiveShadow = !isSoftwareGl;
     hotplateGroup.add(hotplateTop);
-
     const stirKnob = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.16, 0.12, 18),
       new THREE.MeshStandardMaterial({ color: '#06B6D4', roughness: 0.3, metalness: 0.35 })
@@ -526,7 +604,6 @@ export function Lab3DViewport({
     stirKnob.rotation.x = Math.PI / 2;
     stirKnob.position.set(-0.78, 0.34, 1.22);
     hotplateGroup.add(stirKnob);
-
     const heatKnob = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.16, 0.12, 18),
       new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.3, metalness: 0.35 })
@@ -536,22 +613,19 @@ export function Lab3DViewport({
     hotplateGroup.add(heatKnob);
     scene.add(hotplateGroup);
 
-    // 2b. Spirit Burner (Alcohol Lamp) & Metal Tripod Stand (shown when heaterType === 'spirit_burner')
+    // 2b. Spirit Burner & Tripod
     const spiritBurnerGroup = new THREE.Group();
     spiritBurnerGroup.visible = false;
-
     const tripodRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.04, 10, 32), darkMetalMat);
     tripodRing.rotation.x = Math.PI / 2;
     tripodRing.position.set(0, 1.0, 0);
     spiritBurnerGroup.add(tripodRing);
-
     const wireGauze = new THREE.Mesh(
       new THREE.CylinderGeometry(0.96, 0.96, 0.025, 28),
       new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.55, metalness: 0.8 })
     );
     wireGauze.position.set(0, 1.02, 0);
     spiritBurnerGroup.add(wireGauze);
-
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
       const pTop = new THREE.Vector3(Math.cos(a) * 0.94, 0.99, Math.sin(a) * 0.94);
@@ -563,34 +637,26 @@ export function Lab3DViewport({
       leg.castShadow = !isSoftwareGl;
       spiritBurnerGroup.add(leg);
     }
-
-    const burnerGlass = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.44, 0.34, 24),
-      glassMat
-    );
+    const burnerGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 0.34, 24), glassMat);
     burnerGlass.position.set(0, 0.33, 0);
     burnerGlass.renderOrder = 4;
     spiritBurnerGroup.add(burnerGlass);
-
     const ethanolFill = new THREE.Mesh(
       new THREE.CylinderGeometry(0.28, 0.39, 0.2, 22),
       new THREE.MeshPhysicalMaterial({ color: '#93C5FD', transparent: true, opacity: 0.55, roughness: 0.14, depthWrite: false })
     );
     ethanolFill.position.set(0, 0.27, 0);
     spiritBurnerGroup.add(ethanolFill);
-
     const brassMat = new THREE.MeshStandardMaterial({ color: '#D97706', roughness: 0.28, metalness: 0.88 });
     const burnerCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.12, 18), brassMat);
     burnerCollar.position.set(0, 0.55, 0);
     spiritBurnerGroup.add(burnerCollar);
-
     const wick = new THREE.Mesh(
       new THREE.CylinderGeometry(0.038, 0.042, 0.11, 10),
       new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.9 })
     );
     wick.position.set(0, 0.64, 0);
     spiritBurnerGroup.add(wick);
-
     const flameOuter = new THREE.Mesh(
       new THREE.ConeGeometry(0.14, 0.36, 14),
       new THREE.MeshBasicMaterial({ color: '#F97316', transparent: true, opacity: 0.86, depthWrite: false })
@@ -598,7 +664,6 @@ export function Lab3DViewport({
     flameOuter.position.set(0, 0.82, 0);
     flameOuter.renderOrder = 6;
     spiritBurnerGroup.add(flameOuter);
-
     const flameInner = new THREE.Mesh(
       new THREE.ConeGeometry(0.075, 0.22, 12),
       new THREE.MeshBasicMaterial({ color: '#38BDF8', transparent: true, opacity: 0.95, depthWrite: false })
@@ -606,10 +671,8 @@ export function Lab3DViewport({
     flameInner.position.set(0, 0.77, 0);
     flameInner.renderOrder = 7;
     spiritBurnerGroup.add(flameInner);
-
     scene.add(spiritBurnerGroup);
 
-    // Support collar/rings shown conditionally for round_flask and test_tube
     const corkRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.1, 12, 32), corkMat);
     corkRing.rotation.x = Math.PI / 2;
     corkRing.position.set(0, 0.63, 0);
@@ -626,7 +689,7 @@ export function Lab3DViewport({
     tubeStandGroup.add(tubeStandBase, tubeCollar, tubePost);
     scene.add(tubeStandGroup);
 
-    // 3. Interchangeable Glassware Vessel Group
+    // 3. Interchangeable Glassware Vessel Group + GRADUATED mL SCALE
     const vesselGroup = new THREE.Group();
     vesselGroup.position.set(0, 0.57, 0);
     scene.add(vesselGroup);
@@ -638,14 +701,33 @@ export function Lab3DViewport({
     vesselGlass.renderOrder = 5;
     vesselGroup.add(vesselGlass);
 
+    const maxAniso = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const vesselScaleTex = createVesselScaleTexture(maxAniso, 120);
+    const vesselScaleMat = new THREE.MeshBasicMaterial({
+      map: vesselScaleTex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+    const initVSpec = getVesselHeightAndRadius(liveRef.current.vessel);
+    const vesselScaleMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(initVSpec.scaleRadius, initVSpec.scaleRadius, initVSpec.scaleHeight, 36, 1, true, -Math.PI * 0.45, Math.PI * 0.9),
+      vesselScaleMat
+    );
+    vesselScaleMesh.position.y = initVSpec.scaleCenterY;
+    vesselScaleMesh.rotation.y = 0.52;
+    vesselScaleMesh.renderOrder = 6;
+    vesselGroup.add(vesselScaleMesh);
+
     const liquidMat = new THREE.MeshPhysicalMaterial({
       color: liveRef.current.metrics.solutionHex,
       transparent: true,
-      opacity: 0.78,
-      roughness: 0.18,
-      metalness: 0.04,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.14,
+      opacity: 0.68,
+      roughness: 0.14,
+      metalness: 0.03,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.12,
       depthWrite: true,
       side: THREE.DoubleSide,
     });
@@ -670,8 +752,21 @@ export function Lab3DViewport({
     swirlRing.renderOrder = 3;
     vesselGroup.add(swirlRing);
 
+    // Impact ripple ring on liquid surface when pouring stream lands
+    const rippleMat = new THREE.MeshBasicMaterial({
+      color: '#E0F2FE',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const rippleRing = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.14, 32), rippleMat);
+    rippleRing.rotation.x = -Math.PI / 2;
+    rippleRing.renderOrder = 4;
+    vesselGroup.add(rippleRing);
+
     // 4. Instanced Particle Systems inside vessel
-    const BUBBLE_COUNT = isSoftwareGl ? 36 : 60;
+    const BUBBLE_COUNT = isSoftwareGl ? 36 : 64;
     const bubbleGeo = new THREE.SphereGeometry(0.036, 8, 8);
     const bubbleMat = new THREE.MeshPhysicalMaterial({
       color: '#F8FAFC',
@@ -684,7 +779,6 @@ export function Lab3DViewport({
     bubblesInst.frustumCulled = false;
     bubblesInst.renderOrder = 3;
     vesselGroup.add(bubblesInst);
-
     const bubbleState = Array.from({ length: BUBBLE_COUNT }, (_, i) => ({
       angle: (i * 2.399) % (Math.PI * 2),
       radFrac: 0.12 + ((i * 0.37) % 0.72),
@@ -693,41 +787,62 @@ export function Lab3DViewport({
       scale: 0.65 + ((i * 0.17) % 0.75),
     }));
 
-    const PRECIP_COUNT = isSoftwareGl ? 48 : 80;
-    const precipGeo = new THREE.DodecahedronGeometry(0.052, 0);
-    const precipMat = new THREE.MeshStandardMaterial({
-      color: '#F1F5F9',
-      roughness: 0.85,
-      metalness: 0.04,
+    // 4b. 420+ MICRO-PARTICLE HEXAGONAL CRYSTAL CLOUD (Golden Rain & Nucleation Bloom!)
+    const MICRO_COUNT = 420;
+    const microGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.008, 6);
+    const microMat = new THREE.MeshStandardMaterial({
+      color: '#FFFFFF',
+      roughness: 0.24,
+      metalness: 0.65,
+      emissive: '#F59E0B',
+      emissiveIntensity: 0.0,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
     });
-    const precipInst = new THREE.InstancedMesh(precipGeo, precipMat, PRECIP_COUNT);
-    precipInst.frustumCulled = false;
-    precipInst.renderOrder = 2;
-    vesselGroup.add(precipInst);
+    const microInst = new THREE.InstancedMesh(microGeo, microMat, MICRO_COUNT);
+    microInst.frustumCulled = false;
+    microInst.renderOrder = 3;
+    vesselGroup.add(microInst);
 
-    const precipState = Array.from({ length: PRECIP_COUNT }, (_, i) => ({
-      angle: (i * 1.93) % (Math.PI * 2),
-      radFrac: 0.08 + ((i * 0.41) % 0.8),
-      ySettled: 0.06 + ((i * 0.07) % 0.14),
-      yCur: 0.08 + ((i * 0.11) % 0.5),
-      scale: 0.75 + ((i * 0.19) % 0.7),
-      phase: i * 0.7,
-    }));
+    const microState = Array.from({ length: MICRO_COUNT }, (_, i) => {
+      const seed1 = ((i * 73.137) % 1000) / 1000;
+      const seed2 = ((i * 19.719) % 1000) / 1000;
+      const seed3 = ((i * 41.911) % 1000) / 1000;
+      return {
+        angle: i * 2.39996,
+        radFrac: Math.sqrt(seed1) * 0.88,
+        y: 0.08 + seed2 * 0.18,
+        ySettled: 0.055 + seed2 * 0.17,
+        vy: 0,
+        vx: 0,
+        vz: 0,
+        x: 0,
+        z: 0,
+        rotX: seed1 * Math.PI,
+        rotY: seed2 * Math.PI,
+        rotZ: seed3 * Math.PI,
+        spinSpeed: 0.8 + seed3 * 2.4,
+        scale: 0.62 + seed3 * 0.88,
+        tintOffset: (seed2 - 0.5) * 0.22,
+        phase: i * 0.37,
+        suspended: 0,
+      };
+    });
+
+    // Seed initial instance colors
+    for (let i = 0; i < MICRO_COUNT; i++) {
+      _tmpColor.set('#FACC15');
+      microInst.setColorAt(i, _tmpColor);
+    }
+    if (microInst.instanceColor) microInst.instanceColor.needsUpdate = true;
 
     const METAL_COUNT = 14;
     const metalGeo = new THREE.IcosahedronGeometry(0.085, 0);
-    const metalMat = new THREE.MeshStandardMaterial({
-      color: '#94A3B8',
-      roughness: 0.26,
-      metalness: 0.88,
-    });
+    const metalMat = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.26, metalness: 0.88 });
     const metalInst = new THREE.InstancedMesh(metalGeo, metalMat, METAL_COUNT);
     metalInst.frustumCulled = false;
     metalInst.renderOrder = 2;
     vesselGroup.add(metalInst);
-
     const metalState = Array.from({ length: METAL_COUNT }, (_, i) => ({
       angle: (i * 2.1) % (Math.PI * 2),
       radFrac: 0.1 + ((i * 0.31) % 0.58),
@@ -735,38 +850,13 @@ export function Lab3DViewport({
       scale: 0.8 + ((i * 0.13) % 0.45),
     }));
 
-    const STEAM_COUNT = isSoftwareGl ? 14 : 24;
-    const steamGeo = new THREE.SphereGeometry(0.14, 8, 8);
-    const steamMat = new THREE.MeshBasicMaterial({
-      color: '#E0F2FE',
-      transparent: true,
-      opacity: 0.18,
-      depthWrite: false,
-    });
-    const steamInst = new THREE.InstancedMesh(steamGeo, steamMat, STEAM_COUNT);
-    steamInst.frustumCulled = false;
-    steamInst.renderOrder = 6;
-    scene.add(steamInst);
-
-    const steamState = Array.from({ length: STEAM_COUNT }, (_, i) => ({
-      phase: i / STEAM_COUNT,
-      angle: i * 2.4,
-      spread: 0.12 + (i % 5) * 0.05,
-    }));
-
-    // 4b. Gleaming plated metal crystals (Cu or Ag displacement deposits)
     const PLATED_COUNT = 22;
     const platedGeo = new THREE.OctahedronGeometry(0.062, 0);
-    const platedMat = new THREE.MeshStandardMaterial({
-      color: '#C86D3B',
-      roughness: 0.16,
-      metalness: 0.94,
-    });
+    const platedMat = new THREE.MeshStandardMaterial({ color: '#C86D3B', roughness: 0.16, metalness: 0.94 });
     const platedInst = new THREE.InstancedMesh(platedGeo, platedMat, PLATED_COUNT);
     platedInst.frustumCulled = false;
     platedInst.renderOrder = 3;
     vesselGroup.add(platedInst);
-
     const platedState = Array.from({ length: PLATED_COUNT }, (_, i) => ({
       angle: (i * 2.618) % (Math.PI * 2),
       radFrac: 0.12 + ((i * 0.29) % 0.62),
@@ -775,41 +865,43 @@ export function Lab3DViewport({
       rot: i * 0.85,
     }));
 
-    // 4c. Brown NO2 / gas fume plume rising in upper vessel & mouth (or gas jar)
+    const STEAM_COUNT = isSoftwareGl ? 14 : 24;
+    const steamGeo = new THREE.SphereGeometry(0.14, 8, 8);
+    const steamMat = new THREE.MeshBasicMaterial({ color: '#E0F2FE', transparent: true, opacity: 0.18, depthWrite: false });
+    const steamInst = new THREE.InstancedMesh(steamGeo, steamMat, STEAM_COUNT);
+    steamInst.frustumCulled = false;
+    steamInst.renderOrder = 6;
+    scene.add(steamInst);
+    const steamState = Array.from({ length: STEAM_COUNT }, (_, i) => ({
+      phase: i / STEAM_COUNT,
+      angle: i * 2.4,
+      spread: 0.12 + (i % 5) * 0.05,
+    }));
+
     const FUME_COUNT = isSoftwareGl ? 16 : 28;
     const fumeGeo = new THREE.SphereGeometry(0.17, 8, 8);
-    const fumeMat = new THREE.MeshBasicMaterial({
-      color: '#9A3412',
-      transparent: true,
-      opacity: 0.32,
-      depthWrite: false,
-    });
+    const fumeMat = new THREE.MeshBasicMaterial({ color: '#9A3412', transparent: true, opacity: 0.32, depthWrite: false });
     const fumeInst = new THREE.InstancedMesh(fumeGeo, fumeMat, FUME_COUNT);
     fumeInst.frustumCulled = false;
     fumeInst.renderOrder = 6;
     scene.add(fumeInst);
-
     const fumeState = Array.from({ length: FUME_COUNT }, (_, i) => ({
       phase: i / FUME_COUNT,
       angle: i * 1.97,
       spread: 0.08 + (i % 6) * 0.04,
     }));
 
-    // 4d. Gas Delivery Stopper + Curved Tube + Gas Collection Jar (front-right clear zone)
+    // 4d. Gas Delivery Rig
     const gasRigGroup = new THREE.Group();
     gasRigGroup.visible = false;
-
     const rubberMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.88, metalness: 0.05 });
     const gasStopper = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.33, 0.22, 22), rubberMat);
     gasRigGroup.add(gasStopper);
-
     const JAR_X = 1.95;
     const JAR_Z = 1.55;
     const jarBase = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.58, 0.08, 28), darkMetalMat);
     jarBase.position.set(JAR_X, 0.04, JAR_Z);
-    jarBase.receiveShadow = !isSoftwareGl;
     gasRigGroup.add(jarBase);
-
     const jarGlass = new THREE.Mesh(
       new THREE.CylinderGeometry(0.48, 0.48, 1.62, isSoftwareGl ? 22 : 34, 1, true),
       glassMat
@@ -817,17 +909,14 @@ export function Lab3DViewport({
     jarGlass.position.set(JAR_X, 0.89, JAR_Z);
     jarGlass.renderOrder = 5;
     gasRigGroup.add(jarGlass);
-
     const jarRim = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.032, 8, 28), glassMat);
     jarRim.rotation.x = Math.PI / 2;
     jarRim.position.set(JAR_X, 1.7, JAR_Z);
     gasRigGroup.add(jarRim);
-
     const jarCap = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.09, 10, 24), rubberMat);
     jarCap.rotation.x = Math.PI / 2;
     jarCap.position.set(JAR_X, 1.7, JAR_Z);
     gasRigGroup.add(jarCap);
-
     const gasJarFillMat = new THREE.MeshBasicMaterial({
       color: '#9A3412',
       transparent: true,
@@ -865,11 +954,10 @@ export function Lab3DViewport({
     gasRigGroup.add(gasTubeMesh);
     scene.add(gasRigGroup);
 
-    // 5. Dispensers (Buret OR Pipette), positioned cleanly above all vessel lips
+    // 5. Dispensers (Buret / Pipette)
     const buretGroup = new THREE.Group();
     buretGroup.position.set(0, 4.18, 0);
     scene.add(buretGroup);
-
     const buretGlass = new THREE.Mesh(
       new THREE.CylinderGeometry(0.21, 0.21, 3.05, isSoftwareGl ? 20 : 32, 1, true),
       glassMat
@@ -877,51 +965,36 @@ export function Lab3DViewport({
     buretGlass.position.y = 1.52;
     buretGlass.renderOrder = 5;
     buretGroup.add(buretGlass);
-
     const buretRim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.025, 8, 28), glassMat);
     buretRim.rotation.x = Math.PI / 2;
     buretRim.position.y = 3.05;
     buretRim.renderOrder = 5;
     buretGroup.add(buretRim);
-
-    const buretTicksTex = createBuretTicksTexture(
-      isSoftwareGl ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy())
-    );
+    const buretTicksTex = createBuretTicksTexture(maxAniso);
     const buretScaleMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.216, 0.216, 2.9, 24, 1, true),
-      new THREE.MeshBasicMaterial({
-        map: buretTicksTex,
-        transparent: true,
-        opacity: 0.96,
-        depthWrite: false,
-        side: THREE.FrontSide,
-      })
+      new THREE.MeshBasicMaterial({ map: buretTicksTex, transparent: true, opacity: 0.96, depthWrite: false, side: THREE.FrontSide })
     );
     buretScaleMesh.position.y = 1.54;
     buretScaleMesh.rotation.y = 0.26;
     buretScaleMesh.renderOrder = 6;
     buretGroup.add(buretScaleMesh);
-
     const buretTaper = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.055, 0.45, 20, 1, true), glassMat);
     buretTaper.position.y = -0.22;
     buretGroup.add(buretTaper);
-
     const stopcockBody = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.44, 16), ptfeMat);
     stopcockBody.rotation.z = Math.PI / 2;
     stopcockBody.position.set(0, -0.32, 0);
     buretGroup.add(stopcockBody);
-
     const stopcockHandle = new THREE.Mesh(
       new THREE.BoxGeometry(0.06, 0.28, 0.07),
       new THREE.MeshStandardMaterial({ color: '#06B6D4', roughness: 0.3, metalness: 0.25 })
     );
     stopcockHandle.position.set(0.24, -0.32, 0);
     buretGroup.add(stopcockHandle);
-
     const nozzleTip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.025, 0.38, 16), glassMat);
     nozzleTip.position.y = -0.64;
     buretGroup.add(nozzleTip);
-
     const buretLiquid = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.18, 2.55, 18),
       new THREE.MeshPhysicalMaterial({ color: '#BAE6FD', transparent: true, opacity: 0.5, roughness: 0.14, depthWrite: false })
@@ -930,7 +1003,6 @@ export function Lab3DViewport({
     buretLiquid.renderOrder = 2;
     buretGroup.add(buretLiquid);
 
-    // Dropper Pipette Group
     const pipetteGroup = new THREE.Group();
     pipetteGroup.position.set(0, 4.15, 0);
     const pipTube = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 1.55, 20, 1, true), glassMat);
@@ -951,9 +1023,55 @@ export function Lab3DViewport({
     pipetteGroup.add(pipTube, pipTip, pipBulb, pipFill);
     scene.add(pipetteGroup);
 
+    // 5b. VIDEO-INSPIRED COMPOSITE TILTED POURING BEAKER + CONTINUOUS STREAM
+    const pourGroup = new THREE.Group();
+    pourGroup.visible = false;
+    const pourGlass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.39, 0.98, 28, 1, true),
+      glassMat
+    );
+    pourGlass.renderOrder = 6;
+    const pourBottom = new THREE.Mesh(new THREE.CircleGeometry(0.39, 24), glassMat);
+    pourBottom.rotation.x = Math.PI / 2;
+    pourBottom.position.y = -0.49;
+    const pourRim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.026, 8, 28), glassMat);
+    pourRim.rotation.x = Math.PI / 2;
+    pourRim.position.y = 0.49;
+    const pourFillMat = new THREE.MeshPhysicalMaterial({
+      color: '#BAE6FD',
+      transparent: true,
+      opacity: 0.82,
+      roughness: 0.14,
+      depthWrite: false,
+    });
+    const pourFill = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.35, 0.58, 24), pourFillMat);
+    pourFill.position.y = -0.18;
+    pourFill.renderOrder = 4;
+    const pourScaleMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.428, 0.398, 0.72, 24, 1, true, -0.5, 1.0),
+      vesselScaleMat
+    );
+    pourScaleMesh.position.y = 0.02;
+    pourScaleMesh.renderOrder = 7;
+    pourGroup.add(pourGlass, pourBottom, pourRim, pourFill, pourScaleMesh);
+    scene.add(pourGroup);
+
+    const streamMat = new THREE.MeshPhysicalMaterial({
+      color: '#E0F2FE',
+      transparent: true,
+      opacity: 0.86,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      depthWrite: false,
+    });
+    const streamMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 1.0, 12), streamMat);
+    streamMesh.visible = false;
+    streamMesh.renderOrder = 6;
+    scene.add(streamMesh);
+
     // Falling droplet/solid pool
-    const dropGeo = new THREE.SphereGeometry(0.056, 10, 10);
-    const drops = Array.from({ length: 6 }, () => {
+    const dropGeo = new THREE.SphereGeometry(0.052, 10, 10);
+    const drops = Array.from({ length: 10 }, () => {
       const mat = new THREE.MeshPhysicalMaterial({
         color: '#E0F2FE',
         roughness: 0.14,
@@ -973,12 +1091,8 @@ export function Lab3DViewport({
     const phBody = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.82, 0.52), darkMetalMat);
     phBody.position.set(2.45, 0.41, -0.35);
     phBody.rotation.y = -0.36;
-    phBody.castShadow = !isSoftwareGl;
     const phLcd = createLcdCanvas('pH METER', '#22D3EE');
-    const phLcdPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.18, 0.58),
-      new THREE.MeshBasicMaterial({ map: phLcd.tex })
-    );
+    const phLcdPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.58), new THREE.MeshBasicMaterial({ map: phLcd.tex }));
     phLcdPlane.position.set(2.35, 0.44, -0.08);
     phLcdPlane.rotation.y = -0.36;
     const phProbe = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 2.35, 14), darkMetalMat);
@@ -1012,12 +1126,8 @@ export function Lab3DViewport({
     const thermoBody = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.82, 0.52), darkMetalMat);
     thermoBody.position.set(-2.55, 0.41, 0.45);
     thermoBody.rotation.y = 0.42;
-    thermoBody.castShadow = !isSoftwareGl;
     const thermoLcd = createLcdCanvas('THERMO', '#F59E0B');
-    const thermoLcdPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.18, 0.58),
-      new THREE.MeshBasicMaterial({ map: thermoLcd.tex })
-    );
+    const thermoLcdPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.58), new THREE.MeshBasicMaterial({ map: thermoLcd.tex }));
     thermoLcdPlane.position.set(-2.43, 0.44, 0.71);
     thermoLcdPlane.rotation.y = 0.42;
     const thermoProbe = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.45, 12), steelMat);
@@ -1045,9 +1155,11 @@ export function Lab3DViewport({
     let curVessel: VesselType | null = null;
     let curLiquidFrac = -1;
     let curGasTubeSig = '';
+    let curMicroColorSig = '';
     let gasBurst = 0;
     let dripTimer = 0;
     let bulbSqueeze = 0;
+    let rippleProgress = 1;
     let lastPhSig = '';
     let lastThermoSig = '';
     let lastNow = performance.now();
@@ -1056,16 +1168,44 @@ export function Lab3DViewport({
     let disposed = false;
     let inView = true;
 
-    const spawnDrop = (isSolid = false, hex = '#E0F2FE') => {
+    // Active tilted pour animation state
+    const pourAnim = {
+      active: false,
+      elapsed: 0,
+      duration: 1.55,
+      hex: '#E0F2FE',
+      phase: 'aq' as 'aq' | 'l' | 's',
+      nucleated: false,
+      nucleationHex: null as string | null,
+      dripCooldown: 0,
+    };
+
+    const triggerNucleationBloom = (impactY: number, impactX: number, impactZ: number, burstStrength = 1.0) => {
+      rippleProgress = 0;
+      for (let i = 0; i < MICRO_COUNT; i++) {
+        const p = microState[i];
+        const spreadA = (i * 2.39996 + Math.random() * 0.4) % (Math.PI * 2);
+        const speed = (0.28 + Math.random() * 0.85) * burstStrength;
+        p.x = impactX + Math.cos(spreadA) * (0.04 + Math.random() * 0.14);
+        p.z = impactZ + Math.sin(spreadA) * (0.04 + Math.random() * 0.14);
+        p.y = Math.max(0.14, impactY - 0.04 - Math.random() * 0.24);
+        p.vx = Math.cos(spreadA) * speed;
+        p.vz = Math.sin(spreadA) * speed;
+        p.vy = -(0.12 + Math.random() * 0.42);
+        p.suspended = 1.0;
+      }
+    };
+
+    const spawnDrop = (isSolid = false, hex = '#E0F2FE', xStart = 0, yStart = 3.36, zStart = 0) => {
       const slot = drops.find((d) => !d.active);
       if (!slot) return;
       slot.active = true;
-      slot.y = 3.36;
-      slot.vy = isSolid ? 0.6 : 0.35;
-      slot.xOff = isSolid ? (Math.random() - 0.5) * 0.16 : 0;
-      slot.zOff = isSolid ? (Math.random() - 0.5) * 0.16 : 0;
+      slot.y = yStart;
+      slot.vy = isSolid ? 0.65 : 0.4;
+      slot.xOff = xStart + (isSolid ? (Math.random() - 0.5) * 0.16 : 0);
+      slot.zOff = zStart + (isSolid ? (Math.random() - 0.5) * 0.16 : 0);
       slot.mat.color.set(hex);
-      slot.mesh.scale.setScalar(isSolid ? 1.25 : 1.0);
+      slot.mesh.scale.setScalar(isSolid ? 1.15 : 0.92);
       slot.mesh.position.set(slot.xOff, slot.y, slot.zOff);
       slot.mesh.visible = true;
     };
@@ -1073,12 +1213,24 @@ export function Lab3DViewport({
     const rebuildVessel = (v: VesselType, frac: number) => {
       if (v !== curVessel) {
         curVessel = v;
+        const spec = getVesselHeightAndRadius(v);
         const g = new THREE.LatheGeometry(buildGlassProfile(v), isSoftwareGl ? 28 : 44);
         vesselGlass.geometry.dispose();
         vesselGlass.geometry = g;
+        vesselScaleMesh.geometry.dispose();
+        vesselScaleMesh.geometry = new THREE.CylinderGeometry(
+          spec.scaleRadius,
+          spec.scaleRadius * (v === 'erlenmeyer' ? 1.24 : 1.0),
+          spec.scaleHeight,
+          36,
+          1,
+          true,
+          -Math.PI * 0.45,
+          Math.PI * 0.9
+        );
+        vesselScaleMesh.position.y = spec.scaleCenterY;
         corkRing.visible = v === 'round_flask';
         tubeStandGroup.visible = v === 'test_tube';
-        // Adjust probe offsets for narrower test_tube
         const narrow = v === 'test_tube';
         phProbe.position.x = narrow ? 0.16 : 0.28;
         phTip.position.x = narrow ? 0.08 : 0.15;
@@ -1094,6 +1246,28 @@ export function Lab3DViewport({
       }
     };
 
+    const updateMicroColors = (hex: string, isGold: boolean) => {
+      const sig = `${hex}:${isGold}`;
+      if (sig === curMicroColorSig) return;
+      curMicroColorSig = sig;
+      const base = new THREE.Color(hex);
+      const hsl = { h: 0, s: 0, l: 0 };
+      base.getHSL(hsl);
+      for (let i = 0; i < MICRO_COUNT; i++) {
+        const p = microState[i];
+        const lit = isGold
+          ? Math.max(0.38, Math.min(0.78, hsl.l + p.tintOffset * 0.85))
+          : Math.max(0.2, Math.min(0.92, hsl.l + p.tintOffset * 0.45));
+        _tmpColor.setHSL(hsl.h + (isGold ? p.tintOffset * 0.06 : 0), hsl.s, lit);
+        microInst.setColorAt(i, _tmpColor);
+      }
+      if (microInst.instanceColor) microInst.instanceColor.needsUpdate = true;
+      microMat.metalness = isGold ? 0.82 : 0.06;
+      microMat.roughness = isGold ? 0.18 : 0.78;
+      microMat.emissive.set(isGold ? '#D97706' : '#000000');
+      microMat.emissiveIntensity = isGold ? 0.28 : 0;
+    };
+
     const stepFrame = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
       lastNow = now;
@@ -1106,13 +1280,12 @@ export function Lab3DViewport({
       const vSpec = getVesselHeightAndRadius(st.vessel);
       const hTop = vSpec.minLiquidY + Math.max(0.14, fillFrac) * (vSpec.maxLiquidY - vSpec.minLiquidY);
 
-      // Liquid color & turbidity opacity
       _targetColor.set(st.metrics.solutionHex);
       _color.copy(liquidMat.color).lerp(_targetColor, 1 - Math.exp(-7 * dt));
       liquidMat.color.copy(_color);
-      liquidMat.opacity = 0.7 + st.metrics.turbidity * 0.24;
+      liquidMat.opacity = 0.62 + st.metrics.turbidity * 0.26;
 
-      // Apparatus swap: hotplate vs spirit burner + tripod stand
+      // Apparatus swap: hotplate vs spirit burner
       const useBurner = st.heaterType === 'spirit_burner';
       hotplateGroup.visible = !useBurner;
       spiritBurnerGroup.visible = useBurner;
@@ -1128,7 +1301,7 @@ export function Lab3DViewport({
       phTip.position.y = 1.08 + yLift;
       thermoProbe.position.y = 2.28 + yLift;
 
-      // Animate spirit burner flame when active
+      // Spirit burner flame
       const showFlame = useBurner && st.heatingOn;
       flameOuter.visible = showFlame;
       flameInner.visible = showFlame;
@@ -1139,7 +1312,7 @@ export function Lab3DViewport({
         flameInner.scale.set(0.92, (0.9 + Math.cos(now * 0.029) * 0.08) * intensity, 0.92);
       }
 
-      // Gas collection rig (auto-hides buret/pipette so zero clipping occurs)
+      // Gas collection rig
       gasRigGroup.visible = st.showGasCollection;
       if (st.showGasCollection) {
         const stopperScale = st.vessel === 'beaker' ? 2.25 : st.vessel === 'test_tube' ? 1.12 : 1.0;
@@ -1155,26 +1328,116 @@ export function Lab3DViewport({
         const hasGas = st.metrics.gasTotalMl > 2;
         gasJarFillMat.color.set(st.metrics.activeGasHex);
         const targetJarOpacity = no2Amt > 0.02
-          ? Math.min(0.66, 0.16 + no2Amt * 0.5)
+          ? Math.min(0.68, 0.16 + no2Amt * 0.52)
           : hasGas
             ? 0.12
             : 0;
         gasJarFillMat.opacity = THREE.MathUtils.damp(gasJarFillMat.opacity, targetJarOpacity, 5, dt);
       }
 
-      // Dispensers & clamp collar visibility
-      buretGroup.visible = !st.showGasCollection && st.dispenser === 'buret';
-      pipetteGroup.visible = !st.showGasCollection && st.dispenser === 'pipette';
+      // Dispensers (temporarily fade back while tilted pouring beaker performs)
+      const hideFixedDispenser = pourAnim.active && !st.showGasCollection;
+      buretGroup.visible = !st.showGasCollection && !hideFixedDispenser && st.dispenser === 'buret';
+      pipetteGroup.visible = !st.showGasCollection && !hideFixedDispenser && st.dispenser === 'pipette';
       clampCollar.scale.setScalar(st.dispenser === 'buret' ? 1 : 0.78);
-      const targetHandleX = st.isDripping ? 1.15 : 0;
-      stopcockHandle.rotation.x = THREE.MathUtils.damp(stopcockHandle.rotation.x, targetHandleX, 10, dt);
-
+      stopcockHandle.rotation.x = THREE.MathUtils.damp(stopcockHandle.rotation.x, st.isDripping ? 1.15 : 0, 10, dt);
       bulbSqueeze = THREE.MathUtils.damp(bulbSqueeze, st.isDripping ? 1 : 0, 12, dt);
       pipBulb.scale.set(0.92 + bulbSqueeze * 0.08, 1.38 - bulbSqueeze * 0.28, 0.92 + bulbSqueeze * 0.08);
 
-      // Meters visibility
+      // Meters
       phGroup.visible = st.showPhMeter;
       thermoGroup.visible = st.showThermometer;
+
+      // Animate TILTED POURING BEAKER + CONTINUOUS FLUID STREAM
+      const liquidWorldY = vesselBaseY + hTop;
+      if (pourAnim.active) {
+        pourAnim.elapsed += dt;
+        const u = pourAnim.elapsed / pourAnim.duration;
+        const lipWorldY = vesselBaseY + vSpec.lipY;
+        const pourBaseX = -0.62;
+        const pourBaseY = lipWorldY + 1.02;
+
+        if (u >= 1.0) {
+          pourAnim.active = false;
+          pourGroup.visible = false;
+          streamMesh.visible = false;
+        } else {
+          pourGroup.visible = true;
+          pourFillMat.color.set(pourAnim.hex);
+          pourFill.visible = pourAnim.phase !== 's';
+
+          let enterT = 1;
+          let tiltRad = 0;
+          let streaming = false;
+          if (u < 0.22) {
+            enterT = u / 0.22;
+            const e = 1 - Math.pow(1 - enterT, 3);
+            pourGroup.position.set(-2.35 + (pourBaseX + 2.35) * e, pourBaseY + 0.55 * (1 - e), 0);
+            tiltRad = -0.18 * e;
+          } else if (u < 0.74) {
+            const p = (u - 0.22) / 0.52;
+            pourGroup.position.set(pourBaseX, pourBaseY, 0);
+            tiltRad = -0.18 - Math.sin(Math.min(1, p * 1.15) * Math.PI * 0.5) * 1.05;
+            streaming = p > 0.14 && p < 0.88;
+            if (!pourAnim.nucleated && p > 0.34) {
+              pourAnim.nucleated = true;
+              if (pourAnim.nucleationHex) {
+                triggerNucleationBloom(hTop, -0.08, 0, 1.0);
+              } else {
+                rippleProgress = 0;
+              }
+            }
+          } else {
+            const ret = (u - 0.74) / 0.26;
+            const e = ret * ret;
+            pourGroup.position.set(pourBaseX - 1.85 * e, pourBaseY + 0.65 * e, 0);
+            tiltRad = -1.23 * (1 - e);
+          }
+
+          pourGroup.rotation.set(0, 0, tiltRad);
+          // Estimate spout position in world space
+          const spoutX = pourGroup.position.x + Math.sin(-tiltRad) * 0.58 + 0.24;
+          const spoutY = pourGroup.position.y + Math.cos(-tiltRad) * 0.15 - 0.16;
+
+          if (streaming && pourAnim.phase !== 's') {
+            streamMesh.visible = true;
+            const len = Math.max(0.25, spoutY - liquidWorldY);
+            streamMesh.scale.set(1, len, 1);
+            streamMesh.position.set(spoutX * 0.55, liquidWorldY + len * 0.5, 0);
+            streamMesh.rotation.set(0, 0, Math.atan2(spoutX * 0.45, len) * 0.45);
+            streamMat.color.set(pourAnim.hex);
+            rippleProgress = Math.min(0.65, rippleProgress * 0.92);
+          } else {
+            streamMesh.visible = false;
+            if (u >= 0.65 && u < 0.84) {
+              pourAnim.dripCooldown -= dt;
+              if (pourAnim.dripCooldown <= 0) {
+                pourAnim.dripCooldown = 0.095;
+                spawnDrop(pourAnim.phase === 's', pourAnim.hex, -0.05, spoutY, 0);
+              }
+            }
+          }
+          if (streaming && pourAnim.phase === 's') {
+            pourAnim.dripCooldown -= dt;
+            if (pourAnim.dripCooldown <= 0) {
+              pourAnim.dripCooldown = 0.06;
+              spawnDrop(true, pourAnim.hex, -0.06, spoutY, 0);
+            }
+          }
+        }
+      }
+
+      // Surface impact ripple ring
+      if (rippleProgress < 1) {
+        rippleProgress = Math.min(1, rippleProgress + dt * 1.15);
+        rippleRing.visible = st.volumeMl > 1;
+        rippleRing.position.set(-0.04, hTop + 0.012, 0);
+        const maxRad = vSpec.innerRadiusAt(hTop) * 2.1;
+        rippleRing.scale.setScalar(0.5 + rippleProgress * maxRad);
+        rippleMat.opacity = (1 - rippleProgress) * 0.58;
+      } else {
+        rippleRing.visible = false;
+      }
 
       // Stir bar & swirl ring
       if (st.stirring && st.volumeMl > 2) {
@@ -1188,7 +1451,7 @@ export function Lab3DViewport({
         swirlRing.visible = false;
       }
 
-      // Hotplate ceramic glow proportional to heater/temp
+      // Hotplate glow
       const glowTarget = !useBurner && st.heatingOn
         ? Math.max(0.18, Math.min(1.0, (st.heaterTargetC - 30) / 75))
         : !useBurner && st.temperatureC > 45
@@ -1197,14 +1460,13 @@ export function Lab3DViewport({
       ceramicMat.emissiveIntensity = THREE.MathUtils.damp(ceramicMat.emissiveIntensity, glowTarget, 4, dt);
 
       // Active dripping drops
-      if (st.isDripping && !st.showGasCollection) {
+      if (st.isDripping && !st.showGasCollection && !pourAnim.active) {
         dripTimer += dt;
         if (dripTimer >= 0.26) {
           dripTimer = 0;
           spawnDrop(false, '#E0F2FE');
         }
       }
-      const liquidWorldY = vesselBaseY + hTop;
       for (let i = 0; i < drops.length; i++) {
         const d = drops[i];
         if (!d.active) continue;
@@ -1217,8 +1479,8 @@ export function Lab3DViewport({
         }
       }
 
-      // Gas bubbles (active reaction gas OR boiling above 92°C)
-      gasBurst = Math.max(0, gasBurst - dt * 0.22);
+      // Gas bubbles (Henry's law thermal multiplier + boiling)
+      gasBurst = Math.max(0, gasBurst - dt * (0.2 / st.metrics.henryGasFactor));
       const boilingFactor = st.temperatureC > 92 ? Math.min(1, (st.temperatureC - 92) / 8) : 0;
       const bubbleActive = Math.max(gasBurst, boilingFactor);
       bubblesInst.visible = bubbleActive > 0.03 && st.volumeMl > 2;
@@ -1233,7 +1495,7 @@ export function Lab3DViewport({
             continue;
           }
           const b = bubbleState[i];
-          b.yFrac = (b.yFrac + dt * b.speed * (0.7 + bubbleActive)) % 1;
+          b.yFrac = (b.yFrac + dt * b.speed * st.metrics.henryGasFactor * (0.7 + bubbleActive)) % 1;
           const by = vSpec.minLiquidY + 0.05 + b.yFrac * Math.max(0.2, hTop - vSpec.minLiquidY - 0.06);
           const maxR = Math.max(0.12, vSpec.innerRadiusAt(by) - 0.11);
           const br = b.radFrac * maxR;
@@ -1246,36 +1508,83 @@ export function Lab3DViewport({
         bubblesInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Precipitate sediment bed (scales with mass, fades to 0 when redissolved)
+      // 420+ MICRO-PARTICLE NUCLEATION CLOUD & GOLDEN RAIN CRYSTAL PHYSICS
       const precipG = st.metrics.precipitateTotalG;
-      precipInst.visible = precipG > 0.02;
-      if (precipInst.visible) {
-        precipMat.color.set(st.metrics.precipitateHex);
-        const fillRatio = Math.min(1, precipG / 2.2);
-        const pVisible = Math.max(8, Math.floor(PRECIP_COUNT * Math.max(0.2, fillRatio)));
-        for (let i = 0; i < PRECIP_COUNT; i++) {
-          if (i >= pVisible) {
+      microInst.visible = precipG > 0.008 && st.volumeMl > 1;
+      if (microInst.visible) {
+        const isGold = st.metrics.dominantPrecipitateIsGold;
+        updateMicroColors(st.metrics.precipitateHex, isGold);
+        const fillRatio = Math.min(1, precipG / 0.55);
+        const activeCount = Math.max(40, Math.floor(MICRO_COUNT * Math.max(0.22, fillRatio)));
+        const rainActive = st.metrics.isGoldenRainActive && isGold;
+
+        for (let i = 0; i < MICRO_COUNT; i++) {
+          if (i >= activeCount) {
             _dummy.scale.setScalar(0);
             _dummy.updateMatrix();
-            precipInst.setMatrixAt(i, _dummy.matrix);
+            microInst.setMatrixAt(i, _dummy.matrix);
             continue;
           }
-          const p = precipState[i];
-          const swirlOffset = st.stirring ? Math.sin(now * 0.004 + p.phase) * 0.14 : 0;
-          const py = p.ySettled + Math.max(0, swirlOffset) * fillRatio;
-          const maxR = Math.max(0.12, vSpec.innerRadiusAt(py) - 0.12);
-          const pr = p.radFrac * maxR;
-          const ang = p.angle + (st.stirring ? now * 0.0025 : 0);
-          _dummy.position.set(Math.cos(ang) * pr, py, Math.sin(ang) * pr);
-          _dummy.rotation.set(p.phase, ang, 0);
-          _dummy.scale.setScalar(p.scale * (0.75 + fillRatio * 0.65));
+          const p = microState[i];
+          if (p.suspended > 0.02) {
+            // Active burst cloud billowing down and outward from pour impact
+            p.x += p.vx * dt;
+            p.z += p.vz * dt;
+            p.y += p.vy * dt;
+            p.vx *= Math.exp(-2.1 * dt);
+            p.vz *= Math.exp(-2.1 * dt);
+            p.vy -= 0.18 * dt; // gentle gravity
+            const maxR = Math.max(0.12, vSpec.innerRadiusAt(p.y) - 0.1);
+            const r = Math.hypot(p.x, p.z);
+            if (r > maxR) {
+              p.x = (p.x / r) * maxR;
+              p.z = (p.z / r) * maxR;
+              p.vx *= -0.35;
+              p.vz *= -0.35;
+            }
+            if (st.stirring) {
+              const swirlAng = Math.atan2(p.z, p.x) + dt * 1.9;
+              p.x = Math.cos(swirlAng) * Math.min(maxR, r);
+              p.z = Math.sin(swirlAng) * Math.min(maxR, r);
+            }
+            if (p.y <= p.ySettled) {
+              p.y = p.ySettled;
+              p.vy = 0;
+              p.suspended = Math.max(0, p.suspended - dt * 1.4);
+            } else {
+              p.suspended = Math.max(0, p.suspended - dt * 0.22);
+            }
+            _dummy.position.set(p.x, p.y, p.z);
+          } else {
+            // Settled gradient cloud bed (OR shimmering Golden Rain cascade!)
+            const baseAng = p.angle + (st.stirring ? now * 0.002 : 0) + (rainActive ? Math.sin(now * 0.001 + p.phase) * 0.08 : 0);
+            let py = p.ySettled;
+            if (rainActive && i % 3 === 0) {
+              // Continuous cascading golden flakes mimicking cooling supersaturation rain
+              const rainCycle = (now * 0.00018 + p.phase) % 1;
+              py = Math.max(p.ySettled, hTop * (1 - rainCycle * 0.92));
+            } else if (st.stirring) {
+              const lift = (0.14 + Math.abs(Math.sin(now * 0.0018 + p.phase)) * 0.35) * Math.min(1, hTop - 0.1);
+              py = p.ySettled + lift * (i % 2 === 0 ? 1 : 0.4);
+            }
+            const maxR = Math.max(0.12, vSpec.innerRadiusAt(py) - 0.11);
+            const pr = p.radFrac * maxR;
+            p.x = Math.cos(baseAng) * pr;
+            p.z = Math.sin(baseAng) * pr;
+            p.y = py;
+            _dummy.position.set(p.x, p.y, p.z);
+          }
+          p.rotX += dt * p.spinSpeed * (p.suspended > 0.05 || st.stirring || rainActive ? 1 : 0.1);
+          p.rotY += dt * p.spinSpeed * 0.7 * (p.suspended > 0.05 || st.stirring || rainActive ? 1 : 0.08);
+          _dummy.rotation.set(p.rotX, p.rotY, p.rotZ);
+          _dummy.scale.setScalar(p.scale * (isGold ? 1.05 : 0.92));
           _dummy.updateMatrix();
-          precipInst.setMatrixAt(i, _dummy.matrix);
+          microInst.setMatrixAt(i, _dummy.matrix);
         }
-        precipInst.instanceMatrix.needsUpdate = true;
+        microInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Unreacted solid/metal granules (Zn, Mg, CaCO3)
+      // Unreacted metals / solids
       const metalG = st.metrics.unreactedMetalG;
       metalInst.visible = metalG > 0.02;
       if (metalInst.visible) {
@@ -1300,7 +1609,7 @@ export function Lab3DViewport({
         metalInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Plated metal crystals (Cu or Ag displacement deposits)
+      // Plated metal crystals
       const platedG = st.metrics.platedMetalG;
       platedInst.visible = platedG > 0.01;
       if (platedInst.visible) {
@@ -1325,7 +1634,7 @@ export function Lab3DViewport({
         platedInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Rising steam/vapor puffs above vessel mouth when warm (> 60°C)
+      // Rising steam (> 60°C)
       const steamFactor = st.temperatureC > 60 ? Math.min(1, (st.temperatureC - 60) / 40) : 0;
       steamInst.visible = steamFactor > 0.05 && !st.showGasCollection;
       if (steamInst.visible) {
@@ -1344,12 +1653,12 @@ export function Lab3DViewport({
         steamInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Brown NO2 / nitrogen-oxide fumes swirling in vessel headspace & exiting mouth (or top of gas jar)
+      // Brown NO2 / N2O4 temperature-sensitive fumes
       const no2Lvl = st.metrics.no2Intensity;
       fumeInst.visible = no2Lvl > 0.04;
       if (fumeInst.visible) {
         fumeMat.color.set(st.metrics.activeGasHex);
-        fumeMat.opacity = Math.min(0.42, 0.1 + no2Lvl * 0.32);
+        fumeMat.opacity = Math.min(0.46, 0.08 + no2Lvl * 0.36);
         const fCount = Math.max(6, Math.floor(FUME_COUNT * Math.min(1, 0.35 + no2Lvl * 0.65)));
         const mouthY = vesselBaseY + vSpec.lipY;
         for (let i = 0; i < FUME_COUNT; i++) {
@@ -1367,7 +1676,7 @@ export function Lab3DViewport({
             _dummy.position.set(JAR_X + Math.cos(fm.angle + fm.phase * 3) * fr, fy, JAR_Z + Math.sin(fm.angle + fm.phase * 3) * fr);
             _dummy.scale.setScalar(0.65 + fm.phase * 0.55);
           } else {
-            const fy = vesselBaseY + hTop + 0.1 + fm.phase * (st.showGasCollection ? (mouthY - (vesselBaseY + hTop) - 0.12) : 1.75);
+            const fy = vesselBaseY + hTop + 0.1 + fm.phase * (st.showGasCollection ? mouthY - (vesselBaseY + hTop) - 0.12 : 1.75);
             const fr = fm.spread * (0.55 + fm.phase * (st.showGasCollection ? 0.5 : 2.1));
             _dummy.position.set(Math.cos(fm.angle + fm.phase * 2.2) * fr, fy, Math.sin(fm.angle + fm.phase * 2.2) * fr);
             _dummy.scale.setScalar((0.58 + fm.phase * (st.showGasCollection ? 0.35 : 1.25)) * (0.75 + no2Lvl * 0.4));
@@ -1378,23 +1687,17 @@ export function Lab3DViewport({
         fumeInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Update LCD displays only when rounded readings change
+      // LCD updates
       const phSig = `${st.metrics.pH.toFixed(2)}:${st.volumeMl.toFixed(0)}`;
       if (phSig !== lastPhSig) {
         lastPhSig = phSig;
         phLcd.draw(st.metrics.pH.toFixed(2), 'pH', `${st.volumeMl.toFixed(0)} mL`, '#22D3EE');
       }
-      const tColor =
-        st.temperatureC >= 60 ? '#FB923C' : st.temperatureC <= 19 ? '#60A5FA' : '#FCD34D';
+      const tColor = st.temperatureC >= 60 ? '#FB923C' : st.temperatureC <= 19 ? '#60A5FA' : '#FCD34D';
       const tSig = `${st.temperatureC.toFixed(1)}:${st.heatingOn}`;
       if (tSig !== lastThermoSig) {
         lastThermoSig = tSig;
-        thermoLcd.draw(
-          st.temperatureC.toFixed(1),
-          '°C',
-          st.heatingOn ? `SET ${st.heaterTargetC}°` : 'AMBIENT',
-          tColor
-        );
+        thermoLcd.draw(st.temperatureC.toFixed(1), '°C', st.heatingOn ? `SET ${st.heaterTargetC}°` : 'AMBIENT', tColor);
       }
 
       controls.update();
@@ -1487,8 +1790,8 @@ export function Lab3DViewport({
 
     ctrlRef.current = {
       resetCamera: () => {
-        camera.position.set(7.4, 5.5, 12.6);
-        controls.target.set(0.25, 2.95, 0.15);
+        camera.position.set(6.8, 5.1, 11.8);
+        controls.target.set(0.15, 2.55, 0.1);
         controls.update();
       },
       triggerGasBurst: () => {
@@ -1505,9 +1808,24 @@ export function Lab3DViewport({
         setTimeout(() => {
           if (!disposed) spawnDrop(true, hex);
         }, 80);
-        setTimeout(() => {
-          if (!disposed) spawnDrop(true, hex);
-        }, 160);
+      },
+      triggerPour: (t: PourAnimationTrigger) => {
+        pourAnim.active = true;
+        pourAnim.elapsed = 0;
+        pourAnim.hex = t.hex;
+        pourAnim.phase = t.phase;
+        pourAnim.nucleated = false;
+        pourAnim.nucleationHex = t.nucleationHex ?? null;
+        pourAnim.dripCooldown = 0;
+        if (t.nucleationHex) {
+          // Mild immediate swirl kick so particles animate crisply even during initial pour
+          const vS = getVesselHeightAndRadius(liveRef.current.vessel);
+          const fFrac = Math.min(0.86, 0.16 + (liveRef.current.volumeMl / 120) * 0.68);
+          const yImpact = vS.minLiquidY + Math.max(0.14, fFrac) * (vS.maxLiquidY - vS.minLiquidY);
+          setTimeout(() => {
+            if (!disposed) triggerNucleationBloom(yImpact, -0.04, 0, t.isGoldenRain ? 1.15 : 0.9);
+          }, 420);
+        }
       },
     };
 
@@ -1528,8 +1846,9 @@ export function Lab3DViewport({
       phLcd.tex.dispose();
       thermoLcd.tex.dispose();
       buretTicksTex.dispose();
+      vesselScaleTex.dispose();
       bubblesInst.dispose();
-      precipInst.dispose();
+      microInst.dispose();
       metalInst.dispose();
       steamInst.dispose();
       platedInst.dispose();
@@ -1557,15 +1876,18 @@ export function Lab3DViewport({
     if (solidBurstNonce > 0) ctrlRef.current?.triggerSolidBurst(solidBurstHex);
   }, [solidBurstNonce, solidBurstHex]);
 
+  useEffect(() => {
+    if (pourTrigger.nonce > 0) ctrlRef.current?.triggerPour(pourTrigger);
+  }, [pourTrigger]);
+
   return (
     <div className="relative h-[460px] w-full overflow-hidden rounded-xl border border-cyan-500/20 bg-[#040814] lg:h-[520px]">
       <div ref={mountRef} className="h-full w-full" />
 
-      {/* Crisp top-left readout (NO backdrop-blur over WebGL) */}
-      <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col gap-1 rounded-lg border border-cyan-500/25 bg-[#0A1224]/92 px-3 py-2">
+      {/* Top-left compact telemetry (NO backdrop-blur over WebGL) */}
+      <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col gap-1 rounded-lg border border-cyan-500/25 bg-[#0A1224]/94 px-3 py-2">
         <div className="flex items-baseline gap-2.5 font-mono tabular-nums">
-          <span className="text-xl font-semibold text-cyan-300">{metrics.pH.toFixed(2)}</span>
-          <span className="text-[11px] uppercase text-slate-400">pH</span>
+          <span className="text-sm text-slate-200">{volumeMl.toFixed(0)} mL</span>
           <span className="text-slate-600" aria-hidden="true">·</span>
           <span
             className={`text-lg font-semibold ${
@@ -1576,11 +1898,10 @@ export function Lab3DViewport({
                   : 'text-amber-300'
             }`}
           >
-            {temperatureC.toFixed(1)}
+            {temperatureC.toFixed(1)} °C
           </span>
-          <span className="text-[11px] text-slate-400">°C</span>
           <span className="text-slate-600" aria-hidden="true">·</span>
-          <span className="text-xs text-slate-200">{volumeMl.toFixed(0)} mL</span>
+          <span className="text-lg font-semibold text-cyan-300">pH {metrics.pH.toFixed(2)}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
           <span
@@ -1588,35 +1909,37 @@ export function Lab3DViewport({
             style={{ backgroundColor: metrics.solutionHex }}
           />
           <span>{isEn ? metrics.colorLabel.en : metrics.colorLabel.vi}</span>
-          {metrics.activeGasFormula && (
+          {metrics.passivatedMetals.length > 0 && (
             <>
               <span className="text-slate-600" aria-hidden="true">·</span>
-              <span className={metrics.no2Intensity > 0.05 ? 'text-orange-300 font-medium' : 'text-cyan-200'}>
-                ↑ {metrics.activeGasFormula}
-                {metrics.no2Intensity > 0.05 && (isEn ? ' (toxic fumes)' : ' (khí nâu độc)')}
+              <span className="font-medium text-amber-300">
+                {isEn
+                  ? `Passivated: ${metrics.passivatedMetals.join(', ')}`
+                  : `Thụ động hóa: ${metrics.passivatedMetals.join(', ')}`}
               </span>
             </>
           )}
-          {metrics.platedMetalG > 0.01 && (
+          {metrics.activeGasFormula && (
             <>
               <span className="text-slate-600" aria-hidden="true">·</span>
-              <span className="text-amber-200">
-                {isEn ? `Plated ${metrics.platedMetalG.toFixed(2)} g` : `Bám KL ${metrics.platedMetalG.toFixed(2)} g`}
+              <span className={metrics.no2Intensity > 0.05 ? 'font-medium text-orange-300' : 'text-cyan-200'}>
+                ↑ {metrics.activeGasFormula}
+                {metrics.no2Intensity > 0.05 && ` (${isEn ? 'hotter = darker' : 'nóng đậm / lạnh nhạt'})`}
               </span>
             </>
           )}
         </div>
       </div>
 
-      {/* Top-right compact badge + reset camera */}
+      {/* Top-right compact label + camera reset */}
       <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
-        <span className="hidden rounded-lg border border-cyan-500/20 bg-[#0A1224]/90 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 sm:inline-block">
+        <span className="hidden rounded-lg border border-cyan-500/20 bg-[#0A1224]/92 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 sm:inline-block">
           {activeLabel}
         </span>
         <button
           type="button"
           onClick={() => ctrlRef.current?.resetCamera()}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/25 bg-[#0A1224]/92 text-slate-200 transition-colors hover:border-cyan-400/60 hover:text-cyan-300"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/25 bg-[#0A1224]/94 text-slate-200 transition-colors hover:border-cyan-400/60 hover:text-cyan-300"
           title={isEn ? 'Reset 3D camera' : 'Đặt lại góc nhìn 3D'}
           aria-label={isEn ? 'Reset 3D camera' : 'Đặt lại góc nhìn 3D'}
         >
@@ -1624,15 +1947,49 @@ export function Lab3DViewport({
         </button>
       </div>
 
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-md border border-cyan-500/15 bg-[#0A1224]/88 px-2.5 py-1 text-[11px] text-slate-400">
+      {/* Bottom-right video-inspired quick controls (Heat & Stir) */}
+      <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2">
+        {onToggleStirring && (
+          <button
+            type="button"
+            onClick={onToggleStirring}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              stirring
+                ? 'border-cyan-400/60 bg-cyan-400/20 text-cyan-100'
+                : 'border-cyan-500/25 bg-[#0A1224]/92 text-slate-300 hover:border-cyan-400/50'
+            }`}
+            title={isEn ? 'Toggle magnetic stirrer' : 'Bật / Tắt khuấy từ'}
+          >
+            <Waves className="h-3.5 w-3.5" />
+            <span>{isEn ? 'Stir' : 'Khuấy'}</span>
+          </button>
+        )}
+        {onToggleHeating && (
+          <button
+            type="button"
+            onClick={onToggleHeating}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              heatingOn
+                ? 'border-amber-400/70 bg-amber-500/25 text-amber-100'
+                : 'border-cyan-500/25 bg-[#0A1224]/92 text-slate-300 hover:border-amber-400/50'
+            }`}
+            title={isEn ? 'Toggle heating' : 'Bật / Tắt gia nhiệt'}
+          >
+            {heatingOn ? <Flame className="h-3.5 w-3.5 text-amber-300" /> : <Thermometer className="h-3.5 w-3.5 text-amber-300" />}
+            <span>{heatingOn ? `${heaterTargetC}°C` : isEn ? 'Heat' : 'Đun nóng'}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-md border border-cyan-500/15 bg-[#0A1224]/90 px-2.5 py-1 text-[11px] text-slate-400">
         {isEn ? 'Drag to orbit · Scroll to zoom' : 'Kéo để xoay · Cuộn để phóng to'}
       </div>
 
       {webglUnavailable && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#040814]/95 p-6 text-center text-sm text-amber-300">
           {isEn
-            ? 'WebGL 3D is unavailable in this browser context. You can still mix chemicals and inspect stoichiometry and logs below.'
-            : 'Không khởi tạo được WebGL 3D trên trình duyệt này. Bạn vẫn có thể phối trộn hóa chất và xem kết quả tính toán ở phía dưới.'}
+            ? 'WebGL 3D is unavailable in this browser context. You can still mix chemicals and inspect stoichiometry below.'
+            : 'Không khởi tạo được WebGL 3D trên trình duyệt này. Bạn vẫn có thể phối trộn hóa chất và xem tính toán ở phía dưới.'}
         </div>
       )}
     </div>
